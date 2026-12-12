@@ -110,7 +110,15 @@ def marks(description: str) -> str:
     out = re.sub(r"salt-and-pepper", "grey", out, flags=re.I)
     if re.search(r"\bhair\b", out, re.I):
         out += ", the same hair colour seen from behind"
-    return out[:220]
+    # the clothes too: seen from behind, s123's Cuong (ao may o) got a grey long-sleeved shirt for his white sleeveless
+    # undershirt - the picture is all Flow has of them, and a back view does not match it to a face
+    wear = [c.strip() for c in re.split(r"[.;]", description)
+            if re.search(r"\b(shirt|undershirt|singlet|vest|blouse|tunic|jacket|coat|dress|ao dai|áo)\b", c, re.I)
+            and not re.search(r"year-old", c)]
+    if wear:
+        w = re.sub(r"^(?:he|she|they)\s+wears?\s+", "", wear[0], flags=re.I)
+        out = (out + "; " if out else "") + "wears " + w[0].lower() + w[1:] + ", the same clothes seen from behind"
+    return out[:420]
 
 
 def same_depth(text: str) -> str:

@@ -102,8 +102,16 @@ def test_a_characters_hair_is_said_in_every_clip():
          "Salt-and-pepper hair cropped short and bristly, always bareheaded. An old white shirt.")
     got = flow_pack.marks(d)
     assert got.startswith("grey hair cropped short and bristly") and "a thick black moustache" in got
-    assert got.endswith("the same hair colour seen from behind") and "shirt" not in got and "square face" not in got
+    assert "the same hair colour seen from behind; wears an old white shirt, the same clothes seen from behind" in got
+    assert "square face" not in got
     assert flow_pack.marks("A 9-year-old boy in a red shirt.") == ""
+
+
+def test_a_characters_clothes_are_said_for_a_back_view():
+    # s123: Cuong (ao may o) seen from behind got a grey long-sleeved shirt
+    d = ("A 50-year-old Vietnamese man. Salt-and-pepper hair cropped short. A thin white sleeveless cotton undershirt "
+         "with a scooped neck, showing thick bare arms, its hem tucked into dark brown trousers, black rubber sandals.")
+    assert "wears a thin white sleeveless cotton undershirt with a scooped neck, showing thick bare arms" in flow_pack.marks(d)
 
 
 def test_people_are_never_put_far_off_from_the_place_picture():
