@@ -352,20 +352,35 @@ def keeper_side(plan: dict | None, lm: dict) -> tuple[int, list[str]]:
     return sign, about
 
 
+def away_shot(sc: dict, on: str, here: list[str]) -> bool:
+    """The shot's subject is somewhere else (Tập 5 s085: Thinh on the mine's telephone, staged at the empty stall):
+    not staged here, and either nobody is staged here or the director's picture is of that one person alone. A busy
+    scene that lost its subject is not an away shot but a staging fault (a re-stage once lost Cuong from scene 64)."""
+    if not on or not sc.get("image_prompt") or any(_base(on) == _base(x) for x in here):
+        return False
+    alone = re.search(rf"exactly one person\b[^.]*\b{re.escape(_base(on))}", str(sc["image_prompt"]), re.I)
+    return not here or bool(alone)
+
+
 def side_thing(plan: dict, lm: dict, sign: int) -> str:
     """The nearest sizeable thing on one side of a divider, to name that side by ("the packed-earth road side", "the
     bamboo shelf of clay jars side"): "the customers' side" was itself a word for people Flow could draw."""
     across, along, c0, a0, half, length = _axes(lm)
+    span = {"x": "w", "y": "d"}
     best, dist = "", 1e9
     for o in plan.get("landmarks") or []:
-        if o is lm or float(o.get("z") or 0) > 0.5 or float(o.get("w") or 0) * float(o.get("d") or 0) < 0.5:
+        # within reach of a person (a shelf on legs, z 0.6, yes; a roof, a canopy, a hanging bulb no), big enough to name
+        if o is lm or float(o.get("z") or 0) >= 1.2 or float(o.get("w") or 0) * float(o.get("d") or 0) < 0.5:
             continue
         v = float(o.get(across) or 0) - c0
         # facing it across its length (a bench off its end is no name for that side)
         if (v > 0) != (sign > 0) or abs(v) <= half + 0.3 or abs(float(o.get(along) or 0) - a0) > length + 0.5:
             continue
-        if abs(v) < dist:
-            best, dist = str(o.get("what") or ""), abs(v)
+        # how far its near edge is: the paddy beyond the stall's back is farther than the shelf (Tập 5 named the
+        # keeper's side "the flooded rice paddy side" in prompts that say "no water anywhere")
+        edge = abs(v) - float(o.get(span[across]) or 0) / 2
+        if edge < dist:
+            best, dist = str(o.get("what") or ""), edge
     return best
 
 
@@ -883,8 +898,7 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
             # the subject is not at this place at all: the storyboard had no picture for where he is and staged the
             # scene at the stall with nobody there (Tập 5 s085: Thinh on the mine's telephone became "no person, the
             # road is empty"); the director's own picture words for the shot say where it is
-            away = (_base(on) in people and not any(_base(on) == _base(x) for x in here)
-                    and bool(sc.get("image_prompt")))
+            away = _base(on) in people and away_shot(sc, on, here)
             if away:
                 framed = [on]
             for n in framed:

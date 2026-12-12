@@ -17,7 +17,7 @@ import sys
 from . import config
 from .sets import _solid
 from .dreamina_pack import _base, _channel
-from .flow_pack import _axes, dividers, features as _features, keeper_side, stand_ins
+from .flow_pack import away_shot, _axes, dividers, features as _features, keeper_side, stand_ins
 
 
 def faults(sc: dict, plan: dict | None, stand_in: dict[str, str], looks: dict[str, str] | None = None,
@@ -44,7 +44,7 @@ def faults(sc: dict, plan: dict | None, stand_in: dict[str, str], looks: dict[st
     # the shot's subject is not there (a re-stage once lost "Cường (áo trắng)" from his own close-up, scene 64)
     on = str(st.get("on") or "")
     names = {_base(stand_in.get(q["who"], q["who"])) for q in present} | {_base(q["who"]) for q in present}
-    if on and _base(stand_in.get(on, on)) not in names and not sc.get("image_prompt") and (
+    if on and _base(stand_in.get(on, on)) not in names and not away_shot(sc, stand_in.get(on, on), [q["who"] for q in present]) and (
             "(" in on or on in looks or _base(on) in looks or on in stand_in or on in stand_in.values()):
         out.append(f"the shot is on {on}, who is not present")
     for q in present:

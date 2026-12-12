@@ -403,9 +403,37 @@ def test_staging_check_trusts_the_directors_own_words_and_pins():
     assert staging_check.faults(sc, STALL, {}) == []
     # scene 86: the shot is on Thinh at the mine's telephone, drawn by the director's picture, not at the stall
     away = {"place": "stall", "image_prompt": "Thịnh at the mine office telephone.",
-            "staged": {"on": "Thịnh", "present": [{"who": "Bà Tư", "x": 8.5, "y": 7.6}]}}
+            "staged": {"on": "Thịnh", "present": []}}   # as the storyboard has it: nobody staged at the stall
     assert staging_check.faults(away, STALL, {}, {"Thịnh": "A 27-year-old man."}) == []
     # a stand-in the owner kept (stand_in_pin) is not flagged again for looking like a Character
     sc = {"place": "stall", "staged": {"present": [{"who": "village man", "x": 5, "y": 7}, {"who": "Cường", "x": 4, "y": 6}]}}
     looks = {"Cường": "a thick black moustache", "Người làng 4": "a thick black moustache"}
     assert staging_check.faults(sc, STALL, {"village man": "Người làng 4"}, looks, pinned={"village man"}) == []
+
+
+# --- round 3 (Fable, 1903526) ------------------------------------------------------------------------------------
+
+def test_a_side_is_named_by_the_nearest_thing_in_the_place_not_by_what_lies_beyond_it():
+    # the paddy at the plan's edge named the keeper's side in 31 prompts that also say "no water anywhere";
+    # the shelf of jars (z 0.6, it stands on its legs) is the thing behind Ba Tu
+    plan = dict(STALL, landmarks=STALL["landmarks"] + [
+        {"what": "packed-earth road", "x": 2.5, "y": 7, "w": 5, "d": 14, "h": 0.2, "z": 0},
+        {"what": "bamboo shelf of clay jars", "x": 11.6, "y": 7.2, "w": 0.45, "d": 3, "h": 1.4, "z": 0.6},
+        {"what": "palm-thatch roof", "x": 9, "y": 7, "w": 7.4, "d": 9, "h": 0.7, "z": 2.4},
+        {"what": "flooded rice paddy", "x": 13.4, "y": 7, "w": 1.2, "d": 14, "h": 0.02, "z": 0}])
+    lm = flow_pack.dividers(plan)[0]
+    assert flow_pack.side_thing(plan, lm, 1) == "bamboo shelf of clay jars"
+    assert flow_pack.side_thing(plan, lm, -1) == "packed-earth road"
+
+
+def test_a_subject_missing_from_a_busy_scene_is_found_even_with_a_picture_prompt():
+    # scene 64 with Cuong removed: the scene has an image_prompt like every staged scene, the check said nothing
+    sc = {"place": "stall", "image_prompt": "Over the shoulder of Ba Tu, Cuong in his white shirt, Ba Suu beside him.",
+          "staged": {"on": "Cường (áo trắng)", "present": [{"who": "Bà Tư", "x": 8.5, "y": 7.6},
+                                                            {"who": "Bà Sửu", "x": 6.7, "y": 7.3}]}}
+    assert any("not present" in f for f in staging_check.faults(sc, STALL, {}, {"Cường": "A 50-year-old man."}))
+    # an away shot is still fine: scene 86, Thinh alone at the mine's telephone, nobody staged at the stall
+    away = {"place": "stall", "image_prompt": "Head-and-shoulders view of exactly one person, Thịnh, at the mine.",
+            "staged": {"on": "Thịnh", "present": []}}
+    assert staging_check.faults(away, STALL, {}, {"Thịnh": "A 27-year-old man."}) == []
+    assert flow_pack.away_shot(away, "Thịnh", []) and not flow_pack.away_shot(sc, "Cường (áo trắng)", ["Bà Tư", "Bà Sửu"])
