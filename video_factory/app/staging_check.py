@@ -121,14 +121,21 @@ def keepers(sb: dict, stand_in: dict[str, str]) -> dict[str, set[str]]:
     cast_names = {_base(str(c.get("name") or "")) for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name")}
     cast_names |= {_base(v) for v in stand_in.values()}
     # whole words, with or without diacritics ("Ba Tu behind the counter"; never "An" inside "Another")
-    named = re.compile(r"\b(?:" + "|".join(sorted({re.escape(_ascii(n).lower()) for n in cast_names if n}, key=len,
-                                                     reverse=True)) + r")\b") if cast_names else None
+    # (a name written in another script, 健二, is matched as it is written: _ascii folds it to nothing)
+    forms = {f for n in cast_names if n for f in (_ascii(n).lower().strip(), n.lower().strip()) if f}
+    named = re.compile(r"(?<!\w)(?:" + "|".join(sorted(map(re.escape, forms), key=len, reverse=True)) + r")(?!\w)") \
+        if forms else None
     there: dict[str, dict[str, list[int]]] = {}
     for sc in sb.get("scenes") or []:
         place = sc.get("place") or ""
         plan = plans.get(place)
-        spots = [s for s in ((plan or {}).get("spots") or {}).values() if isinstance(s, dict) and s.get("keeper")]
-        if not spots or (named and any(named.search(_ascii(str(s.get("about") or "")).lower()) for s in spots)):
+        # the keeper spots as keeper_side() reads them: the plan's `keeper` flag, or for a plan made before it, the
+        # spots its words put "behind"
+        every = [s for s in ((plan or {}).get("spots") or {}).values() if isinstance(s, dict)]
+        flagged = any("keeper" in s for s in every)
+        spots = [s for s in every if (s.get("keeper") if flagged else re.search(r"\bbehind\b", str(s.get("about") or ""), re.I))]
+        if not spots or (named and any(named.search(_ascii(str(s.get("about") or "")).lower())
+                                       or named.search(str(s.get("about") or "").lower()) for s in spots)):
             continue
         sides = [(lm, keeper_side(plan, lm)[0]) for lm in dividers(plan)] if plan else []
         sides = [(lm, s) for lm, s in sides if s]

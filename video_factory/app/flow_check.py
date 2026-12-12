@@ -311,11 +311,15 @@ _HAIR_WORD = {"gray": "grey", "silver": "white", "salt-and-pepper": "grey", "blo
               "ginger": "red", **{k: k for k in HAIR}}
 
 
+# the short words people say for a thing (the check's own: the AI answers "phone" for the telephone)
+SHORT = {"phone": "telephone", "bike": "bicycle", "cycle": "bicycle", "tv": "television", "fridge": "refrigerator"}
+
+
 def same_thing(a: str, b: str) -> bool:
-    """Two nouns for one thing: equal, or the shorter (5 letters or more) ends the longer and is most of it ("phone",
-    "telephone"); never "pot" for "teapot", "cup" for "teacup", "lamp" for "clamp"."""
-    short, long_ = sorted((a, b), key=len)
-    return a == b or (len(short) >= 5 and long_.endswith(short) and len(short) * 2 > len(long_))
+    """Two nouns for one thing: the same word, its plural, or a short word for it ("phone", "telephone"); never "pot"
+    for "teapot", "stool" for "toadstool", "table" for "vegetable"."""
+    a, b = a.lower(), b.lower()
+    return a == b or a in (b + "s", b + "es") or b in (a + "s", a + "es") or SHORT.get(a) == b or SHORT.get(b) == a
 
 
 def hair_word(said: str) -> str:
@@ -356,6 +360,27 @@ FLAT = 0.15    # m: a thing this low is the ground of the picture (a road, a fie
 OVERHEAD = 2.0  # m: a thing that begins this high is overhead (a roof, an awning): seen across the whole top
 
 
+def _seen_middle(lm: dict, cam: dict, dx: float, dy: float, hfov: float) -> float | None:
+    """The angle of the middle of the part of a landmark's footprint in the camera's view (None when none of it is):
+    points along its long axis, those in front of the camera and within the view, the middle of their angles."""
+    import math
+    w, d = float(lm.get("w") or 0), float(lm.get("d") or 0)
+    x0, y0 = float(lm["x"]), float(lm["y"])
+    n = 1 if max(w, d) < 1 else 21
+    angs = []
+    for k in range(n):
+        f = 0.0 if n == 1 else k / (n - 1) - 0.5
+        px, py = (x0 + f * w, y0) if w >= d else (x0, y0 + f * d)
+        rx, ry = px - float(cam["x"]), py - float(cam["y"])
+        fwd, lat = rx * dx + ry * dy, rx * dy - ry * dx
+        if fwd <= 0.3:
+            continue
+        a = math.degrees(math.atan2(lat, fwd))
+        if abs(a) <= hfov / 2 + 5:
+            angs.append(a)
+    return (min(angs) + max(angs)) / 2 if angs else None
+
+
 def plate_layout(plan: dict, cam: dict, hfov: float = 75.0) -> dict[str, float]:
     """Where the floor plan puts each thing of the place from a place picture's camera: its angle in degrees, minus to
     the left, plus to the right (a camera facing +y has +x on its right: along_counter, the road at the left)."""
@@ -369,12 +394,10 @@ def plate_layout(plan: dict, cam: dict, hfov: float = 75.0) -> dict[str, float]:
         if not what or float(lm.get("h") or 0) < FLAT or float(lm.get("z") or 0) >= OVERHEAD:
             continue
         seen[what] = seen.get(what, 0) + 1
-        rx, ry = float(lm["x"]) - float(cam["x"]), float(lm["y"]) - float(cam["y"])
-        fwd, lat = rx * dx + ry * dy, rx * dy - ry * dx
-        if fwd <= 0.3:
-            continue
-        ang = __import__("math").degrees(__import__("math").atan2(lat, fwd))
-        if abs(ang) <= hfov / 2 + 5:
+        # a long thing (the road beside the stall, 14 m) is judged by the middle of the part the camera sees, not by
+        # its centre, which may lie out of the picture
+        ang = _seen_middle(lm, cam, dx, dy, hfov)
+        if ang is not None:
             out[what] = ang
     return {w: a for w, a in out.items() if seen[w] == 1}   # four "bamboo post"s: which one is which cannot be told
 

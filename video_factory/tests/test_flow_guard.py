@@ -562,3 +562,28 @@ def test_a_keeper_who_moves_about_behind_the_counter_is_still_the_keeper():
     named = dict(plan, spots={"seller": {"x": 6, "y": 5, "about": "Ba Tu behind the counter", "keeper": True}})
     sb2 = dict(sb, sets={"plans": {"shop": named}}, cast=[{"name": "Bà Tư"}])
     assert staging_check.keepers(sb2, {}) == {}
+
+
+
+def test_keepers_of_an_old_plan_and_of_a_cast_in_another_script():
+    # an old plan has no `keeper` flag: its keeper spot is the one its words put "behind" (as keeper_side reads it)
+    plan = {"landmarks": [{"what": "shop counter", "x": 5, "y": 5, "w": 0.6, "d": 4, "h": 1, "z": 0}],
+            "spots": {"seller": {"x": 6, "y": 5, "about": "the seller behind the counter"},
+                      "buyer": {"x": 4, "y": 5, "about": "in front of the counter"}}}
+    scenes = [{"place": "shop", "staged": {"present": [{"who": "Mrs Lee", "x": 6, "y": y}]}} for y in (5, 5.2, 4)]
+    sb = {"sets": {"plans": {"shop": plan}}, "cast": [{"name": "Mrs Lee"}, {"name": "健二"}], "scenes": scenes}
+    assert staging_check.keepers(sb, {}) == {"shop": {"Mrs Lee"}}   # 健二 folds to nothing: no empty name matches all
+    named = dict(plan, spots={"seller": {"x": 6, "y": 5, "about": "健二 behind the counter"}})
+    assert staging_check.keepers(dict(sb, sets={"plans": {"shop": named}}), {}) == {}
+
+
+
+def test_a_long_landmark_is_placed_by_the_part_the_camera_sees():
+    # the 14 m road runs from beside the camera far past the picture's edge: its centre is behind-left, its seen part
+    # is at the left of the picture (Opus round 4)
+    road = {"what": "packed-earth road", "x": 2.5, "y": 7, "w": 5, "d": 14, "h": 0.2, "z": 0}
+    cam = {"x": 4.0, "y": 1.0, "to_x": 4.0, "to_y": 12.0}   # facing +y, the road along its left
+    got = flow_check.plate_layout({"landmarks": [road]}, cam)
+    assert -40 < got["packed-earth road"] < 0
+    behind = {"x": 4.0, "y": 13.5, "to_x": 4.0, "to_y": 20.0}   # the road wholly behind the camera
+    assert "packed-earth road" not in flow_check.plate_layout({"landmarks": [road]}, behind)

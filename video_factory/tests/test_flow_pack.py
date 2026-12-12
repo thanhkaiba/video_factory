@@ -410,7 +410,9 @@ def test_the_clip_check_counts_by_the_things_noun_and_says_what_it_did_not_count
     assert "có 2 cái black rotary-dial telephone" in got and "AI không đếm worn plank counter" in got
     phone = dict(fr, counts=[{"what": "phone", "n": 2}, {"what": "counter", "n": 1}])
     assert flow_check.judge(exp, [phone], {}) == ["khung 0: có 2 cái black rotary-dial telephone (chỉ được một)"]
-    assert all(not flow_check.same_thing(a, b) for a, b in (("pot", "teapot"), ("cup", "teacup"), ("lamp", "clamp")))
+    assert all(not flow_check.same_thing(a, b) for a, b in (("pot", "teapot"), ("cup", "teacup"), ("lamp", "clamp"),
+                                                            ("stool", "toadstool"), ("table", "vegetable")))
+    assert flow_check.same_thing("phone", "telephone") and flow_check.same_thing("pots", "pot")
     close = dict(fr, counts=[])   # a close-up of a face: the place's things are not asked for
     assert flow_check.judge(dict(exp, close=True), [close], {}) == []
 
