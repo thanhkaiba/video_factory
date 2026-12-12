@@ -200,3 +200,9 @@ def test_the_person_the_camera_looks_past_is_painted_near_the_camera():
     got = flow_pack.crowd_spec(scs, ["Hạnh", "Bà Tư"], {})
     assert got["Hạnh"] == "standing, on the right, close to the camera, seen from the waist up, with the back to the viewer"
     assert got["Bà Tư"] == "standing, on the left, in the middle distance"
+
+
+def test_only_a_camera_moved_out_of_a_wall_keeps_the_clips_view():
+    assert flow_pack.moved_view({"auto": "camera was in banyan canopy"})
+    assert not flow_pack.moved_view({"auto": "rule a"})   # s009 shot 2: turned round over Ba Tu's shoulder
+    assert not flow_pack.moved_view({})

@@ -298,6 +298,13 @@ def _era(sb: dict) -> str:
     return (look.split(": ")[0].split(". ")[0].strip().rstrip(".") + ".") if look else ""
 
 
+def moved_view(st: dict) -> bool:
+    """The restager moved the camera only to get it out of something ("camera was in banyan canopy"): that view is not
+    the director's (s062 shot 2). Its other rules are: "rule a" turns the camera round over the shoulder of the one
+    spoken to, and s009 shot 2, told to keep the clip's view from the road, got a second stall behind the villagers."""
+    return str(st.get("auto") or "").startswith("camera was in")
+
+
 PARTS = {"telephone": ("telephone", "phone", "receiver", "dial", "cradle")}
 
 
@@ -599,7 +606,7 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
             own_el = plates.get(f.stem, "") if f else ""
             if away:
                 keep = ""
-            elif place_el and own_el and own_el != place_el and plate_view.get(own_el) and not st.get("auto"):
+            elif place_el and own_el and own_el != place_el and plate_view.get(own_el) and not moved_view(st):
                 # (a view the restager moved by itself - "camera was in banyan canopy" - is not the director's: s062
                 # shot 2's picture and checks are still over Cuong's shoulder from the road)
                 keep = (f"The camera now looks at this same place from another side ({plate_view[own_el]}): the same "
