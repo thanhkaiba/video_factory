@@ -77,23 +77,39 @@ def _quote(text: str) -> str:
     return (text or "").strip().strip("“”\"").strip()
 
 
-def stand_ins(sb: dict, cid: int, pool: list[dict] | None = None) -> dict[str, str]:
+FEATURES = ("moustache", "beard", "goatee", "glasses", "spectacles", "eyepatch", "scar", "beret", "bald")
+
+
+def features(look: str) -> set[str]:
+    """The things a face is known by (a moustache, glasses...) in a description."""
+    return {f for f in FEATURES if re.search(rf"\b{f}\b", look or "", re.I)}
+
+
+def stand_ins(sb: dict, cid: int, pool: list[dict] | None = None, looks: dict[str, str] | None = None) -> dict[str, str]:
     """Every nameless label of the staging -> the pool villager who plays it, the most seen labels first. One villager
     may play two labels that are never in a scene together (the post office worker is alone at his pole): kept apart
-    only from the labels they share a scene with, a pool of three men covers Tập 5's five nameless men."""
+    only from the labels they share a scene with, a pool of three men covers Tập 5's five nameless men. A villager who
+    shares a face feature with a named person in the same scenes is passed over while another fits: Nguoi lang 4's
+    thick black moustache beside Cuong's made s066's villager read as Cuong with black hair."""
     people = [c for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name")]
+    looks = looks if looks is not None else {c["name"]: c.get("description") or c.get("look") or "" for c in people}
     count: dict[str, int] = {}
     near: dict[str, set[str]] = {}
+    beside: dict[str, set[str]] = {}   # the named people each label shares a scene with
     for sc in sb.get("scenes") or []:
-        here = [w for p in (sc.get("staged") or {}).get("present") or []
-                if isinstance(w := p.get("who"), str) and w and not cutout_scene.named(cid, w, people)]
+        allw = [w for p in (sc.get("staged") or {}).get("present") or [] if isinstance(w := p.get("who"), str) and w]
+        here = [w for w in allw if not cutout_scene.named(cid, w, people)]
         for w in here:
             count[w] = count.get(w, 0) + 1
             near.setdefault(w, set()).update(x for x in here if x != w)
+            beside.setdefault(w, set()).update(x for x in allw if x not in here)
     pool = cutout_scene.extras(cid) if pool is None else pool
     out: dict[str, str] = {}
     for label in sorted(count, key=lambda k: (-count[k], k)):
-        got = cutout_scene.stand_in(label, pool, {out[x] for x in near.get(label, ()) if x in out})
+        known = set().union(*[features(looks.get(n) or looks.get(_base(n)) or "") for n in beside.get(label, ())] or [set()])
+        unlike = [p for p in pool if not (features(p.get("look") or "") & known)]
+        taken = {out[x] for x in near.get(label, ()) if x in out}
+        got = cutout_scene.stand_in(label, unlike, taken) or cutout_scene.stand_in(label, pool, taken)
         if got:
             out[label] = got
     return out
@@ -124,7 +140,17 @@ def marks(description: str) -> str:
     if wear:
         w = re.sub(r"^(?:he|she|they)\s+wears?\s+", "", wear[0], flags=re.I)
         out = (out + "; " if out else "") + "wears " + w[0].lower() + w[1:] + ", the same clothes seen from behind"
-    return out[:420]
+    return _clauses(out, 600)
+
+
+def _clauses(text: str, cap: int) -> str:
+    """`text` cut to `cap` characters at the end of a whole clause: cut mid-word it left "seen from )" in 31 of
+    Tập 5's prompts once the grey-hair words made Cuong's marks longer."""
+    if len(text) <= cap:
+        return text
+    cut = text[:cap]
+    end = max(cut.rfind(", "), cut.rfind("; "))
+    return cut[:end] if end > 0 else cut.rsplit(" ", 1)[0]
 
 
 def same_depth(text: str) -> str:
@@ -147,6 +173,42 @@ def view_of(description: str) -> str:
     parts = [x.strip() for x in first.split(",")]
     rest = [x for x in parts[1:] if x and x != parts[0]]
     return ", ".join(rest)[:200]
+
+
+NOUN = re.compile(r"\b[Tt]he\s+((?:(?:young|old|older|elderly|middle-aged|stocky|thin|tall|short|plump|fat|bald)\s+)*)"
+                  r"(man|woman|lady|boy|girl)\b(?!['’])(?:\s+in\s+(?!the\b)([a-z]+))?")
+
+
+def name_people(text: str, framed: list[str], looks: dict[str, str]) -> str:
+    """The director's "the young woman", "the old man in indigo" turned into the one person in the shot it can mean
+    (sex, age, build and colour from their sheet); left as it is when none or two fit, for prompt_check to stop. Flow
+    cannot tell who a common noun is and drew a stranger for it (Tập 5 s038, s020: 9 of the 18 faulty clips)."""
+    def sex_age(d: str):
+        m = re.search(r"(\d+)-year-old[^,.]*?\b(woman|man|girl|boy)\b", d or "", re.I)
+        return (m.group(2).lower() in ("woman", "girl"), int(m.group(1))) if m else None
+
+    def fits(who: str, adj: list[str], noun: str, colour: str) -> bool:
+        d = looks.get(who) or looks.get(_base(who)) or ""
+        sa = sex_age(d)
+        if not sa or sa[0] != (noun in ("woman", "lady", "girl")):
+            return False
+        age = sa[1]
+        if noun in ("boy", "girl") and age >= 18 or noun not in ("boy", "girl") and age < 16:
+            return False
+        for a in adj:
+            if a == "young" and age >= 40 or a in ("old", "older", "elderly") and age < 55:
+                return False
+            if a == "middle-aged" and not 38 <= age <= 60:
+                return False
+            if a not in ("young", "old", "older", "elderly", "middle-aged") and not re.search(rf"\b{a}\b", d, re.I):
+                return False
+        return not colour or bool(re.search(rf"\b{colour}\b", d, re.I))
+
+    def one(m: re.Match) -> str:
+        adj, noun, colour = m.group(1).split(), m.group(2).lower(), m.group(3) or ""
+        who = [w for w in framed if fits(w, adj, noun, colour)]
+        return _ascii(who[0]) if len(who) == 1 else m.group(0)
+    return NOUN.sub(one, text)
 
 
 def look_alike(a: str, b: str) -> bool:
@@ -237,58 +299,113 @@ def _in_frame(sc: dict, stand_in: dict[str, str]) -> list[str]:
     return one_each([dressed.get(w, w) if "(" not in w else w for w in seen])
 
 
+SEAT = re.compile(r"\b(bench|seat|stool|bed|mat|cot|hammock)\b", re.I)
+
+
+def dividers(plan: dict | None) -> list[dict]:
+    """The things people stand on one side or the other of: long, low but waist-high (a counter, a low wall, a fence).
+    A bench is not one (Tập 5 s079/s081: "the low split-bamboo bench runs across the near foreground")."""
+    out = []
+    for lm in (plan or {}).get("landmarks") or []:
+        w, d, h = float(lm.get("w") or 0), float(lm.get("d") or 0), float(lm.get("h") or 0)
+        if 0.7 <= h <= 1.3 and max(w, d) >= 2 and min(w, d) <= 1 and not SEAT.search(str(lm.get("what") or "")):
+            out.append(lm)
+    return out
+
+
+def _axes(lm: dict) -> tuple[str, str, float, float, float, float]:
+    """(the axis crossing it, the axis along it, its middle on each, half its thickness, half its length)."""
+    w, d = float(lm.get("w") or 0), float(lm.get("d") or 0)
+    across = "x" if w < d else "y"
+    along = "y" if across == "x" else "x"
+    return across, along, float(lm[across]), float(lm[along]), min(w, d) / 2, max(w, d) / 2
+
+
+def keeper_side(plan: dict | None, lm: dict) -> tuple[int, list[str]]:
+    """Which side of a divider is the keeper's (+1/-1, 0 when the plan says nothing): the side of a spot described as
+    "behind" it ("Bà Tư behind the counter"), and the words of those spots (who belongs there)."""
+    across, along, c0, a0, half, length = _axes(lm)
+    sign, about = 0, []
+    for sp in ((plan or {}).get("spots") or {}).values():
+        if not isinstance(sp, dict) or not re.search(r"\bbehind\b", str(sp.get("about") or ""), re.I):
+            continue
+        v = float(sp.get(across) or 0) - c0
+        if abs(v) > half / 2 and abs(float(sp.get(along) or 0) - a0) <= length + 0.5:
+            sign = 1 if v > 0 else -1
+            about.append(str(sp.get("about") or ""))
+    return sign, about
+
+
 def sides_of(sc: dict, plan: dict | None, stand_in: dict[str, str], framed: list[str]) -> list[dict]:
-    """Which side of a low dividing thing (a counter, a low wall, a fence: long, under 1.3 m) each person in the shot
-    stands on, from the place's floor plan: [{"what", "near": [...], "far": [...]}] when the camera is on one side of
-    it ("near" is the camera's side), [{"what", "a": [...], "b": [...]}] when it looks along it."""
-    if not plan or len(framed) < 2:
+    """Which side of a divider (see dividers()) each person in the shot stands on, from the place's floor plan.
+    [{"what", "front": [...], "behind": [...], "cam": "front"|"behind"|"along"}]: "behind" is the keeper's side (a spot
+    the plan describes as behind it), so the words never depend on where the camera is - Tập 5 s034's picture was
+    drawn from the customers' side while the staged camera stood behind the counter, and "the camera's side" said the
+    opposite of the picture. Without a keeper's spot the sides are "a" and "b". At most one divider: the one most of
+    them stand at (two gave the clip check two answers for one person, s079). Someone standing in the counter's own
+    footprint is the staging's fault (staging_check), not a side; someone past its ends is on neither side."""
+    if not plan or not framed:
         return []
     st = sc.get("staged") or {}
-    cam = st.get("camera") or {}
+    cams = plan.get("cams") or {}
+    cam = cams.get(st.get("view") or "") or st.get("camera") or {}   # the plate's own camera: the picture Flow keeps
     spot = {stand_in.get(q.get("who") or "", q.get("who") or ""): q for q in st.get("present") or [] if isinstance(q, dict)}
-    out = []
-    for lm in plan.get("landmarks") or []:
-        w, d, h = float(lm.get("w") or 0), float(lm.get("d") or 0), float(lm.get("h") or 0)
-        if not (0.3 <= h <= 1.3 and max(w, d) >= 2 and min(w, d) <= 1):
-            continue
-        across = "x" if w < d else "y"           # the axis that crosses it
-        along = "y" if across == "x" else "x"
-        c0, half = float(lm[across]), min(w, d) / 2
-        a0, span = float(lm[along]), max(w, d) / 2 + 1.5
-        side: dict[str, list[str]] = {}
+    best: dict | None = None
+    for lm in dividers(plan):
+        across, along, c0, a0, half, length = _axes(lm)
+        sign, _ = keeper_side(plan, lm)
+        side: dict[int, list[str]] = {}
         for who in framed:
             q = spot.get(who)
-            if not q or abs(float(q.get(along) or 0) - a0) > span:
+            if not q or abs(float(q.get(along) or 0) - a0) > length + 0.5:
                 continue
             v = float(q.get(across) or 0) - c0
-            if abs(v) > half:
-                side.setdefault("+" if v > 0 else "-", []).append(who)
-        what = str(lm.get("what") or "counter")
+            if abs(v) >= half / 2:
+                side.setdefault(1 if v > 0 else -1, []).append(who)
+        if not side:
+            continue
         cv = float(cam[across]) - c0 if cam.get(across) is not None else 0.0
-        if abs(cv) > half:
-            near, far = ("+", "-") if cv > 0 else ("-", "+")
-            if side.get(far):
-                out.append({"what": what, "near": side.get(near, []), "far": side[far]})
-        elif len(side) == 2:
-            out.append({"what": what, "a": side["+"], "b": side["-"]})
-    return out
+        if sign:
+            got = {"what": str(lm.get("what") or "counter"), "front": side.get(-sign, []), "behind": side.get(sign, []),
+                   "cam": "along" if abs(cv) <= half else "behind" if (cv > 0) == (sign > 0) else "front"}
+        else:
+            got = {"what": str(lm.get("what") or "counter"), "a": side.get(1, []), "b": side.get(-1, [])}
+            if not (got["a"] and got["b"]):
+                continue
+        if best is None or sum(len(v) for v in side.values()) > best["_n"]:
+            best = {**got, "_n": sum(len(v) for v in side.values())}
+    if best is None:
+        return []
+    best.pop("_n")
+    return [best]
 
 
 def sides_words(sc: dict, plan: dict | None, stand_in: dict[str, str], framed: list[str]) -> str:
     """sides_of() in words for Flow. Tập 5's opening at the tea stall: the shots over Cuong's shoulder from behind the
     counter never said the counter was between the camera and him, and Flow put Cuong, then Ba Suu, on Ba Tu's side of
-    it, with a second table and telephone for the customers (owner, 2026-12-12)."""
+    it, with a second table and telephone for the customers (owner, 2026-12-12). The sides are the place's own (in
+    front of it, behind it), as the owner's hand-written fixes said them ("on the road side", "inside the stall")."""
     out = []
+    names = lambda xs: ", ".join(_ascii(x) for x in xs)
+    verb = lambda xs: "stands" if len(xs) == 1 else "stand"
     for s in sides_of(sc, plan, stand_in, framed):
         what = s["what"]
-        names = lambda xs: ", ".join(_ascii(x) for x in xs)
-        if "far" in s and s["near"]:
-            out.append(f"The {what} stands between them: {names(s['near'])} on the camera's side of it, "
-                       f"{names(s['far'])} beyond it on the far side; nobody crosses it, and there is only one {what}.")
-        elif "far" in s:   # the camera looks across it at all of them (s011, s020 over Cuong's back from behind the counter)
-            out.append(f"The {what} runs across the near foreground between the camera and the people: "
-                       f"{names(s['far'])} all stand beyond it on the far side, nobody on the camera's side; "
-                       f"there is only one {what}.")
+        if "front" in s:
+            front, behind = s["front"], s["behind"]
+            if front and behind:
+                out.append(f"{names(front)} {verb(front)} in front of the {what}, on the customers' side; {names(behind)} "
+                           f"{verb(behind)} behind it, on the keeper's side; nobody crosses it, and there is only one {what}.")
+            elif front:
+                out.append(f"{names(front)} {verb(front)} in front of the {what}, on the customers' side, never behind it; "
+                           f"there is only one {what}.")
+            else:
+                out.append(f"{names(behind)} {verb(behind)} behind the {what}, on the keeper's side, never in front of it; "
+                           f"there is only one {what}.")
+            if s["cam"] == "behind" and front:
+                out.append(f"The camera is behind the {what}, looking out over it: the {what} is in the near foreground "
+                           f"and {names(front)} {'is' if len(front) == 1 else 'are'} beyond it.")
+            elif s["cam"] == "front" and behind:
+                out.append(f"The {what} is between the camera and {names(behind)}.")
         else:
             out.append(f"The {what} stands between them: {names(s['a'])} on one side of it, "
                        f"{names(s['b'])} on the other; nobody crosses it, and there is only one {what}.")
@@ -309,8 +426,18 @@ def same_place_before(scenes: list[dict], i: int, reach: int = 3) -> int | None:
         if pj.get("place") != sc.get("place") or str(sj.get("time") or "") != str(st.get("time") or ""):
             return None
         if not (sj.get("frame") == "insert" or pj.get("shot") == "object"):
-            return j
+            return j if _looks_alike(st.get("camera") or {}, sj.get("camera") or {}) else None
     return None
+
+
+def _looks_alike(a: dict, b: dict) -> bool:
+    """Two staged cameras looking within the second's half field of view (+10 degrees) of each other, or either
+    without a direction. s077's bulb insert would have taken scene 74's picture with the bulb 124 degrees behind it."""
+    if not a.get("dir") or not b.get("dir"):
+        return True
+    (ax, ay), (bx, by) = a["dir"], b["dir"]
+    cos = (ax * bx + ay * by) / ((math.hypot(ax, ay) or 1) * (math.hypot(bx, by) or 1))
+    return math.degrees(math.acos(max(-1.0, min(1.0, cos)))) <= float(b.get("hfov") or 60) / 2 + 10
 
 
 def pick_refs(order: list[str], speaks: dict[str, int], subject: dict[str, int], framed: dict[str, int],
@@ -335,9 +462,14 @@ def where_words(spot: dict) -> str:
     return ", ".join(w for w in (pose, side, depth, facing) if w)
 
 
-def crowd_spec(scenes_of_clip: list[dict], crowd: list[str], stand_in: dict[str, str]) -> dict[str, str]:
+def crowd_spec(scenes_of_clip: list[dict], crowd: list[str], stand_in: dict[str, str], view: str = "") -> dict[str, str]:
     """Where each crowd person stands, from the clip's scene whose storyboard layout shows most of them (the
-    widest): {person: words}. A person no layout places gets no words (the picture puts them by the others)."""
+    widest): {person: words}. A person no layout places gets no words (the picture puts them by the others).
+    Only scenes seen from the plate's own side (`view`) count: s141's plate behind the counter took its people from
+    scene 143, shot from the road, and painted Ba Tu outside the counter facing the camera; Flow then drew a second
+    Ba Tu with her back to it where shot 1 wanted her."""
+    if view:
+        scenes_of_clip = [sc for sc in scenes_of_clip if (sc.get("staged") or {}).get("view") == view] or scenes_of_clip[:1]
     best: dict[str, str] = {}
     for sc in scenes_of_clip:
         got = {}
@@ -356,6 +488,45 @@ def crowd_spec(scenes_of_clip: list[dict], crowd: list[str], stand_in: dict[str,
             best[over] = where_words({**spot, "size": 1.5, "facing": "back",
                                       "x": spot.get("x", 0.9) if spot.get("x", 0.5) != 0.5 else 0.9})
     return best
+
+
+DRAWN = ("people", "plate", "light", "sides", "place")   # what a crowd plate is painted from
+
+
+def write_crowd_spec(folder: Path, key: str, spec: dict, approved: set[str]) -> bool:
+    """Write a crowd plate's spec; a plate approved for an older spec loses its approval when anything it is painted
+    from changed (Tập 5 s141: approved by name, the plate of the old spec stayed in use after the spec moved Ba Tu).
+    True when the approval was taken away."""
+    f = folder / f"{key}.json"
+    drawn = lambda s: json.dumps({k: s.get(k) for k in DRAWN}, ensure_ascii=False, sort_keys=True)
+    old = None
+    if f.exists():
+        try:
+            old = json.loads(f.read_text(encoding="utf-8"))
+        except ValueError:
+            old = None
+    f.write_text(json.dumps(spec, ensure_ascii=False, indent=1), encoding="utf-8")
+    if key in approved and old is not None and drawn(old) != drawn(spec):
+        approved.discard(key)
+        return True
+    return False
+
+
+def short_look(description: str) -> str:
+    """A painted person in a few words: their head (hair, headscarf) and what they wear, enough for Flow to tell two
+    painted people apart (Tập 5 s141 had only "Ba Tu is already painted", "Ba Suu is already painted")."""
+    bits = [c.strip() for c in re.split(r"[.;]", description)
+            if re.search(r"\b(headscarf|scarf|hat|hair|bun|braid)\b", c, re.I) and not re.search(r"year-old", c)][:1]
+    bits += [re.sub(r"^(?:he|she|they)\s+wears?\s+", "", c.strip(), flags=re.I) for c in re.split(r"[.;]", description)
+             if re.search(r"\b(shirt|undershirt|singlet|vest|blouse|tunic|jacket|coat|dress)\b", c, re.I)
+             and not re.search(r"year-old", c)][:1]
+    return _clauses(", ".join(b[0].lower() + b[1:] for b in bits if b), 140)
+
+
+def painted_words(who: str, description: str, crowd_el: str) -> str:
+    look = short_look(description)
+    return (f"{_ascii(who)}{f' ({look})' if look else ''} is already painted in @{crowd_el}: draw {_ascii(who)} only "
+            f"there, exactly once, never a second copy anywhere.")
 
 
 def described(name: str, look: str, seen: bool, voice: str = "") -> str:
@@ -407,7 +578,7 @@ def at_thing(sc: dict, here: list[str], names) -> list[str]:
     return out
 
 
-def director(sc: dict, stand_in: dict[str, str], here: list[str]) -> str:
+def director(sc: dict, stand_in: dict[str, str], here: list[str], framed: list[str] | None = None) -> str:
     """What the director asked of a shot beyond its camera and movement, in the shot's own words: the checks that must
     hold (where each person stands, what they hold - the 'tests' the pictures were judged by), each face's acting and
     the sound effect at its moment. Owner 2026-12-11: "Nhớ đảm bảo các cảnh đủ ý đạo diễn"."""
@@ -419,7 +590,8 @@ def director(sc: dict, stand_in: dict[str, str], here: list[str]) -> str:
         return _ascii(t) if t.isascii() else t
     out = []
     must = [names(t["what"]).rstrip(".") for t in sc.get("tests") or [] if t.get("must") and t.get("what")]
-    must += at_thing(sc, here, names)
+    # only who the frame shows: s003's empty telephone insert said "Cuong stands right at the telephone"
+    must += at_thing(sc, here if framed is None else framed, names)
     if must:
         out.append("Must show: " + "; ".join(must) + ".")
     acting = "; ".join(f"{_ascii(stand_in.get(n, n))}: {v}" for n, v in (sc.get("acting") or {}).items())
@@ -445,7 +617,8 @@ def clip_light(shots: list[str], when: str) -> str:
     whose checks named no light was drawn in daylight between night shots (Tập 5 s088 shot 1; s070, s062 by day on a
     Sunday evening)."""
     text = " ".join(shots)
-    m = re.search(r"It is night[^;.]*", text) or re.search(r"It is (?:dusk|evening)[^;.]*", text)
+    # any case: the director writes "it is night:" (s056, s079, s081, s083 got dusk and night together)
+    m = re.search(r"\bit is night[^;.]*", text, re.I) or re.search(r"\bit is (?:dusk|evening)[^;.]*", text, re.I)
     if m:
         return f"Light in every shot, the same from the first frame to the last: {m.group(0)[6:]}."
     if re.search(r"\b(evening|dusk|sunset)\b", when or "", re.I):
@@ -453,6 +626,16 @@ def clip_light(shots: list[str], when: str) -> str:
     if re.search(r"\b(night|midnight)\b", when or "", re.I):
         return "Light in every shot, the same from the first frame to the last: night, dark sky, warm lamplight."
     return ""
+
+
+def one_light(shots: list[str], light: str) -> list[str]:
+    """Every shot says the clip's one light: s056's clip light was night while shot 2's checks still said "it is dusk:
+    dim sky", and the prompt carried both."""
+    m = re.search(r":\s*(night|dusk)\b", light or "", re.I)
+    if not m:
+        return shots
+    other = "dusk|evening" if m.group(1).lower() == "night" else "night"
+    return [re.sub(rf"\bit is (?:{other})\b", f"it is {m.group(1).lower()}", s, flags=re.I) for s in shots]
 
 
 def seconds_of(sc: dict, wav: Path | None, flow_narrates: bool = False) -> float:
@@ -582,6 +765,7 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
     people = {_base(c.get("name") or "") for c in cast.load(cid)} - {""}   # a Character sheet may be a thing (the telephone)
     aj = out / "crowd" / "approved.json"
     approved_crowds = set(json.loads(aj.read_text(encoding="utf-8"))) if aj.exists() else set()
+    unapproved: list[str] = []   # crowd plates whose spec changed since they were approved: drawn again, looked at again
     weight: dict[str, int] = {}   # each person's lines in the whole episode: a main character outranks a villager
     for sc in scenes:
         w = _speaker(sc, _present(sc, stand_in))
@@ -653,7 +837,7 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                     + director(dict(sc, tests=[], place_sound=""), stand_in, [on])
                 notes = notes.strip()
             else:
-                notes = director(sc, stand_in, here)
+                notes = director(sc, stand_in, here, framed)
                 if st.get("frame") == "insert" or sc.get("shot") == "object":
                     # an insert says nothing of who is beyond the thing it shows: s062's wrist insert lost Ba Suu
                     beyond = [f"{_ascii(w)} {where_words(q)}" for q in sc.get("layout") or [] if isinstance(q, dict)
@@ -705,6 +889,9 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                         if place_el and not place_note and plate_view.get(place_el) else "")
             if "Must show:" in notes:
                 vp = no_sides(vp)
+            if not away:   # the one person a common noun can mean, by name
+                looks_here = {w: (sheet.get(w) or {}).get("description") or "" for w in framed}
+                vp, notes = name_people(vp, framed, looks_here), name_people(notes, framed, looks_here)
             if not away and not (st.get("frame") == "insert" or sc.get("shot") == "object"):
                 sw = sides_words(sc, plans.get(sc.get("place") or ""), stand_in, framed)
                 if sw:
@@ -740,31 +927,39 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
         key = name if crowd == everyone_else else f"{name}_v2"   # a plate drawn before the rule keeps its own name
         crowd_el = ""
         if crowd and place_el:
-            spots = crowd_spec([scenes[i] for i in idx], crowd, stand_in)
+            view0 = str((scenes[idx[0]].get("staged") or {}).get("view") or "")
+            spots = crowd_spec([scenes[i] for i in idx], crowd, stand_in, view0)
             crowd_el = element_name(series, "crowd", key)
             (out / "crowd").mkdir(exist_ok=True)
-            (out / "crowd" / f"{key}.json").write_text(json.dumps({
+            spec = {
                 "clip": key, "upload": crowd_el, "place": place_el, "plate": plate_img.get(place_el, ""),
                 "people": [{"who": x, "name": _ascii(x), "char": element_name(series, "char", x),
                             "look": (sheet.get(x) or {}).get("description") or "", "where": spots.get(x, "")}
                            for x in crowd],
                 "leave_out": [_ascii(x) for x in refd if x in cast_seen],
                 # who stands on which side of the counter: s011's plate put a villager on Ba Tu's side of it
-                "sides": next((w for w in (sides_words(scenes[i], plans.get(scenes[i].get("place") or ""), stand_in,
-                                                       _in_frame(scenes[i], stand_in)) for i in idx) if w), ""),
+                # (from the scenes seen from the plate's own side, everyone of them: s141's Ba Suu, only in shot 3,
+                # had no side)
+                "sides": " ".join(dict.fromkeys(w for w in (sides_words(
+                    scenes[i], plans.get(scenes[i].get("place") or ""), stand_in,
+                    [x for x in _in_frame(scenes[i], stand_in) if x in crowd or x in refd])
+                    for i in idx if (scenes[i].get("staged") or {}).get("view", "") == view0) if w)),
                 # the plate is painted on the place picture, which is daytime: s162's clip opened in daylight
-                "light": clip_light(shots, when)}, ensure_ascii=False, indent=1), encoding="utf-8")
+                "light": clip_light(shots, when)}
+            if write_crowd_spec(out / "crowd", key, spec, approved_crowds):
+                aj.write_text(json.dumps(sorted(approved_crowds), ensure_ascii=False), encoding="utf-8")
+                unapproved.append(key)
             if key not in approved_crowds:
                 crowd_el = ""
         if crowd_el:   # painted people are not described again: s141's painted Ba Tu came out twice (owner, 2026-12-12)
-            words = [f"{_ascii(x)} is already painted in @{crowd_el}: draw {_ascii(x)} only there, exactly once, never a "
-                     f"second copy anywhere." if x in crowd else w for x, w in zip(cast_seen + voiced, words)]
+            words = [painted_words(x, (sheet.get(x) or {}).get("description") or "", crowd_el) if x in crowd else w
+                     for x, w in zip(cast_seen + voiced, words)]
             who_is = " ".join(words)
         if crowd_el:   # the place with the crowd already in it, drawn from their sheets: the Characters join them
             place_note = crowd_note(crowd_el, [_ascii(x) for x in crowd], [_ascii(x) for x in cast_seen if x in refd],
                                     place_note.replace(f"@{place_el} shows", "It shows") if place_note else "")
         prompt = " ".join(x for x in (
-            STYLE, f"@{place_el} is the place." if place_el and not place_note else place_note, f"Time: {when}; {_era(sb)}" if when else "", clip_light(shots, when), who_is, same_depth(" ".join(shots)), LOCK,
+            STYLE, f"@{place_el} is the place." if place_el and not place_note else place_note, f"Time: {when}; {_era(sb)}" if when else "", clip_light(shots, when), who_is, same_depth(" ".join(one_light(shots, clip_light(shots, when)))), LOCK,
             (f"Only these {n} people appear: " + ", ".join(_ascii(x) for x in cast_seen) + "; no other people.") if n
             else "No people appear.", FAULTS,
             SOUND_NARRATED if narrated else SOUND_TALK if talk else SOUND_QUIET) if x)
@@ -802,6 +997,15 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
     return clips
 
 
+def lint(out: Path, staging: list[dict] | None = None) -> dict:
+    """Both checks on what plan() wrote: the storyboard's staging (staging_check, given) and every prompt
+    (prompt_check), into out/lint.json: {"staging": [...], "prompts": {clip: [...]}}."""
+    from . import prompt_check
+    got = {"staging": staging or [], "prompts": prompt_check.check_dir(out)}
+    (out / "lint.json").write_text(json.dumps(got, ensure_ascii=False, indent=1), encoding="utf-8")
+    return got
+
+
 def main(argv: list[str]) -> int:
     if len(argv) < 2:
         print(__doc__)
@@ -816,7 +1020,23 @@ def main(argv: list[str]) -> int:
     clips = plan(int(argv[0]), argv[1], out, a, b, mx, "--narrator-elevenlabs" not in argv)
     print(json.dumps({"clips": len(clips), "seconds": round(sum(c["trim"] for c in clips), 1),
                       "billed_seconds": sum(c["seconds"] for c in clips)}, ensure_ascii=False))
-    return 0
+    # the staging and every prompt checked each time (Tập 5: faults went into paid clips unseen); a fault stops here
+    # unless the owner lets it through (--allow-faults); the sender reads out/lint.json and holds those clips back
+    from . import staging_check
+    sb = json.loads((config.DATA / "projects" / argv[0] / "storyboard.json").read_text(encoding="utf-8"))
+    cid = _channel(int(argv[0]), sb)
+    first, last = a, b or len(sb.get("scenes") or [])
+    staged = [f for f in staging_check.check(sb, cid, staging_check.looks_of(sb, cid)) if first <= f["scene"] <= last]
+    got = lint(out, staged)
+    for f in got["staging"]:
+        print(f"DÀN CẢNH cảnh {f['scene']}: " + " | ".join(f["faults"]), file=sys.stderr)
+    for clip, fl in got["prompts"].items():
+        print(f"PROMPT {clip}: " + " | ".join(fl), file=sys.stderr)
+    bad = bool(got["staging"] or got["prompts"])
+    if bad:
+        print(f"{len(got['staging'])} cảnh lỗi dàn cảnh, {len(got['prompts'])} prompt lỗi: xem {out / 'lint.json'}",
+              file=sys.stderr)
+    return 1 if bad and "--allow-faults" not in argv else 0
 
 
 if __name__ == "__main__":

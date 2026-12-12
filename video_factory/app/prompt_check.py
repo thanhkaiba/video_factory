@@ -1,0 +1,100 @@
+"""Every Flow prompt looked over before it is sent: the faults Tập 5's prompts carried into paid clips.
+
+Each rule is one fault that cost a clip (Fable's review and the owner's notes, 2026-12-11/12):
+- a Character's words cut mid-word ("the same clothes seen from )": 31 prompts);
+- a person named by a common noun ("the young man behind her"): Flow cannot tell who it is and draws a stranger
+  (s038's soldier with a black moustache, 9 of the 18 faulty clips);
+- two lights in one clip ("dusk, the sky dimming" and "it is night"): s056, s079, s081, s083;
+- "No person appears" with someone stood at a thing in the same prompt (s003);
+- more than two Characters (Flow takes two);
+- "Only these N people appear" with another number of names;
+- a reference nobody uploaded;
+- a painted person also described to be drawn again (s141 came out with two Ba Tu);
+- digits in a line the model speaks ("1991" read as "một nghìn").
+
+    python -m app.prompt_check <flow out dir>      (every prompts/*.txt against assets.json)
+"""
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+
+PERSON = (r"\b[Tt]he\s+(?:(?:young|old|older|elderly|stocky|thin|tall|short|middle-aged|fat|plump|bald|two|three|"
+          r"other|second|first)\s+)*(?:man|woman|men|women|boy|girl|lady|ladies|villager|villagers|customer|customers|"
+          r"stranger|neighbour|neighbor)\b(?!['’])(?:\s+in\s+(?!the\b)[a-z]+)?")
+MAX_CHARACTERS = 2
+
+
+def faults(text: str, assets: list[str]) -> list[str]:
+    """Faults of one prompt (its "# ..." header lines included), in plain words; [] when it is clean."""
+    out: list[str] = []
+    head = {m.group(1): m.group(2).strip() for m in re.finditer(r"^# (\w+): ?(.*)$", text, re.M)}
+    body = "\n".join(ln for ln in text.splitlines() if not ln.startswith("# "))
+    # cut off
+    if body.count("(") != body.count(")") or re.search(r"\b(?:from|the|of|a|an|and|with|to|in|at)\s*\)", body):
+        out.append("words cut off mid-sentence (a Character's description ends in '... from )' or a bracket is open)")
+    # people by a common noun
+    for m in dict.fromkeys(x.group(0) for x in re.finditer(PERSON, body)):
+        out.append(f"'{m}' names nobody: Flow draws a stranger for it; use the person's name")
+    # two lights
+    light = " ".join(re.findall(r"Light in every shot[^.]*\.", body)) + " " + body
+    if re.search(r"\bit is night\b|\bnight, dark sky\b", light, re.I) and re.search(r"\bdusk\b|\bsky dimming\b", light, re.I):
+        out.append("night and dusk in one clip: one light only")
+    # nobody in the frame, yet someone stands at a thing
+    if re.search(r"\bNo person appears\b|\bNo people appear\b", body) and re.search(r"\bstands right at\b", body):
+        out.append("'No person appears' and someone 'stands right at' a thing in the same prompt")
+    # Characters
+    cast = [c.strip() for c in head.get("cast", "").split(",") if c.strip()]
+    if len(cast) > MAX_CHARACTERS:
+        out.append(f"{len(cast)} Characters: Flow takes {MAX_CHARACTERS}")
+    m = re.search(r"Only these (\d+) people appear: ([^;]*);", body)
+    if m and int(m.group(1)) != len([x for x in m.group(2).split(",") if x.strip()]):
+        out.append(f"'Only these {m.group(1)} people appear' names {len(m.group(2).split(','))} people")
+    # a reference nobody uploaded (a name that is the start of a longer one is the sender's: gen.py picks the whole
+    # name since s040/s043/s049 got Cuong's white shirt from "lang_rom_char_cuong_ao_trang")
+    names = set(assets)
+    for ref in dict.fromkeys(re.findall(r"@([A-Za-z0-9_]+)", body)):
+        if names and ref not in names:
+            out.append(f"@{ref} is not among the uploaded references")
+    # painted and described again
+    for who in re.findall(r"(\b[A-Z][\w ]{1,30}?) (?:\([^)]*\) )?is already painted in @", body):
+        if re.search(rf"draw {re.escape(who.strip())} exactly as this description", body):
+            out.append(f"{who.strip()} is painted in the place picture and also described to be drawn: drawn twice")
+    # digits in speech
+    for said in re.findall(r'says in Vietnamese[^:]*: "([^"]*)"', body):
+        if re.search(r"\d", said):
+            out.append(f"digits in a spoken line ('{said[:40]}'): write them as words")
+    return out
+
+
+def check_dir(out: Path) -> dict[str, list[str]]:
+    """{clip: faults} for every prompt in out/prompts with any, against out/assets.json."""
+    aj = out / "assets.json"
+    assets = [it["name"] for it in json.loads(aj.read_text(encoding="utf-8")).get("items") or []] if aj.exists() else []
+    crowd = [d.get("upload") for f in (out / "crowd").glob("*.json") if (out / "crowd").exists()
+             for d in [json.loads(f.read_text(encoding="utf-8"))] if isinstance(d, dict)] if (out / "crowd").exists() else []
+    voices = out / "voices.json"
+    extra = [v.get("name") for v in json.loads(voices.read_text(encoding="utf-8")).values()
+             if isinstance(v, dict) and v.get("name")] if voices.exists() else []
+    known = assets + [c for c in crowd if c] + extra
+    got = {}
+    for f in sorted((out / "prompts").glob("*.txt")):
+        fl = faults(f.read_text(encoding="utf-8"), known)
+        if fl:
+            got[f.stem] = fl
+    return got
+
+
+def main(argv: list[str]) -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
+    got = check_dir(Path(argv[0]))
+    for clip, fl in got.items():
+        print(f"{clip}: " + " | ".join(fl))
+    print(f"{len(got)} prompt có lỗi")
+    return 1 if got else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -35,7 +35,7 @@ SCHEMA = {
                     "type": "object",
                     "properties": {
                         "who": {"type": "string", "description": "one of the listed names, or 'unknown' for anyone who matches none of them"},
-                        "side": {"type": "string", "enum": ["camera", "far", "a", "b", "none", "unsure"],
+                        "side": {"type": "string", "enum": ["front", "behind", "a", "b", "none", "unsure"],
                                  "description": "which side of the dividing thing (see the brief) this person stands on"},
                         "hair": {"type": "string", "description": "hair colour as seen: black, grey, white, covered, unsure"},
                         "clothes": {"type": "string"},
@@ -79,10 +79,17 @@ def expect(sb: dict, cid: int, scene_no: int) -> dict:
     framed = _in_frame(sc, stand_in)
     plan = ((sb.get("sets") or {}).get("plans") or {}).get(sc.get("place") or "")
     st = sc.get("staged") or {}
+    on = stand_in.get(st.get("on") or "", st.get("on") or "")
+    here = {_base(x) for x in framed} | {_base(q.get("who") or "") for q in st.get("present") or [] if isinstance(q, dict)}
+    place = sc.get("place") or ""
+    # the subject is somewhere else (flow_pack's "away": s085, Thinh at the mine's telephone): judged on that picture
+    if on and _base(on) not in here and sc.get("image_prompt") and any(_base(on) == _base(c.get("name") or "")
+                                                                       for c in sb.get("cast") or [] if isinstance(c, dict)):
+        framed, place, plan = [on], f"elsewhere, as the director drew it: {sc['image_prompt'][:300]}", None
     return {"scene": scene_no, "people": framed, "sides": sides_of(sc, plan, stand_in, framed),
-            "light": _light(str(st.get("time") or "")), "place": sc.get("place") or "",
+            "light": _light(str(st.get("time") or "")), "place": place,
             "insert": st.get("frame") == "insert" or sc.get("shot") == "object",
-            "close": sc.get("shot") in ("close", "extreme_close")}
+            "close": sc.get("shot") in ("close", "extreme_close"), "on": on}
 
 
 def brief(exp: dict, looks: dict[str, str]) -> str:
@@ -94,29 +101,32 @@ def brief(exp: dict, looks: dict[str, str]) -> str:
                "fewer of them; anyone else is 'unknown'. Name a person only when face, hair and clothes match the "
                "description; two people may match the same description only if they really look alike.")
     for s in exp["sides"]:
-        if "far" in s:
-            out.append(f"Dividing thing: the {s['what']}. side 'camera' = on the camera's side of it (between the camera "
-                       f"and the {s['what']}), 'far' = beyond it.")
+        if "front" in s:   # named by the place, not the camera: the AI has a landmark to judge by
+            out.append(f"Dividing thing: the {s['what']}. side 'front' = in front of it, on the customers' side (the open "
+                       f"front, the road); 'behind' = behind it, on the keeper's side (inside, by the shelves).")
         else:
-            out.append(f"Dividing thing: the {s['what']}, seen along its length. side 'a' = the side where "
-                       f"{', '.join(_ascii(_base(x)) for x in s['a'])} should be, 'b' = the other side.")
+            out.append(f"Dividing thing: the {s['what']}. Say 'a' for one side of it and 'b' for the other, the same "
+                       "letter for people on the same side; the check compares who shares a side.")
     if not exp["sides"]:
         out.append("There is no dividing thing to judge here: side 'none' for everyone.")
     return " ".join(out)
 
 
 def judge(exp: dict, seen: list[dict], cuong_like: set[str]) -> list[str]:
-    """Faults, in the owner's words, from what the AI saw against what the script says."""
+    """Faults, in the owner's words, from what the AI saw against what the script says. A person the script puts in
+    the shot and no frame shows is missing (a close shot needs only its subject)."""
     faults: list[str] = []
     allowed = {norm(x) for x in exp["people"]}
+    seen_any: set[str] = set()
     for fr in seen:
         n = fr.get("frame", 0)
         for p in fr.get("people") or []:
             p["who"] = norm(p.get("who")) if norm(p.get("who")) in allowed else p.get("who")
+            seen_any.add(p["who"])
         names = [p["who"] for p in fr.get("people") or []]
         unknown = [p for p in fr.get("people") or [] if p["who"] not in allowed]
         if unknown:
-            faults.append(f"khung {n}: thừa {len(unknown)} người lạ ({', '.join(p['clothes'][:40] for p in unknown)})")
+            faults.append(f"khung {n}: thừa {len(unknown)} người lạ ({', '.join(str(p.get('clothes') or '?')[:40] for p in unknown)})")
         twice = sorted({x for x in names if names.count(x) > 1 and x in allowed})
         if twice:
             faults.append(f"khung {n}: {', '.join(twice)} xuất hiện hai lần")
@@ -129,17 +139,27 @@ def judge(exp: dict, seen: list[dict], cuong_like: set[str]) -> list[str]:
         if exp["light"] == "day" and fr.get("light") == "night":
             faults.append(f"khung {n}: kịch bản là ban ngày mà hình là ban đêm")
         if not fr.get("place_ok", True):
-            faults.append(f"khung {n}: sai bối cảnh ({fr.get('place_seen', '')[:80]})")
+            faults.append(f"khung {n}: sai bối cảnh ({str(fr.get('place_seen') or '')[:80]})")
         for p in fr.get("people") or []:
             if p["who"] in cuong_like and str(p.get("hair") or "").strip().lower() == "black":
                 faults.append(f"khung {n}: {p['who']} tóc đen (phải xám)")
             for s in exp["sides"]:
-                if "far" in s:
-                    want = "camera" if p["who"] in {norm(x) for x in s["near"]} else "far" if p["who"] in {norm(x) for x in s["far"]} else ""
-                else:
-                    want = "a" if p["who"] in {norm(x) for x in s["a"]} else "b" if p["who"] in {norm(x) for x in s["b"]} else ""
-                if want and p.get("side") not in (want, "unsure", "none"):
-                    faults.append(f"khung {n}: {p['who']} đứng sai phía {s['what']} (thấy '{p['side']}', phải '{want}')")
+                if "front" in s:
+                    want = "front" if p["who"] in {norm(x) for x in s["front"]} else "behind" if p["who"] in {norm(x) for x in s["behind"]} else ""
+                    if want and p.get("side") not in (want, "unsure", "none"):
+                        faults.append(f"khung {n}: {p['who']} đứng sai phía {s['what']} (thấy '{p['side']}', phải '{want}')")
+        for s in exp["sides"]:   # no keeper's side: people the script keeps apart must not share a letter
+            if "a" in s:
+                side = {p["who"]: p.get("side") for p in fr.get("people") or [] if p.get("side") in ("a", "b")}
+                a = {side[norm(x)] for x in s["a"] if norm(x) in side}
+                b = {side[norm(x)] for x in s["b"] if norm(x) in side}
+                if a & b:
+                    faults.append(f"khung {n}: người hai bên {s['what']} lại đứng cùng một phía")
+    need = {norm(exp["on"])} if exp.get("close") and exp.get("on") else allowed
+    if seen:
+        for x in sorted(need - seen_any):
+            if x:
+                faults.append(f"thiếu {x}")
     return list(dict.fromkeys(faults))
 
 

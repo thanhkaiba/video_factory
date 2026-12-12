@@ -1,0 +1,107 @@
+"""The storyboard's staging looked over before any picture or clip is made from it.
+
+Tập 5 (Fable's review, 2026-12-12): the prompt writer trusted `scene.staged.present` whole, and in places it was wrong
+from the start: scene 39 stood a customer at Bà Tư's own place behind the counter, one old man had two labels, a
+villager stood inside the counter, Cường and Cường (áo trắng) were both present, and the villager who stood in for a
+nameless man had Cường's thick black moustache (s066 was taken for Cường with black hair). Every one of those went
+straight into the prompts. This finds them, scene by scene, in plain words.
+
+    python -m app.staging_check <project id>
+"""
+from __future__ import annotations
+
+import json
+import re
+import sys
+
+from . import config
+from .sets import _solid
+from .dreamina_pack import _base, _channel
+from .flow_pack import _axes, dividers, features as _features, keeper_side, stand_ins
+
+
+def faults(sc: dict, plan: dict | None, stand_in: dict[str, str], looks: dict[str, str] | None = None) -> list[str]:
+    """The staging faults of one scene. `looks` holds everyone's description (named cast and the villagers who stand
+    in for the nameless), by name."""
+    looks = looks or {}
+    st = sc.get("staged") or {}
+    present = [q for q in st.get("present") or [] if isinstance(q, dict) and isinstance(q.get("who"), str) and q["who"]]
+    out: list[str] = []
+    # one person twice: two outfits of one Character, or two labels played by one villager
+    seen: dict[str, str] = {}
+    for q in present:
+        who = q["who"]
+        one = _base(stand_in.get(who, who))
+        if one in seen and seen[one] != who:
+            out.append(f"{one} is present twice, as '{seen[one]}' and '{who}'")
+        seen.setdefault(one, who)
+    for q in present:
+        who, x, y = q["who"], float(q.get("x") or 0), float(q.get("y") or 0)
+        # standing in a thing's own footprint (sitting on a seat is fine)
+        for lm in (plan or {}).get("landmarks") or []:
+            if not _solid(lm):
+                continue
+            if str(q.get("pose") or "") == "sit" and re.search(r"\b(bench|stool|seat|bed|mat)\b", str(lm.get("what")), re.I):
+                continue
+            if (abs(x - float(lm["x"])) < float(lm.get("w") or 0) / 2 - 0.05
+                    and abs(y - float(lm["y"])) < float(lm.get("d") or 0) / 2 - 0.05):
+                out.append(f"{who} stands inside the {lm.get('what')} ({x:.1f}, {y:.1f})")
+        # on the keeper's side of a counter without being its keeper
+        for lm in dividers(plan):
+            sign, about = keeper_side(plan, lm)
+            if not sign:
+                continue
+            across, along, c0, a0, half, length = _axes(lm)
+            v = {"x": x, "y": y}[across] - c0
+            if abs({"x": x, "y": y}[along] - a0) <= length + 0.5 and abs(v) >= half / 2 and (v > 0) == (sign > 0):
+                keepers = " ".join(about)
+                if _base(who) not in keepers and _base(stand_in.get(who, who)) not in keepers:
+                    out.append(f"{who} stands behind the {lm.get('what')}, the keeper's side ({'; '.join(about)})")
+    # a stand-in who shares a known feature with a Character in the same scene
+    named = [q["who"] for q in present if q["who"] not in stand_in]
+    for q in present:
+        actor = stand_in.get(q["who"])
+        if not actor:
+            continue
+        for n in named:
+            same = _features(looks.get(actor, "")) & _features(looks.get(n, "") or looks.get(_base(n), ""))
+            if same:
+                out.append(f"{actor} (playing '{q['who']}') has {', '.join(sorted(same))} like {_base(n)} in the same "
+                           "scene: the two are taken for each other")
+    return list(dict.fromkeys(out))
+
+
+def check(sb: dict, cid: int, looks: dict[str, str] | None = None) -> list[dict]:
+    """[{scene (1-based), faults}] for every scene with any."""
+    stand_in = stand_ins(sb, cid, looks=looks)
+    plans = (sb.get("sets") or {}).get("plans") or {}
+    out = []
+    for i, sc in enumerate(sb.get("scenes") or []):
+        f = faults(sc, plans.get(sc.get("place") or ""), stand_in, looks)
+        if f:
+            out.append({"scene": i + 1, "faults": f})
+    return out
+
+
+def looks_of(sb: dict, cid: int) -> dict[str, str]:
+    from . import cutout_scene
+    looks = {c["name"]: c.get("description") or c.get("look") or "" for c in sb.get("cast") or []
+             if isinstance(c, dict) and c.get("name")}
+    looks.update({p["name"]: p.get("look") or "" for p in cutout_scene.extras(cid)})
+    return looks
+
+
+def main(argv: list[str]) -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
+    pid = int(argv[0])
+    sb = json.loads((config.DATA / "projects" / str(pid) / "storyboard.json").read_text(encoding="utf-8"))
+    cid = _channel(pid, sb)
+    found = check(sb, cid, looks_of(sb, cid))
+    for f in found:
+        print(f"cảnh {f['scene']}: " + " | ".join(f["faults"]))
+    print(f"{len(found)} cảnh có lỗi dàn cảnh")
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

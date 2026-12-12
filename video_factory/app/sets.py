@@ -1005,6 +1005,54 @@ CROWD_RUN = 2     # crowded shots in a row before the next is framed on one pers
 CLOSE_KEEP = 0.6  # in a close-up, others under this share of its person's size are left out of the frame
 
 
+def _solid(lm: dict) -> bool:
+    """A thing nobody stands inside: not a floor, road, veranda or opening one walks on or through."""
+    h, area = float(lm.get("h") or 0), float(lm.get("w") or 0) * float(lm.get("d") or 0)
+    return (h >= 0.3 and float(lm.get("z") or 0) <= 0.5 and not (h <= 0.6 and area >= 4)
+            and not re.search(r"\b(open|opening|gap|door|doorway|gate|entrance)\b", str(lm.get("what") or ""), re.I))
+
+
+def _inside(plan: dict, x: float, y: float) -> bool:
+    return any(_solid(lm) and abs(x - float(lm["x"])) < float(lm.get("w") or 0) / 2 - 0.05
+               and abs(y - float(lm["y"])) < float(lm.get("d") or 0) / 2 - 0.05 for lm in plan.get("landmarks") or [])
+
+
+def beside(plan: dict, at: tuple[float, float], k: int) -> tuple[float, float]:
+    """Where the k-th extra person given an already-taken spot stands: 0.6 m off it, on the same side of any counter,
+    never inside a thing. Tập 5 scenes 56-96: the villager nudged 0.6 m east of the telephone spot stood inside the
+    counter, and every clip there was told so."""
+    from .flow_pack import _axes, dividers
+    def side(x: float, y: float) -> tuple[int, ...]:
+        out = []
+        for lm in dividers(plan):
+            across, _, c0, _, _, _ = _axes(lm)
+            out.append(1 if {"x": x, "y": y}[across] > c0 else -1)
+        return tuple(out)
+    d = 0.6 * k
+    for dx, dy in ((d, 0), (-d, 0), (0, d), (0, -d), (d, d), (-d, d), (d, -d), (-d, -d)):
+        x, y = at[0] + dx, at[1] + dy
+        if not _inside(plan, x, y) and side(x, y) == side(*at):
+            return (round(x, 2), round(y, 2))
+    return (at[0] + d, at[1])
+
+
+def one_body(people: dict[str, dict], who: str) -> None:
+    """One person on the floor however many outfits the story gives them: a move of "Cường (áo trắng)" takes the
+    place of "Cường" (Tập 5 scenes 56-96 had both standing at the stall, two Cuongs in every check)."""
+    base = who.split(" (")[0].strip()
+    for w in [w for w in people if w != who and w.split(" (")[0].strip() == base]:
+        people.pop(w)
+
+
+def free_spots(plan: dict, who: str, taken: list[tuple[float, float]]) -> dict[str, dict]:
+    """The plan's spots nobody stands at, without another person's own place: a spot described as behind something
+    ("Bà Tư behind the counter") is only for whom it names (the stager put customers there to fill a shot)."""
+    base = who.split(" (")[0].strip()
+    return {k: s for k, s in (plan.get("spots") or {}).items()
+            if all(abs(s["x"] - a) > .3 or abs(s["y"] - b) > .3 for a, b in taken)
+            and not (re.search(r"\bbehind\b", str(s.get("about") or ""), re.I) and base not in str(s.get("about") or ""))}
+
+
 def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, log=None) -> list[str]:
     """Run the staging through the scenes in order, keeping who is where in each place and moment, and compute each
     staged scene's blocking (layout, things, horizon). Returns what was impossible or missing."""
@@ -1048,9 +1096,10 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
                 continue
             spot = (plan.get("spots") or {}).get(cast.slug(str(m.get("spot") or ""))) if m.get("spot") else None
             at = (spot["x"], spot["y"]) if spot else (float(m.get("x") or 0), float(m.get("y") or 0))
+            one_body(s["people"], who)
             taken = [q for w, q in s["people"].items() if w != who and abs(q["x"] - at[0]) < .3 and abs(q["y"] - at[1]) < .3]
-            if spot and taken:   # two people given one spot: the second sits beside it
-                at = (at[0] + .6 * len(taken), at[1])
+            if spot and taken:   # two people given one spot: the second stands beside it
+                at = beside(plan, at, len(taken))
             s["people"][who] = {"who": who, "x": at[0], "y": at[1], "pose": m.get("pose") or (spot or {}).get("pose") or "stand",
                                 "faces": str(m.get("faces") or "")}
         for who in x.get("leaves") or []:
@@ -1601,7 +1650,7 @@ def _autofix(sb: dict, plans: dict, staged: dict[int, dict], aspect: float) -> t
                 continue
             mate = here.get(st.get("on") or "") or next((here[v] for v in st["want"] if v in here), None) or next(iter(here.values()))
             taken = [(q["x"], q["y"]) for q in here.values()]
-            free = [(k, t) for k, t in (plan.get("spots") or {}).items() if all(abs(t["x"] - a) > .3 or abs(t["y"] - b) > .3 for a, b in taken)]
+            free = list(free_spots(plan, w, taken).items())
             near = min(free, key=lambda kt: abs(((kt[1]["x"] - mate["x"]) ** 2 + (kt[1]["y"] - mate["y"]) ** 2) ** .5 - 1.4), default=None)
             if near and ((near[1]["x"] - mate["x"]) ** 2 + (near[1]["y"] - mate["y"]) ** 2) ** .5 < 4:
                 move = {"who": w, "spot": near[0], "x": 0, "y": 0, "pose": near[1]["pose"], "faces": mate["who"]}

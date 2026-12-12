@@ -365,7 +365,8 @@ def _clip_rule(cfg: dict) -> str:
         "never write that someone arrives, enters, walks in or appears, or that a crowd gathers; never move an object "
         "nobody is holding; keep the camera steady or a slow push in (a pan or a turn shows parts of the place the "
         "picture does not have, and the model fills them with new people). Name who moves by what they do, so the "
-        "model has nothing to add. Choose scenes whose picture already holds the moment (a face, a hand at work, fire, "
+        "model has nothing to add, and name every person by their name, never 'the young woman' or 'the old man in "
+        "indigo' (a video model cannot tell who that is and draws a stranger). Choose scenes whose picture already holds the moment (a face, a hand at work, fire, "
         "rain, a few people), not ones that need someone to come or go. For every other scene it is an empty string."
     )
 
