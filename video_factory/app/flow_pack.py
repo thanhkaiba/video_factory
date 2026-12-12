@@ -453,16 +453,21 @@ def sides_words(sc: dict, plan: dict | None, stand_in: dict[str, str], framed: l
             bw = f", on the {s['behind_lm']} side" if s.get("behind_lm") else ""
             if front and behind:
                 out.append(f"{names(front)} {verb(front)} in front of the {what}{fw}; {names(behind)} "
-                           f"{verb(behind)} behind it{bw}; nobody crosses it, and there is only one {what}.")
+                           f"{verb(behind)} behind it{bw}; nobody crosses it or stands past either end of it, and there is "
+                           f"only one {what}.")
             elif front:
-                out.append(f"{names(front)} {verb(front)} in front of the {what}{fw}, never behind it; "
-                           f"there is only one {what}.")
+                out.append(f"{names(front)} {verb(front)} in front of the {what}{fw}, never behind it or past "
+                           f"either end of it; there is only one {what}.")
             else:
-                out.append(f"{names(behind)} {verb(behind)} behind the {what}{bw}, never in front of it; "
-                           f"there is only one {what}.")
+                out.append(f"{names(behind)} {verb(behind)} behind the {what}{bw}, never in front of it or past "
+                           f"either end of it; there is only one {what}.")
             if s["cam"] == "behind" and front:
+                # s020 (owner, 2026-12-12): the stall's counter stops at a post inside the picture; Cuong, put beside its
+                # open end, was inside the stall in shot 1 and beyond the counter in shot 2
                 out.append(f"The camera is behind the {what}, looking out over it: the {what} is in the near foreground "
-                           f"and {names(front)} {'is' if len(front) == 1 else 'are'} beyond it.")
+                           f"and {names(front)} {'is' if len(front) == 1 else 'are'} beyond it, the {what} in front of "
+                           f"{'him or her' if len(front) == 1 else 'each of them'}; nobody stands beside "
+                           "either end of it.")
             elif s["cam"] == "front" and behind:
                 out.append(f"The {what} is between the camera and {names(behind)}.")
         else:
@@ -667,15 +672,47 @@ def moved_view(st: dict) -> bool:
 
 
 PARTS = {"telephone": ("telephone", "phone", "receiver", "dial", "cradle")}
+REACH = 1.2   # m on the floor plan: within arm's reach of a thing, a step at most
+PROP_MAX = 0.8   # m: a thing of the place this small is a prop a person stands at (a telephone, a kettle, a stool, a basket)
+FIXTURE = re.compile(r"\b(post|pillar|column|beam|pole|wall|roof|door|doorway|window|step|steps|fence|gate|bulb|lamp)\b", re.I)
 
 
-def at_thing(sc: dict, here: list[str], names) -> list[str]:
+def near_prop(plan: dict | None, x: float, y: float) -> dict | None:
+    """The prop of the place within reach of a spot (the nearest), or None: any small thing of the floor plan, not
+    only the telephone (owner, 2026-12-12: "sau này không phải điện thoại thì có check không"); posts, walls, doors
+    and lamps are the building, not something a person is placed at."""
+    best, dist = None, REACH
+    for lm in (plan or {}).get("landmarks") or []:
+        if not isinstance(lm, dict) or FIXTURE.search(str(lm.get("what") or "")):
+            continue
+        try:
+            size = max(float(lm.get("w") or 0), float(lm.get("d") or 0))
+            d = math.hypot(x - float(lm["x"]), y - float(lm["y"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if 0 < size <= PROP_MAX and d <= dist:
+            best, dist = lm, d
+    return best
+
+
+def at_thing(sc: dict, here: list[str], names, plan: dict | None = None) -> list[str]:
     """Who the staging stands at a thing they handle in this shot ("faces": "black rotary-dial telephone" while the
     shot lifts its receiver), said in words: s110 put Ba Tu mid-counter with the telephone at the far end of the place
-    picture, and Flow gave her a second receiver out of nowhere."""
+    picture, and Flow gave her a second receiver out of nowhere.
+
+    With the place's floor plan, also whoever stands within reach of any prop of the place (near_prop: a telephone, a
+    kettle, a stool, a basket...) in every shot that frames them, whether the shot speaks of it or not: Cuong stays 1 m
+    from the stall's telephone in all 25 stall scenes, yet only the shots that named the telephone said so, and the
+    telephone was by his hand in s004 and across the counter in s020 (owner, 2026-12-12)."""
     text = " ".join([sc.get("video_prompt") or ""] + [t.get("what") or "" for t in sc.get("tests") or []]).lower()
     people = {_base(n) for n in here}
     out = []
+    for p in (sc.get("staged") or {}).get("present") or []:
+        who = str(p.get("who") or "")
+        if _base(who) in people and isinstance(p.get("x"), (int, float)) and isinstance(p.get("y"), (int, float)):
+            lm = near_prop(plan, p["x"], p["y"])
+            if lm:
+                out.append(names(f"{_base(who)} stands right at the {lm['what']}, close enough to touch it; it is in the shot beside them"))
     for p in (sc.get("staged") or {}).get("present") or []:
         thing, who = str(p.get("faces") or ""), str(p.get("who") or "")
         if not thing or _base(who) not in people or _base(thing) in people or thing in ("north", "south", "east", "west"):
@@ -683,10 +720,11 @@ def at_thing(sc: dict, here: list[str], names) -> list[str]:
         head = thing.split()[-1].lower()
         if any(w in text for w in PARTS.get(head, (head,))):
             out.append(names(f"{_base(who)} stands right at the {thing}, close enough to touch it; it is in the shot beside them"))
-    return out
+    return list(dict.fromkeys(out))
 
 
-def director(sc: dict, stand_in: dict[str, str], here: list[str], framed: list[str] | None = None) -> str:
+def director(sc: dict, stand_in: dict[str, str], here: list[str], framed: list[str] | None = None,
+             plan: dict | None = None) -> str:
     """What the director asked of a shot beyond its camera and movement, in the shot's own words: the checks that must
     hold (where each person stands, what they hold - the 'tests' the pictures were judged by), each face's acting and
     the sound effect at its moment. Owner 2026-12-11: "Nhớ đảm bảo các cảnh đủ ý đạo diễn"."""
@@ -699,7 +737,7 @@ def director(sc: dict, stand_in: dict[str, str], here: list[str], framed: list[s
     out = []
     must = [names(t["what"]).rstrip(".") for t in sc.get("tests") or [] if t.get("must") and t.get("what")]
     # only who the frame shows: s003's empty telephone insert said "Cuong stands right at the telephone"
-    must += at_thing(sc, here if framed is None else framed, names)
+    must += [x for x in at_thing(sc, here if framed is None else framed, names, plan) if x not in must]
     if must:
         out.append("Must show: " + "; ".join(must) + ".")
     acting = "; ".join(f"{_ascii(stand_in.get(n, n))}: {v}" for n, v in (sc.get("acting") or {}).items())
@@ -943,7 +981,7 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                     + director(dict(sc, tests=[], place_sound=""), stand_in, [on])
                 notes = notes.strip()
             else:
-                notes = director(sc, stand_in, here, framed)
+                notes = director(sc, stand_in, here, framed, plans.get(sc.get("place") or ""))
                 if st.get("frame") == "insert" or sc.get("shot") == "object":
                     # an insert says nothing of who is beyond the thing it shows: s062's wrist insert lost Ba Suu
                     beyond = [f"{_ascii(w)} {where_words(q)}" for q in sc.get("layout") or [] if isinstance(q, dict)

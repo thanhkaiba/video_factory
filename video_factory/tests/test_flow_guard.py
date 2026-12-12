@@ -157,6 +157,60 @@ def test_the_check_names_sides_by_the_place_and_flags_a_missing_person():
     assert flow_check.judge(close, [dict(ok[0], people=ok[0]["people"][:1])], set()) == []
 
 
+def test_a_person_past_the_counters_end_or_on_an_unsure_side_is_a_fault():
+    # s020 (owner, 2026-12-12): Cuong stood beside the counter's open end (inside the stall to the eye), then beyond it
+    exp = {"people": ["Bà Tư", "Cường"], "light": "day", "insert": False, "close": False, "on": "",
+           "sides": [{"what": "counter", "front": ["Cường"], "behind": ["Bà Tư"]}]}
+    fr = {"frame": 0, "telephones": 1, "counters": 1, "light": "day", "place_ok": True,
+          "people": [{"who": "Cuong", "side": "end", "hair": "grey"}, {"who": "Ba Tu", "side": "behind", "hair": "covered"}]}
+    assert "cuong đứng sai phía counter (thấy 'end'" in " | ".join(flow_check.judge(exp, [fr], set()))
+    fr["people"][0]["side"] = "unsure"
+    assert "không rõ cuong đứng phía nào counter" in " | ".join(flow_check.judge(exp, [fr], set()))
+    assert "'end' = standing past the end of the counter" in flow_check.brief(dict(exp, place="stall"), {})
+    assert "end" in flow_check.SCHEMA["properties"]["frames"]["items"]["properties"]["people"]["items"]["properties"]["side"]["enum"]
+
+
+def test_plate_layout_follows_the_floor_plan_and_a_mirrored_picture_is_caught():
+    # along_counter was painted mirrored (road and counter swapped); from_behind_counter had the telephone at the far
+    # left where the plan has it beside Cuong (2026-12-12)
+    plan = {"landmarks": [{"what": "packed-earth road", "x": 5.0, "y": 8.0}, {"what": "worn plank counter", "x": 7.6, "y": 8.0},
+                          {"what": "bamboo post", "x": 6, "y": 3}, {"what": "bamboo post", "x": 6, "y": 11},
+                          {"what": "palm-thatch roof", "x": 9, "y": 7}]}
+    exp = flow_check.plate_layout(plan, {"x": 7.0, "y": 4.0, "to_x": 7.0, "to_y": 11.0})
+    assert set(exp) == {"packed-earth road", "worn plank counter"}          # the roof and the four posts are not judged
+    assert exp["packed-earth road"] < 0 < exp["worn plank counter"]         # facing +y: the road at the left
+    assert flow_check.plate_faults(exp, {"packed-earth road": 0.2, "worn plank counter": 0.8}) == []
+    got = flow_check.plate_faults(exp, {"packed-earth road": 0.8, "worn plank counter": 0.2})
+    assert got == ["ngược phía so với sơ đồ: packed-earth road phải ở bên trái worn plank counter"]
+    assert flow_check.plate_faults(exp, {"packed-earth road": 0.8, "worn plank counter": -1}) == []   # not in it
+
+
+def test_the_prompt_says_nobody_stands_past_the_counters_end_and_the_check_wants_it():
+    body = ("Cuong stands in front of the worn plank counter, on the packed-earth road side; Ba Tu stands behind it; "
+            "nobody crosses it, and there is only one worn plank counter.")
+    assert any("past its end" in f for f in prompt_check.faults(body, []))
+    fixed = body.replace("nobody crosses it,", "nobody crosses it or stands past either end of it,")
+    assert not any("past its end" in f for f in prompt_check.faults(fixed, []))
+
+
+def test_the_telephone_far_from_the_one_staged_at_it_is_caught():
+    # s020: the telephone across the counter from Cuong, by his hand in s004 (owner, 2026-12-12)
+    exp = {"people": ["Cường"], "light": "day", "insert": False, "close": False, "on": "", "sides": [], "at": [["Cường", "black rotary-dial telephone"]]}
+    fr = {"frame": 0, "telephones": 1, "counters": 1, "light": "day", "place_ok": True,
+          "people": [{"who": "Cuong", "side": "none", "hair": "grey", "by_thing": "no"}]}
+    assert "cuong đứng xa black rotary-dial telephone" in " | ".join(flow_check.judge(exp, [fr], set()))
+    fr["people"][0]["by_thing"] = "yes"
+    assert flow_check.judge(exp, [fr], set()) == []
+    assert "Cuong must stand by the black rotary-dial telephone" in flow_check.brief(dict(exp, place="stall"), {})
+
+
+def test_handling_the_telephone_needs_standing_at_it():
+    body = "Cuong shifts the black receiver at his ear."
+    assert any("stand right at it" in f for f in prompt_check.faults(body, []))
+    ok = body + " Cuong stands right at the black rotary-dial telephone, close enough to touch it."
+    assert not any("stand right at it" in f for f in prompt_check.faults(ok, []))
+
+
 # --- the staging check: the storyboard's people before any picture is drawn -----------------------------------
 
 def test_staging_check_finds_a_customer_behind_the_counter_and_one_person_twice():
@@ -198,7 +252,8 @@ def test_prompt_check_catches_the_tap5_prompt_faults():
 
 def test_prompt_check_passes_a_clean_prompt():
     text = ("# cast: lang_rom_char_cuong\n@lang_rom_char_cuong is Cuong (grey hair, the same hair colour seen from "
-            "behind). Light in every shot: night, dark sky. Cuong stands in front of the worn plank counter. "
+            "behind). Light in every shot: night, dark sky. Cuong stands in front of the worn plank counter, never "
+            "behind it or past either end of it. "
             'Cuong says in Vietnamese: "Năm một nghìn chín trăm chín mươi mốt." Only these 1 people appear: Cuong; '
             "no other people.")
     assert prompt_check.faults(text, ["lang_rom_char_cuong"]) == []
@@ -274,7 +329,8 @@ def test_a_common_noun_becomes_the_one_person_it_can_mean():
 
 
 def test_the_prompt_check_does_not_take_the_customers_side_for_a_person():
-    assert prompt_check.faults("# cast: a\nCuong stands in front of the counter, on the customers' side.", []) == []
+    assert prompt_check.faults("# cast: a\nCuong stands in front of the counter, on the customers' side, never "
+                               "past either end of it.", []) == []
 
 
 def test_a_reference_not_uploaded_is_caught():

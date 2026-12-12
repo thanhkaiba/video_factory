@@ -10,7 +10,11 @@ Each rule is one fault that cost a clip (Fable's review and the owner's notes, 2
 - "Only these N people appear" with another number of names;
 - a reference nobody uploaded;
 - a painted person also described to be drawn again (s141 came out with two Ba Tu);
-- digits in a line the model speaks ("1991" read as "một nghìn").
+- digits in a line the model speaks ("1991" read as "một nghìn");
+- people put on a side of a counter with no word that nobody stands past its end (s020: Cuong beside the counter's
+  open end, inside the stall to the eye in shot 1, beyond the counter in shot 2);
+- someone handling the telephone with no word that they stand right at it (s004/s020: the telephone by Cuong's hand
+  in one clip, across the counter from him in the next).
 
     python -m app.prompt_check <flow out dir>      (every prompts/*.txt against assets.json)
 """
@@ -63,6 +67,16 @@ def faults(text: str, assets: list[str]) -> list[str]:
     for who in re.findall(r"(\b[A-Z][\w ]{1,30}?) (?:\([^)]*\) )?is already painted in @", body):
         if re.search(rf"draw {re.escape(who.strip())} exactly as this description", body):
             out.append(f"{who.strip()} is painted in the place picture and also described to be drawn: drawn twice")
+    # a side of a counter, but its ends left open
+    sided = re.search(r"\b(?:stands?|is|are) (?:in front of|behind) the ([a-z][a-z -]{2,40}?)[,;.]", body)
+    if sided and not re.search(r"\bpast (?:either end|its end|the end)\b|\bbeside its end\b", body):
+        out.append(f"people are put on a side of the {sided.group(1)} but nothing says nobody stands past its end: "
+                   "Flow puts them beside its open end, on neither side")
+    # the telephone handled, but nobody stood at it
+    if re.search(r"\b(?:receivers?|on the (?:tele)?phone|dials?|dialling|dialing)\b", body, re.I) and \
+            not re.search(r"\bstands? right at the [\w -]*(?:tele)?phone\b", body):
+        out.append("someone handles the telephone but nothing says they stand right at it: Flow puts it anywhere "
+                   "on the counter, by them in one clip and across from them in the next")
     # digits in speech
     for said in re.findall(r'says in Vietnamese[^:]*: "([^"]*)"', body):
         if re.search(r"\d", said):

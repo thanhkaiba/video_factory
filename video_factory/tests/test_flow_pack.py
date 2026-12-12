@@ -193,6 +193,25 @@ def test_a_person_handling_a_thing_is_told_to_stand_at_it():
     assert flow_pack.at_thing(sc, ["Bà Tư"], lambda t: t) == []
 
 
+def test_someone_staged_within_reach_of_the_telephone_is_told_so_in_every_shot():
+    # Cuong stands 1 m from the stall's telephone in every stall scene; s020 never named the telephone, and the clip put
+    # it across the counter from him while s004 had it by his hand (owner, 2026-12-12)
+    plan = {"landmarks": [{"what": "worn plank counter", "x": 7.6, "y": 7.2},
+                          {"what": "black rotary-dial telephone", "x": 7.6, "y": 8.7, "w": 0.25, "d": 0.3}]}
+    sc = {"video_prompt": "Ba Suu juts her chin at Cuong's white shirt",
+          "staged": {"present": [{"who": "Cường (áo trắng)", "x": 7.0, "y": 7.95, "faces": "Bà Sửu"},
+                                 {"who": "Bà Tư", "x": 8.5, "y": 7.6}]}}
+    got = flow_pack.at_thing(sc, ["Cường (áo trắng)", "Bà Tư"], lambda t: t, plan)
+    assert got == ["Cường stands right at the black rotary-dial telephone, close enough to touch it; it is in the shot beside them"]
+    assert flow_pack.at_thing(sc, ["Bà Tư"], lambda t: t, plan) == []       # not framed: not said
+    assert flow_pack.at_thing(sc, ["Cường (áo trắng)"], lambda t: t) == []  # no plan, no word of it: as before
+    # any prop, not only a telephone: a kettle within reach is said; a bamboo post is the building, never a prop
+    plan["landmarks"] = [{"what": "dented aluminium kettle", "x": 7.4, "y": 8.2, "w": 0.3, "d": 0.25},
+                         {"what": "bamboo post", "x": 7.1, "y": 7.9, "w": 0.15, "d": 0.15}]
+    assert flow_pack.at_thing(sc, ["Cường (áo trắng)"], lambda t: t, plan) == [
+        "Cường stands right at the dented aluminium kettle, close enough to touch it; it is in the shot beside them"]
+
+
 def test_the_person_the_camera_looks_past_is_painted_near_the_camera():
     # s160: the plate put Hanh in the middle distance; the shot looks past her shoulder -> two Hanh
     scs = [{"layout": [{"who": "Hạnh", "x": 0.5, "size": 0.8, "facing": "back"}, {"who": "Bà Tư", "x": 0.2, "size": 0.8}],

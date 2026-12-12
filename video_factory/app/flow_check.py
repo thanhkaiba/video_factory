@@ -7,6 +7,18 @@ shown to the visual AI with what the script says about that scene; its answer is
 staging: who may be seen, which side of a counter each one stands on, how many telephones, the light, the place.
 
     python -m app.flow_check <project id> <flow out dir> s020 [s141 ...] [--file s020=path.mp4]
+    python -m app.flow_check <project id> <flow out dir> --picture s020=crowd/block_s020.png [s004=...]
+
+    python -m app.flow_check <project id> <flow out dir> --plate "Bà Tư's tea stall|from_behind_counter"=<png>
+
+--plate checks a place picture against the place's floor plan before any clip uses it: the things of the place stand
+left and right of each other as the plan puts them from that camera (2026-12-12: along_counter was painted mirrored,
+road and counter swapped, and from_behind_counter had the telephone at the far left where the plan has it beside
+Cuong, so the clips moved it about).
+
+--picture checks a still picture a clip starts from (its place, crowd or blocking picture) before a credit is spent on
+it, against the clip's first scene: the same people and sides, each one by the prop the plan stands them at (s020,
+2026-12-12: Cuong stood at the counter's open end, away from the telephone, and the clip carried it).
 """
 from __future__ import annotations
 
@@ -18,7 +30,7 @@ import tempfile
 from pathlib import Path
 
 from . import config, llm
-from .flow_pack import _ascii, _base, _in_frame, sides_of, stand_ins
+from .flow_pack import _ascii, _base, _in_frame, at_thing, sides_of, stand_ins
 from .dreamina_pack import _channel
 
 SYSTEM = ("You check frames of a 2D hand-drawn animated film against its script. Answer only from what you see in the "
@@ -35,14 +47,22 @@ SCHEMA = {
                     "type": "object",
                     "properties": {
                         "who": {"type": "string", "description": "one of the listed names, or 'unknown' for anyone who matches none of them"},
-                        "side": {"type": "string", "enum": ["front", "behind", "a", "b", "none", "unsure"],
-                                 "description": "which side of the dividing thing (see the brief) this person stands on"},
+                        "side": {"type": "string", "enum": ["front", "behind", "end", "a", "b", "none", "unsure"],
+                                 "description": "which side of the dividing thing (see the brief) this person stands on; "
+                                                "'end' = past the end of it, where it stops, with none of it between "
+                                                "them and the camera"},
                         "hair": {"type": "string", "description": "hair colour as seen: black, grey, white, covered, unsure"},
                         "clothes": {"type": "string"},
+                        "by_thing": {"type": "string", "enum": ["yes", "no", "not seen", "unsure"],
+                                     "description": "is this person within arm's reach of the thing the brief names "
+                                                    "for them ('not seen' when that thing is not in the frame)"},
                     },
                     "required": ["who", "side", "hair", "clothes"]}},
                 "telephones": {"type": "integer"},
                 "counters": {"type": "integer", "description": "how many separate counters or tables the people stand at"},
+                "divider_ends": {"type": "boolean", "description": "the dividing thing (see the brief) stops inside "
+                                 "the picture with open ground beside its end, where a person could stand on neither "
+                                 "side of it"},
                 "light": {"type": "string", "enum": ["day", "dusk", "night", "unsure"]},
                 "place_ok": {"type": "boolean", "description": "the frame shows the place described in the brief"},
                 "place_seen": {"type": "string"},
@@ -89,7 +109,10 @@ def expect(sb: dict, cid: int, scene_no: int) -> dict:
     return {"scene": scene_no, "people": framed, "sides": sides_of(sc, plan, stand_in, framed),
             "light": _light(str(st.get("time") or "")), "place": place,
             "insert": st.get("frame") == "insert" or sc.get("shot") == "object",
-            "close": sc.get("shot") in ("close", "extreme_close"), "on": on}
+            "close": sc.get("shot") in ("close", "extreme_close"), "on": on,
+            # who stands at which prop of the place (flow_pack.at_thing, the same words the prompt said)
+            "at": [[m.group(1), m.group(2)] for x in at_thing(sc, framed, lambda s: s, plan)
+                   for m in [re.match(r"(.+?) stands right at the (.+?), close enough", x)] if m]}
 
 
 def brief(exp: dict, looks: dict[str, str]) -> str:
@@ -99,23 +122,31 @@ def brief(exp: dict, looks: dict[str, str]) -> str:
                "person to list (s072's insert of hands at the telephone).")
     out.append(f"People the script allows in this shot: {who or 'nobody (an insert of a thing)'}. A close shot may show "
                "fewer of them; anyone else is 'unknown'. Name a person only when face, hair and clothes match the "
-               "description; two people may match the same description only if they really look alike.")
+               "description; someone seen from behind, whose face does not show, is named by hair, build and clothes "
+               "(over-the-shoulder shots: s020's Cuong and Nguoi lang 4 had their backs to the camera); two people "
+               "may match the same description only if they really look alike.")
     for s in exp["sides"]:
         if "front" in s:   # named by the place, not the camera: the AI has a landmark to judge by
             fw = f" (the {s['front_lm']} side)" if s.get("front_lm") else ""
             bw = f" (the {s['behind_lm']} side)" if s.get("behind_lm") else ""
-            out.append(f"Dividing thing: the {s['what']}. side 'front' = in front of it{fw}; 'behind' = behind it{bw}.")
+            out.append(f"Dividing thing: the {s['what']}. side 'front' = in front of it{fw}; 'behind' = behind it{bw}; "
+                       f"'end' = standing past the end of the {s['what']}, where it stops, so none of it is between them "
+                       "and the camera (their legs show where it would be).")
         else:
             out.append(f"Dividing thing: the {s['what']}. Say 'a' for one side of it and 'b' for the other, the same "
                        "letter for people on the same side; the check compares who shares a side.")
     if not exp["sides"]:
         out.append("There is no dividing thing to judge here: side 'none' for everyone.")
+    for who, thing in exp.get("at") or []:
+        out.append(f"{_ascii(_base(who))} must stand by the {thing}: by_thing 'yes' when within arm's reach of it, "
+                   "'no' when it is further, 'not seen' when it is not in the frame.")
     return " ".join(out)
 
 
-def judge(exp: dict, seen: list[dict], cuong_like: set[str]) -> list[str]:
+def judge(exp: dict, seen: list[dict], cuong_like: set[str], picture: bool = False) -> list[str]:
     """Faults, in the owner's words, from what the AI saw against what the script says. A person the script puts in
-    the shot and no frame shows is missing (a close shot needs only its subject)."""
+    the shot and no frame shows is missing (a close shot needs only its subject). `picture`: a still picture a clip
+    starts from, where a counter that stops inside it is a fault too (the clip puts someone beside its open end)."""
     faults: list[str] = []
     allowed = {norm(x) for x in exp["people"]}
     seen_any: set[str] = set()
@@ -135,6 +166,15 @@ def judge(exp: dict, seen: list[dict], cuong_like: set[str]) -> list[str]:
             faults.append(f"khung {n}: có {fr['telephones']} cái điện thoại (chỉ được một)")
         if fr.get("counters", 0) > 1:
             faults.append(f"khung {n}: có {fr['counters']} cái quầy/bàn")
+        # the prop by the person the script stands at it (s004: the telephone by Cuong's hand; s020: across the counter)
+        at = {norm(w): th for w, th in exp.get("at") or []}
+        for p in fr.get("people") or []:
+            if p["who"] in at and p.get("by_thing") == "no":
+                faults.append(f"khung {n}: {p['who']} đứng xa {at[p['who']]} (kịch bản: ngay cạnh, với tay tới)")
+            elif p["who"] in at and p.get("by_thing") == "not seen" and not exp.get("close"):
+                faults.append(f"khung {n}: không thấy {at[p['who']]} cạnh {p['who']}")
+        # (divider_ends is reported, not judged: the stall's counter really stops at its post, where the telephone is,
+        # in the plan's own view from behind it; the fault is a person past that end, or away from their prop)
         if exp["light"] != "day" and fr.get("light") == "day":
             faults.append(f"khung {n}: kịch bản là {exp['light']} mà hình là ban ngày")
         if exp["light"] == "day" and fr.get("light") == "night":
@@ -147,7 +187,12 @@ def judge(exp: dict, seen: list[dict], cuong_like: set[str]) -> list[str]:
             for s in exp["sides"]:
                 if "front" in s:
                     want = "front" if p["who"] in {norm(x) for x in s["front"]} else "behind" if p["who"] in {norm(x) for x in s["behind"]} else ""
-                    if want and p.get("side") not in (want, "unsure", "none"):
+                    # past the counter's end is neither side: s020 (owner, 2026-12-12) had Cuong beside its open end,
+                    # inside the stall to the eye, then beyond it in the next shot; "unsure" for someone the script
+                    # puts on a side is said too, for a person to look at, never passed in silence
+                    if want and p.get("side") == "unsure":
+                        faults.append(f"khung {n}: không rõ {p['who']} đứng phía nào {s['what']} (phải '{want}'): xem lại")
+                    elif want and p.get("side") not in (want, "none"):
                         faults.append(f"khung {n}: {p['who']} đứng sai phía {s['what']} (thấy '{p['side']}', phải '{want}')")
         for s in exp["sides"]:   # no keeper's side: people the script keeps apart must not share a letter
             if "a" in s:
@@ -172,29 +217,13 @@ def judge(exp: dict, seen: list[dict], cuong_like: set[str]) -> list[str]:
 
 
 def check_clip(pid: int, out: Path, clip: str, video: Path | None = None) -> dict:
-    sb = json.loads((config.DATA / "projects" / str(pid) / "storyboard.json").read_text(encoding="utf-8"))
-    cid = _channel(pid, sb)
-    entry = next((c for c in json.loads((out / "clips.json").read_text(encoding="utf-8")) if c["clip"] == clip), None)
-    if entry is None:
-        raise SystemExit(f"{clip}: không có trong clips.json")
+    sb, cid, entry, looks, cuong_like = _setup(pid, out, clip)
     video = video or out / entry["file"]
-    # the people as the clips were made with them: out/assets.json, flow_pack's own list (every Character's description)
-    items = json.loads((out / "assets.json").read_text(encoding="utf-8")).get("items") or []
-    chars = [it for it in items if it.get("type") == "Character"]
-    looks = {it["who"]: (it.get("description") or "")[:420] for it in chars}
-    looks.update({_base(it["who"]): v for it in chars for v in [looks[it["who"]]] if _base(it["who"]) not in looks})
-    # grey hair that Flow tends to draw black (Cuong); not Ba Suu's "grey-streaked black hair", not a covered head
-    cuong_like = {norm(it["who"]) for it in chars
-                  if re.search(r"\b(grey|gray|salt-and-pepper)\b(?![^.,;]*\bblack\b)[^.,;]*\bhair\b", it.get("description") or "", re.I)
-                  and not re.search(r"\bhair always hidden\b", it.get("description") or "", re.I)}
     plan = ((sb.get("sets") or {}).get("plans") or {})
     report = {"clip": clip, "scenes": []}
     with tempfile.TemporaryDirectory() as tmp:
         for ln in entry["lines"]:
-            exp = expect(sb, cid, ln["scene"])
-            marks = [str(lm.get("what")) for lm in (plan.get(exp["place"]) or {}).get("landmarks") or []][:10]
-            if marks:
-                exp["place"] += " (" + ", ".join(dict.fromkeys(marks)) + "; a close shot may show only a corner of it or what lies behind the people)"
+            exp = _expect_here(sb, cid, ln["scene"], plan)
             a, d = float(ln["at"]), float(ln["seconds"])
             frames = _frames(video, [a + d * 0.3, a + d * 0.85], Path(tmp))
             got = llm.ask(SYSTEM, brief(exp, looks) + " Look at the frames in order (frame 0, frame 1) and report each.",
@@ -205,10 +234,130 @@ def check_clip(pid: int, out: Path, clip: str, video: Path | None = None) -> dic
     return report
 
 
+def check_picture(pid: int, out: Path, clip: str, picture: Path) -> dict:
+    """The picture a clip starts from, against the clip's first scene, before a credit is spent on the clip."""
+    sb, cid, entry, looks, cuong_like = _setup(pid, out, clip)
+    plan = ((sb.get("sets") or {}).get("plans") or {})
+    scene = entry["lines"][0]["scene"]
+    exp = _expect_here(sb, cid, scene, plan)
+    got = llm.ask(SYSTEM, brief(exp, looks) + " There is one picture (frame 0): report it. A person painted in it who "
+                  "the script does not list for this shot is 'unknown'.", SCHEMA, role="visual", images=[Path(picture)],
+                  max_tokens=3000)
+    faults = judge(exp, got.get("frames") or [], cuong_like, picture=True)
+    return {"clip": clip, "picture": str(picture), "scene": scene, "faults": [f"ảnh {clip}: {f}" for f in faults],
+            "seen": got.get("frames")}
+
+
+def _expect_here(sb: dict, cid: int, scene: int, plan: dict) -> dict:
+    exp = expect(sb, cid, scene)
+    marks = [str(lm.get("what")) for lm in (plan.get(exp["place"]) or {}).get("landmarks") or []][:10]
+    if marks:
+        exp["place"] += " (" + ", ".join(dict.fromkeys(marks)) + "; a close shot may show only a corner of it or what lies behind the people)"
+    return exp
+
+
+def _setup(pid: int, out: Path, clip: str):
+    sb = json.loads((config.DATA / "projects" / str(pid) / "storyboard.json").read_text(encoding="utf-8"))
+    cid = _channel(pid, sb)
+    entry = next((c for c in json.loads((out / "clips.json").read_text(encoding="utf-8")) if c["clip"] == clip), None)
+    if entry is None:
+        raise SystemExit(f"{clip}: không có trong clips.json")
+    # the people as the clips were made with them: out/assets.json, flow_pack's own list (every Character's description)
+    items = json.loads((out / "assets.json").read_text(encoding="utf-8")).get("items") or []
+    chars = [it for it in items if it.get("type") == "Character"]
+    looks = {it["who"]: (it.get("description") or "")[:420] for it in chars}
+    looks.update({_base(it["who"]): v for it in chars for v in [looks[it["who"]]] if _base(it["who"]) not in looks})
+    # grey hair that Flow tends to draw black (Cuong); not Ba Suu's "grey-streaked black hair", not a covered head
+    cuong_like = {norm(it["who"]) for it in chars
+                  if re.search(r"\b(grey|gray|salt-and-pepper)\b(?![^.,;]*\bblack\b)[^.,;]*\bhair\b", it.get("description") or "", re.I)
+                  and not re.search(r"\bhair always hidden\b", it.get("description") or "", re.I)}
+    return sb, cid, entry, looks, cuong_like
+
+
+PLATE_SCHEMA = {"type": "object", "properties": {"things": {"type": "array", "items": {"type": "object", "properties": {
+    "what": {"type": "string"},
+    "x": {"type": "number", "description": "the horizontal position of the middle of this thing in the picture, 0 = the "
+                                           "left edge, 1 = the right edge; -1 when it is not in the picture"}},
+    "required": ["what", "x"]}}}, "required": ["things"]}
+SKY = re.compile(r"\b(roof|canopy|sky|thatch|ceiling|floor|ground|field|fields|paddy)\b", re.I)
+
+
+def plate_layout(plan: dict, cam: dict, hfov: float = 75.0) -> dict[str, float]:
+    """Where the floor plan puts each thing of the place from a place picture's camera: its angle in degrees, minus to
+    the left, plus to the right (a camera facing +y has +x on its right: along_counter, the road at the left)."""
+    dx, dy = float(cam["to_x"]) - float(cam["x"]), float(cam["to_y"]) - float(cam["y"])
+    n = (dx * dx + dy * dy) ** 0.5 or 1.0
+    dx, dy = dx / n, dy / n
+    out: dict[str, float] = {}
+    seen: dict[str, int] = {}
+    for lm in plan.get("landmarks") or []:
+        what = str(lm.get("what") or "")
+        if not what or SKY.search(what):
+            continue
+        seen[what] = seen.get(what, 0) + 1
+        rx, ry = float(lm["x"]) - float(cam["x"]), float(lm["y"]) - float(cam["y"])
+        fwd, lat = rx * dx + ry * dy, rx * dy - ry * dx
+        if fwd <= 0.3:
+            continue
+        ang = __import__("math").degrees(__import__("math").atan2(lat, fwd))
+        if abs(ang) <= hfov / 2 + 5:
+            out[what] = ang
+    return {w: a for w, a in out.items() if seen[w] == 1}   # four "bamboo post"s: which one is which cannot be told
+
+
+def plate_faults(expected: dict[str, float], seen: dict[str, float]) -> list[str]:
+    """Pairs of things the picture has the other way round from the plan (both in it, clearly apart in both)."""
+    out = []
+    names = [w for w in expected if 0 <= seen.get(w, -1) <= 1]
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            want, got = expected[a] - expected[b], seen[a] - seen[b]
+            if abs(want) >= 15 and abs(got) >= 0.1 and (want > 0) != (got > 0):
+                left, right = (a, b) if want < 0 else (b, a)
+                out.append(f"ngược phía so với sơ đồ: {left} phải ở bên trái {right}")
+    return out
+
+
+def check_plate(sb: dict, place: str, angle: str, picture: Path) -> dict:
+    plan = ((sb.get("sets") or {}).get("plans") or {}).get(place) or {}
+    cam = (plan.get("cams") or {}).get(angle)
+    if not cam:
+        raise SystemExit(f"{place}|{angle}: sơ đồ không có góc này")
+    expected = plate_layout(plan, cam)
+    got = llm.ask(SYSTEM, "This is a picture of a place. For each of these things give where its middle is across the "
+                  "picture (0 left edge, 1 right edge, -1 not in the picture): " + "; ".join(expected) + ".",
+                  PLATE_SCHEMA, role="visual", images=[Path(picture)], max_tokens=1500)
+    seen = {}
+    for it in got.get("things") or []:
+        w = next((k for k in expected if k.lower() == str(it.get("what") or "").strip().lower()), None)
+        if w is not None:
+            seen[w] = float(it.get("x", -1))
+    return {"place": place, "angle": angle, "picture": str(picture), "expected": expected, "seen": seen,
+            "faults": plate_faults(expected, seen)}
+
+
 def main(argv: list[str]) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     pid, out = int(argv[0]), Path(argv[1])
     files = dict(a.split("=", 1) for a in argv[argv.index("--file") + 1:] if "=" in a) if "--file" in argv else {}
+    if "--plate" in argv:   # a place picture against its floor plan
+        sb = json.loads((config.DATA / "projects" / str(pid) / "storyboard.json").read_text(encoding="utf-8"))
+        bad = 0
+        for a in argv[argv.index("--plate") + 1:]:
+            key, f = a.rsplit("=", 1)
+            place, angle = key.split("|", 1)
+            r = check_plate(sb, place, angle, Path(f))
+            print(f"{key}: " + ("ỔN" if not r["faults"] else "LỖI\n  " + "\n  ".join(r["faults"])), flush=True)
+            bad += bool(r["faults"])
+        return 1 if bad else 0
+    if "--picture" in argv:   # the pictures clips start from, before any credit
+        pics = dict(a.split("=", 1) for a in argv[argv.index("--picture") + 1:] if "=" in a)
+        bad = 0
+        for c, f in pics.items():
+            r = check_picture(pid, out, c, out / f if not Path(f).is_absolute() else Path(f))
+            print(f"{c} ({f}): " + ("ỔN" if not r["faults"] else "LỖI\n  " + "\n  ".join(r["faults"])), flush=True)
+            bad += bool(r["faults"])
+        return 1 if bad else 0
     clips = [a for a in argv[2:] if not a.startswith("--") and "=" not in a]
     bad = 0
     for c in clips:
