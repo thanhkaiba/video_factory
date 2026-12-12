@@ -110,6 +110,12 @@ def marks(description: str) -> str:
     out = re.sub(r"salt-and-pepper", "grey", out, flags=re.I)
     if re.search(r"\bhair\b", out, re.I):
         out += ", the same hair colour seen from behind"
+    # grey hair beside a black moustache: Flow kept drawing Cuong's hair black in close-ups (Tập 5 s001, s011 shot 2;
+    # owner 2026-12-12), the "black" of the moustache taking the head too
+    grey = next((m.group(1) for m in [re.search(r"\b(grey|gray|white|silver)\b[^,]*\bhair\b", out, re.I)] if m), "")
+    dark = [m.group(1) for m in re.finditer(r"\bblack\s+(moustache|beard|goatee|brows|eyebrows)\b", out, re.I)]
+    if grey and dark:
+        out += f", the hair on the head is {grey.lower()}, never black, only the {' and '.join(dark)} black"
     # the clothes too: seen from behind, s123's Cuong (ao may o) got a grey long-sleeved shirt for his white sleeveless
     # undershirt - the picture is all Flow has of them, and a back view does not match it to a face
     wear = [c.strip() for c in re.split(r"[.;]", description)

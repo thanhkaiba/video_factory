@@ -229,3 +229,10 @@ def test_a_counter_between_the_camera_and_the_people_is_said():
     assert "Ba Tu on one side of it, Cuong, Ba Suu on the other" in flow_pack.sides_words(along, plan, {}, ["Bà Tư", "Cường", "Bà Sửu"])
     assert flow_pack.sides_words(behind, plan, {}, ["Cường"]) == ""   # one person: nothing to keep apart
     assert flow_pack.sides_words(behind, None, {}, ["Bà Tư", "Cường"]) == ""
+
+
+def test_grey_hair_is_not_lost_to_a_black_moustache():
+    # Tập 5 s001 / s011: Flow drew grey-haired Cuong with black hair in close-ups
+    got = flow_pack.marks("Heavy square face, a thick black moustache, salt-and-pepper hair cropped short and bristly.")
+    assert "the hair on the head is grey, never black, only the moustache black" in got
+    assert "never black" not in flow_pack.marks("Black hair parted to the side, a thick black moustache.")
