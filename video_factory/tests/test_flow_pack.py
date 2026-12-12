@@ -450,3 +450,11 @@ def test_a_big_thing_someone_faces_is_said_only_within_reach_of_it():
     assert flow_pack.at_thing(sc, ["Bà Tư"], lambda t: t, {"landmarks": [doors]}) == []
     near = {"video_prompt": "Ba Tu pushes the doors", "staged": {"present": [{"who": "Bà Tư", "x": 10, "y": 14.5, "faces": doors["what"]}]}}
     assert len(flow_pack.at_thing(near, ["Bà Tư"], lambda t: t, {"landmarks": [doors]})) == 1
+
+
+def test_a_stand_in_label_becomes_the_name_without_its_article():
+    sc = {"tests": [{"what": "the village man in the queue is large at the left edge", "must": True}],
+          "staged": {"present": []}}
+    got = flow_pack.director(sc, {"village man in the queue": "Người làng 4", "middle-aged village man in the queue": "Người làng 2"},
+                             ["Người làng 4"])
+    assert "Nguoi lang 4 is large at the left edge" in got and "the Nguoi" not in got

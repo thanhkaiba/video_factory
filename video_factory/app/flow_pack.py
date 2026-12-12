@@ -864,8 +864,8 @@ def director(sc: dict, stand_in: dict[str, str], here: list[str], framed: list[s
     hold (where each person stands, what they hold - the 'tests' the pictures were judged by), each face's acting and
     the sound effect at its moment. Owner 2026-12-11: "Nhớ đảm bảo các cảnh đủ ý đạo diễn"."""
     def names(t: str) -> str:
-        for label, who in stand_in.items():
-            t = t.replace(label, _ascii(who))
+        for label, who in sorted(stand_in.items(), key=lambda kv: -len(kv[0])):   # "the village man ..." -> the name, no "the"
+            t = re.sub(rf"\b(?:[Tt]he|[Aa]n?) {re.escape(label)}", _ascii(who), t).replace(label, _ascii(who))
         for n in here:
             t = t.replace(_base(n), _ascii(n))
         return _ascii(t) if t.isascii() else t
