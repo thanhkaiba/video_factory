@@ -191,3 +191,12 @@ def test_a_person_handling_a_thing_is_told_to_stand_at_it():
     assert got == ["Bà Tư stands right at the black rotary-dial telephone, close enough to touch it; it is in the shot beside them"]
     sc["video_prompt"], sc["tests"] = "She chews her betel slowly", []
     assert flow_pack.at_thing(sc, ["Bà Tư"], lambda t: t) == []
+
+
+def test_the_person_the_camera_looks_past_is_painted_near_the_camera():
+    # s160: the plate put Hanh in the middle distance; the shot looks past her shoulder -> two Hanh
+    scs = [{"layout": [{"who": "Hạnh", "x": 0.5, "size": 0.8, "facing": "back"}, {"who": "Bà Tư", "x": 0.2, "size": 0.8}],
+            "staged": {"over": "Hạnh"}}]
+    got = flow_pack.crowd_spec(scs, ["Hạnh", "Bà Tư"], {})
+    assert got["Hạnh"] == "standing, on the right, close to the camera, seen from the waist up, with the back to the viewer"
+    assert got["Bà Tư"] == "standing, on the left, in the middle distance"

@@ -265,6 +265,14 @@ def crowd_spec(scenes_of_clip: list[dict], crowd: list[str], stand_in: dict[str,
                 got[who] = where_words(spot)
         if len(got) > len(best):
             best = got
+    # someone the camera looks past (staged "over") stands where the shot puts them, near the camera with their back to
+    # it: s160's plate painted Hanh in the middle distance and Flow added a second Hanh in the near foreground
+    for sc in scenes_of_clip:
+        over = stand_in.get((sc.get("staged") or {}).get("over") or "", (sc.get("staged") or {}).get("over") or "")
+        if over in crowd:
+            spot = next((q for q in sc.get("layout") or [] if stand_in.get(q.get("who") or "", q.get("who")) == over), {})
+            best[over] = where_words({**spot, "size": 1.5, "facing": "back",
+                                      "x": spot.get("x", 0.9) if spot.get("x", 0.5) != 0.5 else 0.9})
     return best
 
 
@@ -641,7 +649,9 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                 "people": [{"who": x, "name": _ascii(x), "char": element_name(series, "char", x),
                             "look": (sheet.get(x) or {}).get("description") or "", "where": spots.get(x, "")}
                            for x in crowd],
-                "leave_out": [_ascii(x) for x in refd if x in cast_seen]}, ensure_ascii=False, indent=1), encoding="utf-8")
+                "leave_out": [_ascii(x) for x in refd if x in cast_seen],
+                # the plate is painted on the place picture, which is daytime: s162's clip opened in daylight
+                "light": clip_light(shots, when)}, ensure_ascii=False, indent=1), encoding="utf-8")
             if key not in approved_crowds:
                 crowd_el = ""
         if crowd_el:   # the place with the crowd already in it, drawn from their sheets: the Characters join them
