@@ -213,3 +213,19 @@ def test_a_stale_over_is_not_said_once_the_staging_frame_is_wide():
     import inspect
     src = inspect.getsource(flow_pack.plan)
     assert 'st.get("frame", "over_shoulder") == "over_shoulder"' in src
+
+
+def test_a_counter_between_the_camera_and_the_people_is_said():
+    # Tập 5 opening: from behind the tea stall's counter Flow put Cuong, then Ba Suu, on Ba Tu's side of it
+    plan = {"landmarks": [{"what": "worn plank counter", "x": 7.6, "y": 7.2, "w": 0.6, "d": 3.8, "h": 1},
+                          {"what": "bamboo post", "x": 6, "y": 3, "w": 0.15, "d": 0.15, "h": 2.5}]}
+    present = [{"who": "Bà Tư", "x": 8.5, "y": 7.6}, {"who": "Cường", "x": 7.0, "y": 7.95}, {"who": "Bà Sửu", "x": 5.4, "y": 7.55}]
+    behind = {"staged": {"camera": {"x": 8.6, "y": 7.86}, "present": present}}
+    got = flow_pack.sides_words(behind, plan, {}, ["Bà Tư", "Cường", "Bà Sửu"])
+    assert "Ba Tu on the camera's side of it, Cuong, Ba Suu beyond it" in got
+    across = flow_pack.sides_words(behind, plan, {}, ["Cường", "Bà Sửu"])
+    assert "Ba Suu" in across and "nobody on the camera's side" in across
+    along = {"staged": {"camera": {"x": 7.6, "y": 1.0}, "present": present}}   # looking along the counter
+    assert "Ba Tu on one side of it, Cuong, Ba Suu on the other" in flow_pack.sides_words(along, plan, {}, ["Bà Tư", "Cường", "Bà Sửu"])
+    assert flow_pack.sides_words(behind, plan, {}, ["Cường"]) == ""   # one person: nothing to keep apart
+    assert flow_pack.sides_words(behind, None, {}, ["Bà Tư", "Cường"]) == ""

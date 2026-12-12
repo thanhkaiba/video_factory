@@ -231,6 +231,53 @@ def _in_frame(sc: dict, stand_in: dict[str, str]) -> list[str]:
     return one_each([dressed.get(w, w) if "(" not in w else w for w in seen])
 
 
+def sides_words(sc: dict, plan: dict | None, stand_in: dict[str, str], framed: list[str]) -> str:
+    """Which side of a low dividing thing (a counter, a low wall, a fence: long, under 1.3 m) each person in the shot
+    stands on, from the place's floor plan. Tập 5's opening at the tea stall: the shots over Cuong's shoulder from
+    behind the counter never said the counter was between the camera and him, and Flow put Cuong, then Ba Suu, on
+    Ba Tu's side of it, with a second table and telephone for the customers (owner, 2026-12-12)."""
+    if not plan or len(framed) < 2:
+        return ""
+    st = sc.get("staged") or {}
+    cam = st.get("camera") or {}
+    spot = {stand_in.get(q.get("who") or "", q.get("who") or ""): q for q in st.get("present") or [] if isinstance(q, dict)}
+    out = []
+    for lm in plan.get("landmarks") or []:
+        w, d, h = float(lm.get("w") or 0), float(lm.get("d") or 0), float(lm.get("h") or 0)
+        if not (0.3 <= h <= 1.3 and max(w, d) >= 2 and min(w, d) <= 1):
+            continue
+        across = "x" if w < d else "y"           # the axis that crosses it
+        along = "y" if across == "x" else "x"
+        c0, half = float(lm[across]), min(w, d) / 2
+        a0, span = float(lm[along]), max(w, d) / 2 + 1.5
+        side: dict[str, list[str]] = {}
+        for who in framed:
+            q = spot.get(who)
+            if not q or abs(float(q.get(along) or 0) - a0) > span:
+                continue
+            v = float(q.get(across) or 0) - c0
+            if abs(v) > half:
+                side.setdefault("+" if v > 0 else "-", []).append(_ascii(who))
+        what = str(lm.get("what") or "counter")
+        cv = float(cam[across]) - c0 if cam.get(across) is not None else 0.0
+        cam_side = ("+" if cv > 0 else "-") if abs(cv) > half else ""
+        if cam_side:
+            far = "-" if cam_side == "+" else "+"
+            if not side.get(far):
+                continue
+            if side.get(cam_side):
+                out.append(f"The {what} stands between them: {', '.join(side[cam_side])} on the camera's side of it, "
+                           f"{', '.join(side[far])} beyond it on the far side; nobody crosses it, and there is only one {what}.")
+            else:   # the camera looks across it at all of them (s011, s020 over Cuong's back from behind the counter)
+                out.append(f"The {what} runs across the near foreground between the camera and the people: "
+                           f"{', '.join(side[far])} all stand beyond it on the far side, nobody on the camera's side; "
+                           f"there is only one {what}.")
+        elif len(side) == 2:
+            out.append(f"The {what} stands between them: {', '.join(side['+'])} on one side of it, "
+                       f"{', '.join(side['-'])} on the other; nobody crosses it, and there is only one {what}.")
+    return " ".join(out)
+
+
 def pick_refs(order: list[str], speaks: dict[str, int], subject: dict[str, int], framed: dict[str, int],
               k: int = MAX_CHARS, weight: dict[str, int] | None = None) -> list[str]:
     """The k people of a clip who go in as Characters: who speaks most, then who the camera is on, then who is seen
@@ -619,6 +666,10 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                         if place_el and not place_note and plate_view.get(place_el) else "")
             if "Must show:" in notes:
                 vp = no_sides(vp)
+            if not away and not (st.get("frame") == "insert" or sc.get("shot") == "object"):
+                sw = sides_words(sc, ((sb.get("sets") or {}).get("plans") or {}).get(sc.get("place") or ""), stand_in, framed)
+                if sw:
+                    notes = (notes + " " + sw).strip()
             shots.append(f"Shot {len(shots) + 1} ({t:.1f}-{t + d:.1f}s): {'hard cut to ' if shots else ''}{cam}. {keep}{vp}"
                          + (f" {notes}" if notes else "") + say)
             when = when or str(st.get("time") or "")
