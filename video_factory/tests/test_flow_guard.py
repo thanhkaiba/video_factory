@@ -536,6 +536,13 @@ def test_the_keeper_is_known_from_the_storyboard_when_the_plan_names_nobody():
     assert staging_check.faults(sb["scenes"][0], plan, {}, known=known["shop"]) == []
     got = staging_check.faults(sb["scenes"][3], plan, {}, known=known["shop"])
     assert got == ["Tom stands behind the shop counter, the keeper's side (the seller's place)"]
+    # a plan whose keeper spot names the keeper is never guessed at: Tom behind the counter in 3 of 4 scenes stays a fault
+    named = dict(plan, spots={**plan["spots"], "seller": {"x": 6, "y": 5, "about": "Mrs Lee behind the counter", "keeper": True}})
+    wrong = {"sets": {"plans": {"shop": named}}, "cast": [{"name": "Mrs Lee"}, {"name": "Tom"}], "scenes": [
+        {"place": "shop", "staged": {"present": [{"who": "Tom", "x": 6, "y": 5}]}} for _ in range(3)]}
+    assert staging_check.keepers(wrong, {}) == {}
+    assert staging_check.faults(wrong["scenes"][0], named, {}) == [
+        "Tom stands behind the shop counter, the keeper's side (Mrs Lee behind the counter)"]
     # a far thing named in passing is no excuse: "at the road, watching the shelf"
     sc = dict(sb["scenes"][3], image_prompt="Tom waits at the road, watching the jars on the shelf.")
     shelf = dict(plan, landmarks=plan["landmarks"] + [{"what": "shelf of jars", "x": 7.5, "y": 5, "w": 0.4, "d": 3, "h": 1.4, "z": 0.6}])

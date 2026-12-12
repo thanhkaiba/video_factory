@@ -408,11 +408,16 @@ def test_the_clip_check_counts_by_the_things_noun_and_says_what_it_did_not_count
     fr = {"frame": 0, "light": "day", "place_ok": True, "people": [], "counts": [{"what": "Telephone", "n": 2}]}
     got = " | ".join(flow_check.judge(exp, [fr], {}))
     assert "có 2 cái black rotary-dial telephone" in got and "AI không đếm worn plank counter" in got
+    phone = dict(fr, counts=[{"what": "phone", "n": 2}, {"what": "counter", "n": 1}])
+    assert flow_check.judge(exp, [phone], {}) == ["khung 0: có 2 cái black rotary-dial telephone (chỉ được một)"]
+    close = dict(fr, counts=[])   # a close-up of a face: the place's things are not asked for
+    assert flow_check.judge(dict(exp, close=True), [close], {}) == []
 
 
 def test_hair_answers_are_read_as_one_colour():
     from app import flow_check
     assert [flow_check.hair_word(x) for x in ("Jet black.", "dark grey", "Gray", "silver")] == ["black", "grey", "grey", "white"]
+    assert flow_check.hair_word("black hair with grey streaks") == "mixed"   # two colours: no judgement
     exp = {"people": ["Cường"], "light": "day", "insert": False, "sides": []}
     fr = {"frame": 0, "light": "day", "place_ok": True, "people": [{"who": "Cuong", "side": "none", "hair": "Jet black.", "clothes": ""}]}
     assert flow_check.judge(exp, [fr], {"cuong": "grey"}) == ["khung 0: cuong tóc đen (phải xám)"]
@@ -433,3 +438,12 @@ def test_vietnamese_speech_and_narration_keep_tap5s_pace_from_languages_json():
     sp = flow_pack.speech()
     assert sp["rate"] == 2.8 and sp["narrator_rate"] == 3.2
     assert flow_pack.seconds_of(_sc("một hai ba bốn năm sáu bảy tám chín mười"), None, sp=sp) == round(10 / 3.2 + 0.4, 2)
+
+
+def test_a_big_thing_someone_faces_is_said_only_within_reach_of_it():
+    # s118: "Ba Tu stands right at the dark plank front doors" 3.45 m from them; s169: the road 6 m away
+    doors = {"what": "dark plank front doors", "x": 10, "y": 15.05, "w": 1.4, "d": 0.15, "h": 2.1, "z": 0.3}
+    sc = {"video_prompt": "Ba Tu looks at the doors", "staged": {"present": [{"who": "Bà Tư", "x": 10, "y": 11.5, "faces": doors["what"]}]}}
+    assert flow_pack.at_thing(sc, ["Bà Tư"], lambda t: t, {"landmarks": [doors]}) == []
+    near = {"video_prompt": "Ba Tu pushes the doors", "staged": {"present": [{"who": "Bà Tư", "x": 10, "y": 14.5, "faces": doors["what"]}]}}
+    assert len(flow_pack.at_thing(near, ["Bà Tư"], lambda t: t, {"landmarks": [doors]})) == 1

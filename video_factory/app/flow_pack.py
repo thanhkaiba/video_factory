@@ -793,6 +793,16 @@ def plural(thing: str) -> bool:
     return n.endswith("s") and not n.endswith(("ss", "us", "is"))
 
 
+def edge_gap(lm: dict, p: dict) -> float:
+    """How far a staged person stands from the edge of a landmark's footprint (0 inside it); far when unknown."""
+    try:
+        dx = max(0.0, abs(float(p["x"]) - float(lm["x"])) - float(lm.get("w") or 0) / 2)
+        dy = max(0.0, abs(float(p["y"]) - float(lm["y"])) - float(lm.get("d") or 0) / 2)
+    except (KeyError, TypeError, ValueError):
+        return 0.0 if "x" not in p else 99.0
+    return math.hypot(dx, dy)
+
+
 def at_words(who: str, what: str, sitting: bool) -> str:
     return (f"{who} sits right beside the {what}" if sitting else f"{who} stands right at the {what}") + \
         ", close enough to touch it; it is in the shot beside them"
@@ -841,6 +851,8 @@ def at_thing(sc: dict, here: list[str], names, plan: dict | None = None, stand_i
             if far:
                 continue
         elif not re.search(rf"\b{re.escape(noun(thing))}(?:e?s)?\b", text):   # a bigger thing: only when the shot names it
+            continue
+        elif lm is not None and edge_gap(lm, p) > REACH:   # and they stand at it (s118: Ba Tu 3.45 m from the doors)
             continue
         out.append(names(at_words(actor(who), thing, str(p.get("pose") or "") == "sit")))
     return list(dict.fromkeys(out))
@@ -1055,6 +1067,10 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
         voiced = []   # speakers heard but never seen in this clip: their Character goes in for the voice only
         when = ""
         speaks, subject, seen_n = {}, {}, {}
+        # what the plan says this clip must put in words, worked out apart from the words themselves, for the prompt
+        # check to find in them (a sentence lost on the way to the prompt is caught)
+        want_props: list[str] = []
+        want_dividers: list[str] = []
         for i in idx:
             sc = scenes[i]
             d = seconds_of(sc, audio / f"{i:03d}.wav", flow_narrates, sp)
@@ -1111,6 +1127,8 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                 notes = notes.strip()
             else:
                 notes = director(sc, stand_in, here, framed, plans.get(sc.get("place") or ""))
+                want_props += [m.group(2) for x in at_thing(sc, framed, lambda s: s, plans.get(sc.get("place") or ""), stand_in)
+                               for m in [AT_RE.match(x)] if m]
                 if st.get("frame") == "insert" or sc.get("shot") == "object":
                     # an insert says nothing of who is beyond the thing it shows: s062's wrist insert lost Ba Suu
                     beyond = [f"{_ascii(w)} {where_words(q)}" for q in sc.get("layout") or [] if isinstance(q, dict)
@@ -1167,6 +1185,7 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                 looks_here = {w: (sheet.get(w) or {}).get("description") or "" for w in framed}
                 vp, notes = name_people(vp, framed, looks_here), name_people(notes, framed, looks_here)
             if not away and not (st.get("frame") == "insert" or sc.get("shot") == "object"):
+                want_dividers += [s["what"] for s in sides_of(sc, plans.get(sc.get("place") or ""), stand_in, framed)]
                 sw = sides_words(sc, plans.get(sc.get("place") or ""), stand_in, framed)
                 if sw:
                     notes = (notes + " " + sw).strip()
@@ -1253,10 +1272,10 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
         seconds = min(max_s, max(4, int(t) + (1 if t - int(t) > 0.1 else 0)))
         head = [f"# duration: {seconds}", f"# seconds: {t:.2f}", f"# scenes: {idx[0] + 1}-{idx[-1] + 1}",
                 f"# language: {sp['code']}",
-                # the props someone is put at and the dividers people are put on a side of, read off the very words
-                # of this prompt (an away shot's own framing included), for the prompt check; ";" between names
-                "# props: " + "; ".join(dict.fromkeys(re.findall(r"(?:stands right at|sits right beside) the (.+?), close enough", prompt))),
-                "# dividers: " + "; ".join(dict.fromkeys(re.findall(r"\bthere is only one ([^.;,]+?)\.", prompt))),
+                # the props someone is put at and the dividers people are put on a side of, from the plan (the same
+                # framing the shots used), for the prompt check to find in the words; ";" between names
+                "# props: " + "; ".join(dict.fromkeys(want_props)),
+                "# dividers: " + "; ".join(dict.fromkeys(want_dividers)),
                 f"# place: {crowd_el or place_el}", "# cast: " + ", ".join(element_name(series, "char", x) for x in refd),
                 "# described: " + ", ".join(_ascii(x) for x in cast_seen + voiced if x not in refd)]
         (out / "prompts" / f"{name}.txt").write_text("\n".join(head) + "\n" + prompt + "\n", encoding="utf-8")
@@ -1331,6 +1350,10 @@ def main(argv: list[str]) -> int:
         print(f"PROMPT {clip}: " + " | ".join(fl), file=sys.stderr)
     if got["crowd_held"]:
         print("ẢNH ĐÁM ĐÔNG cần vẽ lại (spec đổi): " + ", ".join(got["crowd_held"]), file=sys.stderr)
+    guessed = {k: sorted(v) for k, v in staging_check.keepers(sb, stand_ins(sb, cid)).items() if v}
+    if guessed:   # the plan's keeper spots name nobody: who the storyboard keeps there is taken for the keeper
+        print("CHÚ Ý: người giữ quán suy ra từ dàn cảnh (sơ đồ không ghi tên): "
+              + "; ".join(f"{k}: {', '.join(v)}" for k, v in guessed.items()), file=sys.stderr)
     # a plan made before places said what they must never show: its clips carry no such words (not a fault)
     bare = [k for k, v in ((sb.get("sets") or {}).get("plans") or {}).items() if isinstance(v, dict) and "never" not in v]
     if bare:

@@ -183,7 +183,7 @@ def judge(exp: dict, seen: list[dict], hair: dict[str, str], picture: bool = Fal
         for c in fr.get("counts") or []:
             said = str(c.get("what") or "").strip().lower()
             what = next((w for w in exp.get("once") or [] if w.lower() == said), None) or \
-                next((w for w in exp.get("once") or [] if said and noun(w) == noun(said)), None)
+                next((w for w in exp.get("once") or [] if said and (noun(w).endswith(noun(said)) or noun(said).endswith(noun(w)))), None)
             if what is None:
                 continue
             counted.add(what)
@@ -193,7 +193,7 @@ def judge(exp: dict, seen: list[dict], hair: dict[str, str], picture: bool = Fal
                 k = 0
             if k > 1:
                 faults.append(f"khung {n}: có {k} cái {what} (chỉ được một)")
-        if not exp.get("insert"):
+        if not exp.get("insert") and not exp.get("close"):   # a close shot shows a face, not the place's things
             left = [w for w in exp.get("once") or [] if w not in counted]
             if left:
                 faults.append(f"khung {n}: AI không đếm {', '.join(left)}: xem lại")
@@ -313,8 +313,10 @@ _HAIR_WORD = {"gray": "grey", "silver": "white", "salt-and-pepper": "grey", "blo
 
 def hair_word(said: str) -> str:
     """The AI's hair answer as one of HAIR: 'Jet black.' -> black, 'dark grey' -> grey, 'gray' -> grey."""
-    words = [_HAIR_WORD[w] for w in re.findall(r"[a-z-]+", said.lower()) if w in _HAIR_WORD]
-    return words[-1] if words else said.strip().lower()
+    words = {_HAIR_WORD[w] for x in re.findall(r"[a-z-]+", said.lower()) for w in [x] + x.split("-") if w in _HAIR_WORD}
+    if len(words) == 1:
+        return words.pop()
+    return "mixed" if words else said.strip().lower()   # "black hair with grey streaks": two colours, no judgement
 
 
 def hair_colours(chars: list[dict]) -> dict[str, str]:
