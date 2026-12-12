@@ -543,8 +543,8 @@ _LANDMARK = {"type": "object", "properties": {
 # whether it is the keeper's (behind the counter), and the plan what a picture of the place must never show: the
 # clip prompts and checks read these, never a word list fitted to one place (Tập 5's tea stall, 2026-12-12)
 _PLAN_LANDMARK = {"type": "object", "properties": {
-    **_LANDMARK["properties"], "divides": {"type": "boolean"}},
-    "required": [*_LANDMARK["required"], "divides"], "additionalProperties": False}
+    **_LANDMARK["properties"], "divides": {"type": "boolean"}, "prop": {"type": "boolean"}},
+    "required": [*_LANDMARK["required"], "divides", "prop"], "additionalProperties": False}
 PLANS_SCHEMA = {"type": "object", "properties": {"plans": {"type": "array", "items": {"type": "object", "properties": {
     "place": {"type": "string"}, "size": {"type": "number"}, "indoor": {"type": "boolean"},
     "landmarks": {"type": "array", "items": _PLAN_LANDMARK},
@@ -594,8 +594,12 @@ PLAN_RULES = (
     "north side of the tray'). Seats around a meal tray 0.8-1.2 m apart; people who talk stand 1-2.5 m apart. A spot "
     "is never inside a building, a wall or a hedge. `divides`: true for a landmark people stand on one side or the "
     "other of and do not cross in a scene (a shop counter, a low wall, a fence between two yards), false for "
-    "everything else (a bench, a bed, a table people sit around). `keeper`: true for a spot of whoever keeps the "
-    "place, on the far side of a dividing landmark from the visitors (the seller behind the counter), else false. "
+    "everything else (a bench, a bed, a table people sit around). `prop`: true for a small thing a person stands "
+    "or sits at and handles, that a picture must show exactly where the plan puts it (a telephone, a kettle, a "
+    "stool, a bicycle, a hand cart, a basket), false for the building and the big things (walls, doors, posts, "
+    "trees, beds, counters). `keeper`: true for a spot of whoever keeps the "
+    "place, on the far side of a dividing landmark from the visitors (the seller behind the counter), else false; "
+    "a keeper spot's `about` names who keeps it when the story says so ('Mrs Lee behind the counter'). "
     "`never`: one or two sentences, in English, of what a picture of this place must never show because it is not "
     "there (an asphalt road, a river, mountains, electric lights in 1950), and what must always be seen when its "
     "side is in view (the big tree by the road); '' when nothing needs saying.")
@@ -668,6 +672,11 @@ def close_angles(plans: dict) -> list[str]:
     return out
 
 
+def _cut(s: str, n: int) -> str:
+    """At most n characters, cut at a word."""
+    return s if len(s) <= n else s[:n].rsplit(" ", 1)[0].rstrip(",;") + "."
+
+
 def _parse_plans(got: dict, places: list[dict]) -> dict:
     out = {}
     for x in got.get("plans") or []:
@@ -680,9 +689,9 @@ def _parse_plans(got: dict, places: list[dict]) -> dict:
                                                      "about": str(t.get("about") or "")[:80], "keeper": bool(t.get("keeper"))}
                  for t in x.get("spots") or [] if t.get("id")}
         out[p["name"]] = {"size": float(x.get("size") or 20), "indoor": bool(x.get("indoor")),
-                          "landmarks": [{**m, "what": " ".join(str(m["what"]).split())[:60], "divides": bool(m.get("divides"))}
-                                        for m in x.get("landmarks") or []],
-                          "spots": spots, "cams": cams, "never": " ".join(str(x.get("never") or "").split())[:400]}
+                          "landmarks": [{**m, "what": " ".join(str(m["what"]).split())[:60], "divides": bool(m.get("divides")),
+                                         "prop": bool(m.get("prop"))} for m in x.get("landmarks") or []],
+                          "spots": spots, "cams": cams, "never": _cut(" ".join(str(x.get("never") or "").split()), 400)}
     return out
 
 

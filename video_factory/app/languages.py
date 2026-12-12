@@ -27,7 +27,8 @@ _DEFAULTS = {
 # The app's own words, in English, for a language that does not give its own (never Vietnamese in a Spanish video).
 _TEXT_EN = {"teaser_cta": "Full episode on the channel »", "compile_title": "{n} episodes in one: {title} ({mins} min)",
             "compile_desc": "This week's episodes, one after another.", "compile_playlist": "Full collections", "said": "{name} said:",
-            "episode": "Episode {n}", "chapter": "Chapter {n}"}
+            "episode": "Episode {n}", "chapter": "Chapter {n}",
+            "extra": "Extra"}   # a nameless background person of a story ("Extra 3"); vi: "Người làng"
 
 
 def text(code: str, key: str, **values) -> str:

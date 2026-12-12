@@ -20,7 +20,6 @@ BPY = Path(__file__).with_name("cutout_bpy.py")
 FACE_MIN = 80
 GAZE = 10.0   # how far a listener's eyes turn to the one speaking (AdvancedLivePortrait's pupil_x, + = to the right)
 VIEWS = {"body": "front", "back": "back", "left": "left", "right": "right"}
-POOL = "Người làng"
 
 
 # ---------------------------------------------------------------- who is who
@@ -106,9 +105,12 @@ def pool(ch: dict, sb: dict, log, ask=None, draw=None) -> list[dict]:
             "they_stand_in_for": need[True][:short[True]] + need[False][:short[False]],
             "ages": "as their labels say (old, young), else 35-65"}, ensure_ascii=False), POOL_SCHEMA, max_tokens=6000)
         k = max([int(m.group(1)) for p in have if (m := re.search(r"(\d+)$", p["name"]))] or [0])
+        # the channel's own word for them (languages.json strings.extra: "Người làng", "Extra")
+        from . import languages
+        label = languages.text(str((ch.get("config") or {}).get("language") or "vi"), "extra")
         for p in got.get("people") or []:
             k += 1
-            have.append({"name": f"{POOL} {k}", "woman": bool(p["woman"]), "age": int(p.get("age") or 45), "look": str(p["look"])})
+            have.append({"name": f"{label} {k}", "woman": bool(p["woman"]), "age": int(p.get("age") or 45), "look": str(p["look"])})
         (cast._dir(cid) / "extras.json").write_text(json.dumps(have, ensure_ascii=False, indent=1), encoding="utf-8")
         log(f"Thêm {short[True]} nữ, {short[False]} nam vào bộ dân làng phụ của kênh (cảnh đông nhất cần {len(need[True])} nữ, {len(need[False])} nam không tên).")
     for who in have:

@@ -21,9 +21,9 @@ from .flow_pack import SEAT, away_shot, _axes, dividers, features as _features, 
 
 
 def faults(sc: dict, plan: dict | None, stand_in: dict[str, str], looks: dict[str, str] | None = None,
-           pinned: set[str] | None = None) -> list[str]:
+           pinned: set[str] | None = None, known: set[str] | None = None) -> list[str]:
     """The staging faults of one scene. `looks` holds everyone's description (named cast and the villagers who stand
-    in for the nameless), by name."""
+    in for the nameless), by name. `known`: the keepers of this place (keepers())."""
     looks = looks or {}
     st = sc.get("staged") or {}
     present = [q for q in st.get("present") or [] if isinstance(q, dict) and isinstance(q.get("who"), str) and q["who"]]
@@ -64,22 +64,26 @@ def faults(sc: dict, plan: dict | None, stand_in: dict[str, str], looks: dict[st
             if not sign:
                 continue
             across, along, c0, a0, half, length = _axes(lm)
-            v = {"x": x, "y": y}[across] - c0
-            if abs({"x": x, "y": y}[along] - a0) <= length + 0.5 and abs(v) >= half / 2 and (v > 0) == (sign > 0):
+            if keeper_spot(lm, sign, x, y):
                 keepers = " ".join(about)
                 said = " ".join([str(sc.get("image_prompt") or "")] + [str(x.get("what") or "") for x in sc.get("tests") or []
                                                                        if isinstance(x, dict)])
                 # the director's words put them there: inside, behind the divider, or at a thing of the keeper's
                 # side ("before the shelf of clay jars"), read from the plan, never a word fitted to one stall
+                # (only things a person works at: not the roof, a post, a hanging bulb, the paddy beyond)
                 theirs = [str(m.get("what") or "") for m in (plan or {}).get("landmarks") or []
                           if m is not lm and isinstance(m, dict) and m.get("what")
+                          and float(m.get("h") or 0) > 0.3 and float(m.get("z") or 0) < 1.2
+                          and float(m.get("z") or 0) + float(m.get("h") or 0) < 2.5
                           and abs(float(m.get(along) or 0) - a0) <= length + 1
                           and ((float(m.get(across) or 0) - c0) > half) == (sign > 0) and abs(float(m.get(across) or 0) - c0) > half]
                 where = "|".join([rf"behind the {re.escape(str(lm.get('what') or ''))}"]   # "the soot-dark bamboo shelf"
-                                 + [rf"(?:before|at|by|beside|near) the [^.;]*?\b{re.escape(noun(w))}\b" for w in theirs])
+                                 + [rf"(?:before|at|by|beside|near) the [^.;,]*?\b{re.escape(noun(w))}\b" for w in theirs])
                 meant = any(_base(who) in s and re.search(rf"\b(inside the|{where})", s, re.I)
                             for s in re.split(r"(?<=[.;])\s+", said))
-                if _base(who) not in keepers and _base(stand_in.get(who, who)) not in keepers and not meant:
+                # the keeper: named in the keeper spot's words, or the one the storyboard keeps there (keepers())
+                if _base(who) not in keepers and _base(stand_in.get(who, who)) not in keepers and not meant \
+                        and _base(stand_in.get(who, who)) not in (known or set()):
                     out.append(f"{who} stands behind the {lm.get('what')}, the keeper's side ({'; '.join(about)})")
     # a stand-in who shares a known feature with a Character in the same scene
     named = [q["who"] for q in present if q["who"] not in stand_in]
@@ -95,13 +99,49 @@ def faults(sc: dict, plan: dict | None, stand_in: dict[str, str], looks: dict[st
     return list(dict.fromkeys(out))
 
 
+def keeper_spot(lm: dict, sign: int, x: float, y: float) -> bool:
+    """(x, y) is on the keeper's side of the divider `lm` (keeper_side's sign), along its length."""
+    across, along, c0, a0, half, length = _axes(lm)
+    v = {"x": x, "y": y}[across] - c0
+    return abs({"x": x, "y": y}[along] - a0) <= length + 0.5 and abs(v) >= half / 2 and (v > 0) == (sign > 0)
+
+
+def keepers(sb: dict, stand_in: dict[str, str]) -> dict[str, set[str]]:
+    """{place: the people the storyboard keeps on the keeper's side of its divider}: there in at least two scenes and
+    in most of their scenes at that place (Bà Tư behind her counter), so a plan whose keeper spot says only "the
+    seller's place" still knows its keeper; a customer put there once (scene 39) is not one."""
+    plans = (sb.get("sets") or {}).get("plans") or {}
+    there: dict[str, dict[str, list[int]]] = {}
+    for sc in sb.get("scenes") or []:
+        place = sc.get("place") or ""
+        plan = plans.get(place)
+        sides = [(lm, keeper_side(plan, lm)[0]) for lm in dividers(plan)] if plan else []
+        sides = [(lm, s) for lm, s in sides if s]
+        if not sides:
+            continue
+        for q in (sc.get("staged") or {}).get("present") or []:
+            if not isinstance(q, dict) or not q.get("who"):
+                continue
+            try:
+                x, y = float(q.get("x")), float(q.get("y"))
+            except (TypeError, ValueError):
+                continue
+            who = _base(stand_in.get(q["who"], q["who"]))
+            n = there.setdefault(place, {}).setdefault(who, [0, 0])
+            n[1] += 1
+            n[0] += any(keeper_spot(lm, s, x, y) for lm, s in sides)
+    return {place: {w for w, (k, n) in people.items() if k >= 2 and k * 2 > n} for place, people in there.items()}
+
+
 def check(sb: dict, cid: int, looks: dict[str, str] | None = None) -> list[dict]:
     """[{scene (1-based), faults}] for every scene with any."""
     stand_in = stand_ins(sb, cid, looks=looks)
     plans = (sb.get("sets") or {}).get("plans") or {}
+    known = keepers(sb, stand_in)
     out = []
     for i, sc in enumerate(sb.get("scenes") or []):
-        f = faults(sc, plans.get(sc.get("place") or ""), stand_in, looks, set(sb.get("stand_in_pin") or {}))
+        f = faults(sc, plans.get(sc.get("place") or ""), stand_in, looks, set(sb.get("stand_in_pin") or {}),
+                   known.get(sc.get("place") or ""))
         if f:
             out.append({"scene": i + 1, "faults": f})
     return out

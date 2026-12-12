@@ -188,11 +188,21 @@ def test_plate_layout_follows_the_floor_plan_and_a_mirrored_picture_is_caught():
 
 
 def test_the_prompt_says_nobody_stands_past_the_counters_end_and_the_check_wants_it():
-    body = ("Cuong stands in front of the worn plank counter, on the packed-earth road side; Ba Tu stands behind it; "
+    # the "# dividers:" line flow_pack writes from its own side sentences names what is checked
+    body = ("# scenes: 1-1\n# props: \n# dividers: worn plank counter\n"
+            "Cuong stands in front of the worn plank counter, on the packed-earth road side; Ba Tu stands behind it; "
             "nobody crosses it, and there is only one worn plank counter.")
     assert any("past its end" in f for f in prompt_check.faults(body, []))
     fixed = body.replace("nobody crosses it,", "nobody crosses it or stands past either end of it,")
     assert not any("past its end" in f for f in prompt_check.faults(fixed, []))
+    # s031b: "the road is behind the camera" is no divider; only the header's names are checked
+    cam = "# scenes: 1-1\n# props: \n# dividers: \nThe packed-earth road is behind the camera, never behind her."
+    assert prompt_check.faults(cam, []) == []
+    # the same for a fence between two yards (the a/b sentence)
+    plan = {"landmarks": [{"what": "bamboo fence", "x": 5, "y": 5, "w": 0.1, "d": 6, "h": 1.2, "z": 0, "divides": True}], "spots": {}}
+    sc = {"place": "yard", "staged": {"camera": {"x": 5, "y": 0, "to_x": 5, "to_y": 9}, "present": [{"who": "An", "x": 4, "y": 5}, {"who": "Binh", "x": 6, "y": 5}]}}
+    words = flow_pack.sides_words(sc, plan, {}, ["An", "Binh"])
+    assert "past either end of it" in words and "only one bamboo fence" in words
 
 
 def test_the_telephone_far_from_the_one_staged_at_it_is_caught():
@@ -509,3 +519,24 @@ def test_a_subject_missing_from_a_busy_scene_is_found_even_with_a_picture_prompt
             "staged": {"on": "Thịnh", "present": []}}
     assert staging_check.faults(away, STALL, {}, {"Thịnh": "A 27-year-old man."}) == []
     assert flow_pack.away_shot(away, "Thịnh", []) and not flow_pack.away_shot(sc, "Cường (áo trắng)", ["Bà Tư", "Bà Sửu"])
+
+
+def test_the_keeper_is_known_from_the_storyboard_when_the_plan_names_nobody():
+    # a new plan's keeper spot says only "the seller's place": Mrs Lee, there in every scene, is its keeper; a
+    # customer put there once is the fault scene 39 had (Opus review, 2026-12-12)
+    plan = {"landmarks": [{"what": "shop counter", "x": 5, "y": 5, "w": 0.6, "d": 4, "h": 1, "z": 0, "divides": True}],
+            "spots": {"seller": {"x": 6, "y": 5, "about": "the seller's place", "keeper": True},
+                      "buyer": {"x": 4, "y": 5, "about": "in front", "keeper": False}}}
+    sb = {"sets": {"plans": {"shop": plan}}, "scenes": [
+        {"place": "shop", "staged": {"present": [{"who": "Mrs Lee", "x": 6, "y": 5}, {"who": "Tom", "x": 4, "y": 5}]}}
+        for _ in range(3)] + [
+        {"place": "shop", "staged": {"present": [{"who": "Mrs Lee", "x": 6, "y": 4}, {"who": "Tom", "x": 6, "y": 6}]}}]}
+    known = staging_check.keepers(sb, {})
+    assert known == {"shop": {"Mrs Lee"}}
+    assert staging_check.faults(sb["scenes"][0], plan, {}, known=known["shop"]) == []
+    got = staging_check.faults(sb["scenes"][3], plan, {}, known=known["shop"])
+    assert got == ["Tom stands behind the shop counter, the keeper's side (the seller's place)"]
+    # a far thing named in passing is no excuse: "at the road, watching the shelf"
+    sc = dict(sb["scenes"][3], image_prompt="Tom waits at the road, watching the jars on the shelf.")
+    shelf = dict(plan, landmarks=plan["landmarks"] + [{"what": "shelf of jars", "x": 7.5, "y": 5, "w": 0.4, "d": 3, "h": 1.4, "z": 0.6}])
+    assert staging_check.faults(sc, shelf, {}, known={"Mrs Lee"}) != []

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from app import flow_pack
+from app import flow_pack, prompt_check
 
 
 def _sc(text, place="A|x", speakers=None):
@@ -278,7 +278,7 @@ def test_the_clip_check_flags_what_the_owner_saw():
     for bit in ("thừa 1 người lạ", "ba tu xuất hiện hai lần", "2 cái telephone", "ban ngày", "cuong tóc đen (phải xám)",
                 "cuong đứng sai phía counter"):
         assert bit in got, bit
-    ok = [{"frame": 0, "counts": [{"what": "telephone", "n": 1}], "light": "dusk", "place_ok": True, "people": [
+    ok = [{"frame": 0, "counts": [{"what": "telephone", "n": 1}, {"what": "plank counter", "n": 1}], "light": "dusk", "place_ok": True, "people": [
         {"who": "Ba Tu", "side": "behind", "hair": "covered", "clothes": ""},
         {"who": "Cuong", "side": "front", "hair": "grey", "clothes": ""},
         {"who": "Ba Suu", "side": "front", "hair": "grey-streaked", "clothes": ""}]}]
@@ -350,3 +350,86 @@ def test_language_and_accent_come_from_the_channel():
     assert flow_pack.voice_of({"timbre": "man", "voice": "slow"}, {}, sp["accent"])["describe"] == "Speaks a soft Scottish accent. slow"
     assert "Vietnam" not in flow_pack.SOUND_TALK.format(lang="English") and "English" in flow_pack.SOUND_TALK.format(lang="English")
     assert "Vietnam" not in flow_pack.STYLE and "1991" not in flow_pack.STYLE
+
+
+# --- Opus review of 866da5e (2026-12-12) ---------------------------------------------------------------------------
+
+PHONE = {"what": "black rotary-dial telephone", "x": 7.6, "y": 8.7, "w": 0.25, "d": 0.3, "h": 0.18, "z": 1}
+
+
+def test_someone_facing_a_prop_within_reach_is_put_at_it_whatever_the_shot_calls_it():
+    # s058-s072: Ba Suu 1.6 m from the telephone holds "the receiver"; the shot never says "telephone"
+    plan = {"landmarks": [PHONE]}
+    sc = {"video_prompt": "Ba Suu presses the receiver to her ear",
+          "staged": {"present": [{"who": "Bà Sửu", "x": 6.7, "y": 7.3, "faces": "black rotary-dial telephone"}]}}
+    assert flow_pack.at_thing(sc, ["Bà Sửu"], lambda t: t, plan) == [
+        "Bà Sửu stands right at the black rotary-dial telephone, close enough to touch it; it is in the shot beside them"]
+    far = {"staged": {"present": [{"who": "Bà Sửu", "x": 2.0, "y": 2.0, "faces": "black rotary-dial telephone"}]}}
+    assert flow_pack.at_thing(far, ["Bà Sửu"], lambda t: t, plan) == []   # looking at it across the room
+
+
+def test_a_nameless_person_is_put_at_the_prop_as_the_one_who_plays_them():
+    plan = {"landmarks": [PHONE]}
+    sc = {"staged": {"present": [{"who": "village man in the queue", "x": 7.2, "y": 8.4}]}}
+    got = flow_pack.at_thing(sc, ["Người làng 2"], lambda t: t, plan, {"village man in the queue": "Người làng 2"})
+    assert got == ["Người làng 2 stands right at the black rotary-dial telephone, close enough to touch it; it is in the shot beside them"]
+
+
+def test_someone_sitting_sits_beside_a_prop_and_is_never_tied_to_their_own_seat():
+    stool = {"what": "wooden stool", "x": 7.0, "y": 9.6, "w": 0.35, "d": 0.35, "h": 0.45, "z": 0}
+    plan = {"landmarks": [stool, PHONE]}
+    sc = {"staged": {"present": [{"who": "Cường", "x": 7.0, "y": 9.55, "pose": "sit"}]}}
+    assert flow_pack.at_thing(sc, ["Cường"], lambda t: t, plan) == [
+        "Cường sits right beside the black rotary-dial telephone, close enough to touch it; it is in the shot beside them"]
+    plan = {"landmarks": [stool]}
+    assert flow_pack.at_thing(sc, ["Cường"], lambda t: t, plan) == []
+    # s053: sitting on the bed he faces, the shot speaking of the bed: no "sits beside the bed"
+    bed = {"what": "low split-bamboo bed", "x": 1, "y": 3.6, "w": 1.4, "d": 2, "h": 0.45, "z": 0}
+    on_bed = {"video_prompt": "Cuong sits on the edge of the bed", "staged": {"present": [
+        {"who": "Cường", "x": 1.2, "y": 3.0, "pose": "sit", "faces": "low split-bamboo bed"}]}}
+    assert flow_pack.at_thing(on_bed, ["Cường"], lambda t: t, {"landmarks": [bed]}) == []
+
+
+def test_the_plan_says_what_a_prop_is_a_bicycle_too():
+    bike = {"what": "black bicycle", "x": 3, "y": 3, "w": 1.8, "d": 0.6, "h": 1.0, "z": 0, "divides": False, "prop": True}
+    post = {"what": "bamboo post", "x": 9, "y": 9, "w": 0.15, "d": 0.15, "h": 2.5, "z": 0, "divides": False, "prop": False}
+    plan = {"landmarks": [bike, post]}
+    assert flow_pack.is_prop(bike) and not flow_pack.is_prop(post)
+    assert flow_pack.near_prop(plan, 3.5, 3.0) is bike
+    assert flow_pack.place_rules(plan) == "Only one of each: one black bicycle."
+    pots = {"what": "soot-blackened aluminium pots", "x": 1, "y": 1, "w": 0.5, "d": 0.5, "h": 0.3, "z": 0.3}
+    assert flow_pack.plural(pots["what"]) and flow_pack.place_rules({"landmarks": [pots]}) == ""
+    assert flow_pack.noun("pair of wooden clogs") == "clogs" and flow_pack.noun("bamboo shelf of clay jars") == "shelf"
+
+
+def test_the_clip_check_counts_by_the_things_noun_and_says_what_it_did_not_count():
+    from app import flow_check
+    exp = {"people": [], "light": "day", "insert": False, "sides": [], "once": ["black rotary-dial telephone", "worn plank counter"]}
+    fr = {"frame": 0, "light": "day", "place_ok": True, "people": [], "counts": [{"what": "Telephone", "n": 2}]}
+    got = " | ".join(flow_check.judge(exp, [fr], {}))
+    assert "có 2 cái black rotary-dial telephone" in got and "AI không đếm worn plank counter" in got
+
+
+def test_hair_answers_are_read_as_one_colour():
+    from app import flow_check
+    assert [flow_check.hair_word(x) for x in ("Jet black.", "dark grey", "Gray", "silver")] == ["black", "grey", "grey", "white"]
+    exp = {"people": ["Cường"], "light": "day", "insert": False, "sides": []}
+    fr = {"frame": 0, "light": "day", "place_ok": True, "people": [{"who": "Cuong", "side": "none", "hair": "Jet black.", "clothes": ""}]}
+    assert flow_check.judge(exp, [fr], {"cuong": "grey"}) == ["khung 0: cuong tóc đen (phải xám)"]
+    chars = [{"who": "Lan", "description": "A girl in a white shirt with black hair tied with a red ribbon."}]
+    assert flow_check.hair_colours(chars) == {"lan": "black"}
+
+
+def test_a_prop_name_with_a_comma_or_bracket_is_one_prop():
+    body = "# scenes: 1-1\n# dividers: \n# props: kettle, dented (old); stool\nAn stands right at the kettle, dented (old), close enough. An sits right beside the stool, close enough."
+    assert prompt_check.faults(body, []) == []
+
+
+def test_vietnamese_speech_and_narration_keep_tap5s_pace_from_languages_json():
+    import json
+    from app import config
+    vi = json.loads((config.ROOT / "languages.json").read_text(encoding="utf-8"))["vi"]
+    assert vi["video_units_per_sec"] == 2.8 and vi["narrator_units_per_sec"] == 3.2 and vi["strings"]["extra"] == "Người làng"
+    sp = flow_pack.speech()
+    assert sp["rate"] == 2.8 and sp["narrator_rate"] == 3.2
+    assert flow_pack.seconds_of(_sc("một hai ba bốn năm sáu bảy tám chín mười"), None, sp=sp) == round(10 / 3.2 + 0.4, 2)

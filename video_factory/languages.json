@@ -5,6 +5,7 @@
     "unit": "words",
     "units_per_sec": 2.9,
     "video_units_per_sec": 2.8,
+    "narrator_units_per_sec": 3.2,
     "spoken_rule": "`spoken` is the same sentence rewritten for a Vietnamese text-to-speech engine: write every number, date, unit, currency and symbol out in Vietnamese words, expand abbreviations, and respell foreign names and English words the way a Vietnamese narrator would pronounce them (e.g. 'iPhone' -> 'ai phôn'). Keep punctuation, since it drives pauses.",
     "word_mode": "space",
     "subtitle_chars": {
@@ -86,7 +87,8 @@
       "compile_playlist": "Trọn bộ các tập",
       "said": "{name} nói:",
       "episode": "Tập {n}",
-      "chapter": "Chương {n}"
+      "chapter": "Chương {n}",
+      "extra": "Người làng"
     },
     "pace_ceiling": 4.3
   },

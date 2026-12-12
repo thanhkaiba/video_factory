@@ -31,7 +31,7 @@ import tempfile
 from pathlib import Path
 
 from . import config, llm
-from .flow_pack import _ascii, _base, _in_frame, at_thing, dividers, is_prop, sides_of, stand_ins
+from .flow_pack import AT_RE, _ascii, _base, _in_frame, at_thing, dividers, is_prop, noun, plural, sides_of, stand_ins
 from .dreamina_pack import _channel
 
 SYSTEM = ("You check frames of a 2D hand-drawn animated film against its script. Answer only from what you see in the "
@@ -52,7 +52,8 @@ SCHEMA = {
                                  "description": "which side of the dividing thing (see the brief) this person stands on; "
                                                 "'end' = past the end of it, where it stops, with none of it between "
                                                 "them and the camera"},
-                        "hair": {"type": "string", "description": "hair colour as seen: black, grey, white, covered, unsure"},
+                        "hair": {"type": "string", "description": "hair colour as seen, one word: black, grey, white, "
+                                                                  "brown, blonde, red, covered, unsure"},
                         "clothes": {"type": "string"},
                         "by_thing": {"type": "string", "enum": ["yes", "no", "not seen", "unsure"],
                                      "description": "is this person within arm's reach of the thing the brief names "
@@ -113,25 +114,27 @@ def expect(sb: dict, cid: int, scene_no: int) -> dict:
     div = [id(m) for m in dividers(plan)]
     return {"scene": scene_no, "people": framed, "sides": sides_of(sc, plan, stand_in, framed),
             # what the place has only one of (dreamina_pack.place_rules' "only one"): two drawn is a fault
-            "once": [w for m in marks for w in [str(m["what"])] if names.count(w) == 1 and (id(m) in div or is_prop(m))]
+            "once": [w for m in marks for w in [str(m["what"])] if names.count(w) == 1 and (id(m) in div or is_prop(m))
+                     and not plural(w)]
             if not str(place).startswith("elsewhere") else [],
             "light": _light(str(st.get("time") or "")), "place": place,
             "insert": st.get("frame") == "insert" or sc.get("shot") == "object",
             "close": sc.get("shot") in ("close", "extreme_close"), "on": on,
             # who stands at which prop of the place (flow_pack.at_thing, the same words the prompt said)
-            "at": [[m.group(1), m.group(2)] for x in at_thing(sc, framed, lambda s: s, plan)
-                   for m in [re.match(r"(.+?) stands right at the (.+?), close enough", x)] if m]}
+            "at": [[m.group(1), m.group(2)] for x in at_thing(sc, framed, lambda s: s, plan, stand_in)
+                   for m in [AT_RE.match(x)] if m]}
 
 
 def brief(exp: dict, looks: dict[str, str]) -> str:
     who = "; ".join(f"{_ascii(_base(x))}: {looks.get(x) or looks.get(_base(x)) or ''}".strip() for x in exp["people"])
     out = [f"The place: {exp['place']}. Light the script asks for: {exp['light']}."]
+    # (Tập 5 s072's insert of hands at the telephone; s020's over-the-shoulder backs: lessons, not words for the AI)
     out.append("List only people whose head or body is in the frame; a hand or forearm reaching in at the edge is not a "
-               "person to list (s072's insert of hands at the telephone).")
+               "person to list.")
     out.append(f"People the script allows in this shot: {who or 'nobody (an insert of a thing)'}. A close shot may show "
                "fewer of them; anyone else is 'unknown'. Name a person only when face, hair and clothes match the "
-               "description; someone seen from behind, whose face does not show, is named by hair, build and clothes "
-               "(over-the-shoulder shots: s020's Cuong and Nguoi lang 4 had their backs to the camera); two people "
+               "description; someone seen from behind, whose face does not show (an over-the-shoulder shot), is named "
+               "by hair, build and clothes; two people "
                "may match the same description only if they really look alike.")
     for s in exp["sides"]:
         if "front" in s:   # named by the place, not the camera: the AI has a landmark to judge by
@@ -142,7 +145,8 @@ def brief(exp: dict, looks: dict[str, str]) -> str:
                        "and the camera (their legs show where it would be).")
         else:
             out.append(f"Dividing thing: the {s['what']}. Say 'a' for one side of it and 'b' for the other, the same "
-                       "letter for people on the same side; the check compares who shares a side.")
+                       "letter for people on the same side; the check compares who shares a side. 'end' = standing past "
+                       f"the end of the {s['what']}, where it stops, on neither side.")
     if not exp["sides"]:
         out.append("There is no dividing thing to judge here: side 'none' for everyone.")
     if exp.get("once"):
@@ -173,10 +177,26 @@ def judge(exp: dict, seen: list[dict], hair: dict[str, str], picture: bool = Fal
         twice = sorted({x for x in names if names.count(x) > 1 and x in allowed})
         if twice:
             faults.append(f"khung {n}: {', '.join(twice)} xuất hiện hai lần")
-        for c in fr.get("counts") or []:   # a second telephone, counter, kettle: anything the place has once
-            what = next((w for w in exp.get("once") or [] if w.lower() == str(c.get("what") or "").strip().lower()), None)
-            if what and int(c.get("n") or 0) > 1:
-                faults.append(f"khung {n}: có {c['n']} cái {what} (chỉ được một)")
+        # a second telephone, counter, kettle: anything the place has once, matched by its noun ("telephone" for
+        # "black rotary-dial telephone"); one the AI left uncounted is said, never passed in silence
+        counted = set()
+        for c in fr.get("counts") or []:
+            said = str(c.get("what") or "").strip().lower()
+            what = next((w for w in exp.get("once") or [] if w.lower() == said), None) or \
+                next((w for w in exp.get("once") or [] if said and noun(w) == noun(said)), None)
+            if what is None:
+                continue
+            counted.add(what)
+            try:
+                k = int(c.get("n") or 0)
+            except (TypeError, ValueError):
+                k = 0
+            if k > 1:
+                faults.append(f"khung {n}: có {k} cái {what} (chỉ được một)")
+        if not exp.get("insert"):
+            left = [w for w in exp.get("once") or [] if w not in counted]
+            if left:
+                faults.append(f"khung {n}: AI không đếm {', '.join(left)}: xem lại")
         # the prop by the person the script stands at it (s004: the telephone by Cuong's hand; s020: across the counter)
         at = {norm(w): th for w, th in exp.get("at") or []}
         for p in fr.get("people") or []:
@@ -193,7 +213,7 @@ def judge(exp: dict, seen: list[dict], hair: dict[str, str], picture: bool = Fal
         if not fr.get("place_ok", True):
             faults.append(f"khung {n}: sai bối cảnh ({str(fr.get('place_seen') or '')[:80]})")
         for p in fr.get("people") or []:
-            got = str(p.get("hair") or "").strip().lower()
+            got = hair_word(str(p.get("hair") or ""))
             want = hair.get(p["who"])
             if want and got in HAIR and got != want and {got, want} != {"grey", "white"}:
                 faults.append(f"khung {n}: {p['who']} tóc {HAIR[got]} (phải {HAIR[want]})")
@@ -209,6 +229,9 @@ def judge(exp: dict, seen: list[dict], hair: dict[str, str], picture: bool = Fal
                         faults.append(f"khung {n}: {p['who']} đứng sai phía {s['what']} (thấy '{p['side']}', phải '{want}')")
         for s in exp["sides"]:   # no keeper's side: people the script keeps apart must not share a letter
             if "a" in s:
+                for p in fr.get("people") or []:   # past its end is neither side, here too (a fence between yards)
+                    if p.get("side") == "end" and p["who"] in {norm(x) for x in s["a"] + s["b"]}:
+                        faults.append(f"khung {n}: {p['who']} đứng ở đầu {s['what']}, không ở phía nào")
                 side = {p["who"]: p.get("side") for p in fr.get("people") or [] if p.get("side") in ("a", "b")}
                 a = {side[norm(x)] for x in s["a"] if norm(x) in side}
                 b = {side[norm(x)] for x in s["b"] if norm(x) in side}
@@ -288,6 +311,12 @@ _HAIR_WORD = {"gray": "grey", "silver": "white", "salt-and-pepper": "grey", "blo
               "ginger": "red", **{k: k for k in HAIR}}
 
 
+def hair_word(said: str) -> str:
+    """The AI's hair answer as one of HAIR: 'Jet black.' -> black, 'dark grey' -> grey, 'gray' -> grey."""
+    words = [_HAIR_WORD[w] for w in re.findall(r"[a-z-]+", said.lower()) if w in _HAIR_WORD]
+    return words[-1] if words else said.strip().lower()
+
+
 def hair_colours(chars: list[dict]) -> dict[str, str]:
     """{person: the one hair colour their Character description gives}, for every Character (Flow drew Cuong's grey
     hair black): a clause naming two colours ("grey-streaked black hair") or a covered head ("hair hidden under a
@@ -300,7 +329,9 @@ def hair_colours(chars: list[dict]) -> dict[str, str]:
                 continue
             if re.search(r"\b(hidden|covered|under (?:a|an|her|his|their) [\w -]*?(?:scarf|hat|cap|turban|kerchief))\b", clause, re.I):
                 break
-            words = {_HAIR_WORD[w.lower()] for w in re.findall(r"\b(" + "|".join(map(re.escape, _HAIR_WORD)) + r")\b", clause, re.I)}
+            # the colour words just before "hair" ("short grey hair"; not "a white shirt with black hair"'s shirt)
+            lead = re.findall(r"[a-z-]+", re.split(r"\bhair\b", clause.lower())[0])[-3:]
+            words = {_HAIR_WORD[w] for x in lead for w in x.split("-") + [x] if w in _HAIR_WORD}
             if len(words) == 1:
                 out[norm(it["who"])] = words.pop()
             break

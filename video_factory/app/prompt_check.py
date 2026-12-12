@@ -11,7 +11,7 @@ Each rule is one fault that cost a clip (Fable's review and the owner's notes, 2
 - a reference nobody uploaded;
 - a painted person also described to be drawn again (s141 came out with two Ba Tu);
 - digits in a line the model speaks ("1991" read as "một nghìn");
-- people put on a side of a counter with no word that nobody stands past its end (s020: Cuong beside the counter's
+- people put on a side of a divider (the "# dividers:" line) with no word that nobody stands past its end (s020: Cuong beside the counter's
   open end, inside the stall to the eye in shot 1, beyond the counter in shot 2);
 - a prop of the place someone stands at (the "# props:" line flow_pack writes from the floor plan) with no word that
   they stand right at it (s004/s020: the telephone by Cuong's hand in one clip, across the counter from him in the
@@ -49,7 +49,7 @@ def faults(text: str, assets: list[str]) -> list[str]:
     if re.search(r"\bit is night\b|\bnight, dark sky\b", light, re.I) and re.search(r"\bdusk\b|\bsky dimming\b", light, re.I):
         out.append("night and dusk in one clip: one light only")
     # nobody in the frame, yet someone stands at a thing
-    if re.search(r"\bNo person appears\b|\bNo people appear\b", body) and re.search(r"\bstands right at\b", body):
+    if re.search(r"\bNo person appears\b|\bNo people appear\b", body) and re.search(r"\b(?:stands right at|sits right beside)\b", body):
         out.append("'No person appears' and someone 'stands right at' a thing in the same prompt")
     # Characters
     cast = [c.strip() for c in head.get("cast", "").split(",") if c.strip()]
@@ -68,17 +68,21 @@ def faults(text: str, assets: list[str]) -> list[str]:
     for who in re.findall(r"(\b[A-Z][\w ]{1,30}?) (?:\([^)]*\) )?is already painted in @", body):
         if re.search(rf"draw {re.escape(who.strip())} exactly as this description", body):
             out.append(f"{who.strip()} is painted in the place picture and also described to be drawn: drawn twice")
-    # a side of a counter, but its ends left open
-    sided = re.search(r"\b(?:stands?|is|are) (?:in front of|behind) the ([a-z][a-z -]{2,40}?)[,;.]", body)
-    if sided and not re.search(r"\bpast (?:either end|its end|the end)\b|\bbeside its end\b", body):
-        out.append(f"people are put on a side of the {sided.group(1)} but nothing says nobody stands past its end: "
-                   "Flow puts them beside its open end, on neither side")
+    # a side of a divider (the "# dividers:" flow_pack writes from its own side sentences), but its ends left open
+    if "scenes" in head and "dividers" not in head:
+        out.append("no '# dividers:' line: written before the dividers' ends were checked; write the clip again "
+                   "with flow_pack")
+    for what in [x.strip() for x in head.get("dividers", "").split(";") if x.strip()]:
+        said = [s for s in re.split(r"(?<=[.])\s+", body) if re.search(rf"\b{re.escape(what)}(?!\w)", s)]
+        if not any(re.search(r"\b(?:past|beside) (?:either end|its end|the end)\b", s) for s in said):
+            out.append(f"people are put on a side of the {what} but nothing says nobody stands past its end: "
+                       "Flow puts them beside its open end, on neither side")
     # a prop of the place someone stands at, but no word puts them there
     if "scenes" in head and "props" not in head:
         out.append("no '# props:' line: written before the props people stand at were checked; write the clip again "
                    "with flow_pack")
-    for prop in [x.strip() for x in head.get("props", "").split(",") if x.strip()]:
-        if not re.search(rf"\bstands? right at the {re.escape(prop)}\b", body):
+    for prop in [x.strip() for x in head.get("props", "").split(";") if x.strip()]:
+        if not re.search(rf"\b(?:stands? right at|sits? right beside) the {re.escape(prop)}(?!\w)", body):
             out.append(f"someone stands at the {prop} on the floor plan but nothing says they stand right at it: Flow "
                        "puts it anywhere, by them in one clip and across from them in the next")
     # digits in speech: a Vietnamese line is said as its words (dreamina_pack.spoken; other languages keep digits)
