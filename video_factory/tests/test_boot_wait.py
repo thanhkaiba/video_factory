@@ -31,5 +31,42 @@ class StillBootingTest(unittest.TestCase):
         self.assertEqual(rent._still_booting(Prov([""]), "1", {}), "")
 
 
+class ApiTimeoutTest(unittest.TestCase):
+    """One timed-out status call to the provider does not delete a booting machine (2026-12-12: four machines lost)."""
+
+    class Flaky:
+        name = "vast"
+
+        def __init__(self, fails):
+            self.fails = fails
+
+        def info(self, pod_id):
+            if self.fails:
+                self.fails -= 1
+                raise rent.http.HttpError("Không kết nối được https://console.vast.ai/...: The handshake operation timed out")
+            return {"status": "running"}
+
+        def url(self, pod_id):
+            return "https://box"
+
+    def _run(self, prov, clock):
+        said = []
+        with mock.patch.object(rent.time, "time", side_effect=clock), \
+                mock.patch.object(rent, "_health", return_value={"ok": True, "ready": True, "pull": {}}), \
+                mock.patch.object(rent, "_attach"), mock.patch.object(rent, "_write_state"), \
+                mock.patch.object(rent._stop, "wait"), mock.patch("app.proc.check"):
+            rent._wait_ready(prov, "1", "t", said.append)
+        return said
+
+    def test_a_short_api_timeout_is_asked_again(self):
+        said = self._run(self.Flaky(3), iter(range(0, 10000, 10)).__next__)
+        self.assertTrue(any("hỏi lại" in s for s in said))
+        self.assertTrue(any("sẵn sàng" in s for s in said))
+
+    def test_an_api_silent_for_long_gives_the_machine_up(self):
+        with self.assertRaises(rent.http.HttpError):
+            self._run(self.Flaky(10 ** 6), iter(range(0, 10 ** 7, 60)).__next__)
+
+
 if __name__ == "__main__":
     unittest.main()

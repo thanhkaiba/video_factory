@@ -700,6 +700,7 @@ def _keep_logs(prov: Provider, pod_id: str, log) -> None:
     log(f"Máy {pod_id} in ra lúc kẹt: " + " | ".join(x.strip()[:160] for x in last))
 
 
+API_QUIET = 5          # minutes of the provider's API not answering before a booting machine is given up
 BOOT_MORE = 3          # minutes more for a machine past the stall time that is still moving
 COMFY_START_MAX = 10   # how long ComfyUI may take to start before a machine is given up (minutes, from its first wait line)
 
@@ -739,14 +740,27 @@ def _wait_ready(prov: Provider, pod_id: str, token: str, log) -> None:
     start = time.time()
     limit = start + 60 * float(config.get("gpu_boot_minutes") or 45)
     stall = 60 * float(config.get("gpu_stall_minutes") or 12)   # no answer from the machine for this long: another host
-    base, said, shown = None, 0.0, ""
+    base, said, shown, quiet = None, 0.0, "", 0.0
     seen: dict = {}   # _still_booting's memory of what the machine printed at the last check
     step = getattr(log, "step", None) or (lambda t: None)   # the waiting video's row says how the boot goes
     while time.time() < limit:
         proc.check()
         if _stop.is_set():
             raise RentStopped("Máy GPU thuê được trả ngay lúc đang khởi động vì đã bấm Trả máy: không tốn thêm tiền, video chờ trong hàng đợi.")
-        info = prov.info(pod_id)
+        try:
+            info = prov.info(pod_id)
+            quiet = 0.0
+        except http.HttpError as e:
+            # the provider's API not answering for a moment is not the machine failing: two machines that were pulling
+            # fine were both deleted in the same second on one timed-out status call (Vast, 2026-12-12, twice) -
+            # asked again in 10 s, given up only after API_QUIET minutes without an answer
+            if not quiet:
+                quiet = time.time()
+                log(f"{prov.name} chưa trả lời về máy {pod_id} ({str(e)[:120]}): hỏi lại, chờ tối đa {API_QUIET} phút.")
+            if time.time() - quiet > 60 * API_QUIET:
+                raise
+            _stop.wait(10)
+            continue
         mins = (time.time() - start) / 60
         msg = info.get("msg") or ""
         if not base and time.time() - start > stall:
