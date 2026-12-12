@@ -183,7 +183,7 @@ def judge(exp: dict, seen: list[dict], hair: dict[str, str], picture: bool = Fal
         for c in fr.get("counts") or []:
             said = str(c.get("what") or "").strip().lower()
             what = next((w for w in exp.get("once") or [] if w.lower() == said), None) or \
-                next((w for w in exp.get("once") or [] if said and (noun(w).endswith(noun(said)) or noun(said).endswith(noun(w)))), None)
+                next((w for w in exp.get("once") or [] if said and same_thing(noun(w), noun(said))), None)
             if what is None:
                 continue
             counted.add(what)
@@ -309,6 +309,13 @@ def _setup(pid: int, out: Path, clip: str):
 HAIR = {"black": "đen", "grey": "xám", "white": "bạc trắng", "brown": "nâu", "blonde": "vàng", "red": "đỏ"}
 _HAIR_WORD = {"gray": "grey", "silver": "white", "salt-and-pepper": "grey", "blond": "blonde", "auburn": "red",
               "ginger": "red", **{k: k for k in HAIR}}
+
+
+def same_thing(a: str, b: str) -> bool:
+    """Two nouns for one thing: equal, or the shorter (5 letters or more) ends the longer and is most of it ("phone",
+    "telephone"); never "pot" for "teapot", "cup" for "teacup", "lamp" for "clamp"."""
+    short, long_ = sorted((a, b), key=len)
+    return a == b or (len(short) >= 5 and long_.endswith(short) and len(short) * 2 > len(long_))
 
 
 def hair_word(said: str) -> str:

@@ -111,18 +111,24 @@ KEEPER_SPOT = 0.6   # m: standing this near a keeper spot of the plan is standin
 
 def keepers(sb: dict, stand_in: dict[str, str]) -> dict[str, set[str]]:
     """{place: the people the storyboard keeps on the plan's keeper spots}, for a plan whose keeper spots name nobody
-    of the cast ("the seller's place"): on a keeper spot in at least two scenes and in most of their scenes at that
-    place. A plan whose keeper spot names its keeper ("Bà Tư behind the counter") is never guessed at: a mistake the
-    staging repeats would otherwise become the keeper. A customer put there once (scene 39) is not one."""
+    of the cast ("the seller's place"): on the keeper's side in most of their scenes at that place, and on a keeper
+    spot in at least two of them (Bà Tư stands on her spot in 46 of her 133 stall scenes and moves about behind the
+    counter in the rest). A plan whose keeper spot names its keeper ("Bà Tư behind the counter") is never guessed at:
+    a mistake the staging repeats would otherwise become the keeper. A customer put there once (scene 39) is not
+    one."""
     plans = (sb.get("sets") or {}).get("plans") or {}
+    from .dreamina_pack import _ascii
     cast_names = {_base(str(c.get("name") or "")) for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name")}
     cast_names |= {_base(v) for v in stand_in.values()}
+    # whole words, with or without diacritics ("Ba Tu behind the counter"; never "An" inside "Another")
+    named = re.compile(r"\b(?:" + "|".join(sorted({re.escape(_ascii(n).lower()) for n in cast_names if n}, key=len,
+                                                     reverse=True)) + r")\b") if cast_names else None
     there: dict[str, dict[str, list[int]]] = {}
     for sc in sb.get("scenes") or []:
         place = sc.get("place") or ""
         plan = plans.get(place)
         spots = [s for s in ((plan or {}).get("spots") or {}).values() if isinstance(s, dict) and s.get("keeper")]
-        if not spots or any(n and n in str(s.get("about") or "") for s in spots for n in cast_names):
+        if not spots or (named and any(named.search(_ascii(str(s.get("about") or "")).lower()) for s in spots)):
             continue
         sides = [(lm, keeper_side(plan, lm)[0]) for lm in dividers(plan)] if plan else []
         sides = [(lm, s) for lm, s in sides if s]
@@ -136,11 +142,11 @@ def keepers(sb: dict, stand_in: dict[str, str]) -> dict[str, set[str]]:
             except (TypeError, ValueError):
                 continue
             who = _base(stand_in.get(q["who"], q["who"]))
-            n = there.setdefault(place, {}).setdefault(who, [0, 0])
+            n = there.setdefault(place, {}).setdefault(who, [0, 0, 0])   # on the keeper's side, scenes, on a keeper spot
             n[1] += 1
-            n[0] += any(keeper_spot(lm, s, x, y) for lm, s in sides) and \
-                any(((x - float(s["x"])) ** 2 + (y - float(s["y"])) ** 2) ** 0.5 <= KEEPER_SPOT for s in spots)
-    return {place: {w for w, (k, n) in people.items() if k >= 2 and k * 2 > n} for place, people in there.items()}
+            n[0] += any(keeper_spot(lm, s, x, y) for lm, s in sides)
+            n[2] += any(((x - float(s["x"])) ** 2 + (y - float(s["y"])) ** 2) ** 0.5 <= KEEPER_SPOT for s in spots)
+    return {place: {w for w, (k, n, on) in people.items() if on >= 2 and k * 2 > n} for place, people in there.items()}
 
 
 def check(sb: dict, cid: int, looks: dict[str, str] | None = None) -> list[dict]:

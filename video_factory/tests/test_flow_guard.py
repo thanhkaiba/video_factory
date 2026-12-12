@@ -547,3 +547,18 @@ def test_the_keeper_is_known_from_the_storyboard_when_the_plan_names_nobody():
     sc = dict(sb["scenes"][3], image_prompt="Tom waits at the road, watching the jars on the shelf.")
     shelf = dict(plan, landmarks=plan["landmarks"] + [{"what": "shelf of jars", "x": 7.5, "y": 5, "w": 0.4, "d": 3, "h": 1.4, "z": 0.6}])
     assert staging_check.faults(sc, shelf, {}, known={"Mrs Lee"}) != []
+
+
+
+def test_a_keeper_who_moves_about_behind_the_counter_is_still_the_keeper():
+    # Bà Tư is on her spot in a third of her stall scenes and elsewhere behind the counter in the rest (Opus round 3)
+    plan = {"landmarks": [{"what": "shop counter", "x": 5, "y": 5, "w": 0.6, "d": 4, "h": 1, "z": 0, "divides": True}],
+            "spots": {"seller": {"x": 6, "y": 5, "about": "Another seller's place behind the counter", "keeper": True}}}
+    spots = [(6, 5), (6.5, 4), (7, 6), (6, 5), (6.8, 3.6), (7.2, 5.5)]
+    sb = {"sets": {"plans": {"shop": plan}}, "cast": [{"name": "Mrs Lee"}, {"name": "An"}],
+          "scenes": [{"place": "shop", "staged": {"present": [{"who": "Mrs Lee", "x": x, "y": y}]}} for x, y in spots]}
+    assert staging_check.keepers(sb, {}) == {"shop": {"Mrs Lee"}}   # "An" is not inside "Another"
+    # a name without diacritics in the plan's words is a name: nothing is guessed
+    named = dict(plan, spots={"seller": {"x": 6, "y": 5, "about": "Ba Tu behind the counter", "keeper": True}})
+    sb2 = dict(sb, sets={"plans": {"shop": named}}, cast=[{"name": "Bà Tư"}])
+    assert staging_check.keepers(sb2, {}) == {}
