@@ -8,7 +8,7 @@ take), what the AI checks said, and the owner's marks. Nothing for the owner's e
 what the AI checker wrote (in English) is kept under `tech`, shown folded.
 
 The owner's "làm lại" marks are kept in the video's meta, for the step's pipeline to act on:
-    meta["redo"][step] = {"<scene index>": {"what": ["image"|"clip"|"voice"|"sound"], "note": "...", "at": t}}
+    meta["redo"][step] = {"<scene index>": {"what": ["image"|"clip"|"voice"|"sound"], "note": "...", "at": t[, "learn": true]}}
 At a review stop that is open (gates.py) "Duyệt" hands the marks to the stop as its notes (the stop's own fix acts on
 them) and empties them; with no stop open they stay for the pipeline (redo() reads them, taken() clears them).
 meta["review_ok"][step] = when the owner approved that step."""
@@ -246,8 +246,11 @@ def _write(vid: int, change) -> dict:
         return out
 
 
-def mark(vid: int, step: str, i: int, what: list[str] | str | None, note: str = "", off: bool = False) -> dict:
-    """The owner marks scene i to be made again at this step (off: the mark taken back). Returns the step's marks."""
+def mark(vid: int, step: str, i: int, what: list[str] | str | None, note: str = "", off: bool = False,
+         learn: bool = False) -> dict:
+    """The owner marks scene i to be made again at this step (off: the mark taken back). learn: the owner ticked "Học
+    thành luật chung" (the note becomes a rule for the channel's later pictures/clips; never without it). Returns the
+    step's marks."""
     step = step_of(step)
     if step not in STEPS:
         raise ValueError("Bước không có.")
@@ -264,7 +267,7 @@ def mark(vid: int, step: str, i: int, what: list[str] | str | None, note: str = 
         if off:
             mine.pop(str(i), None)
         else:
-            mine[str(i)] = {"what": want, "note": note, "at": time.time()}
+            mine[str(i)] = {"what": want, "note": note, "at": time.time(), **({"learn": True} if learn else {})}
         if mine:
             redo[step] = mine
         else:
@@ -322,6 +325,11 @@ def gate_notes(gate_step: str, marks: dict) -> dict[str, str]:
     return out
 
 
+def gate_learn(gate_step: str, marks: dict) -> list[str]:
+    """The keys of gate_notes() whose mark the owner asked to learn for the channel."""
+    return sorted(k for k in gate_notes(gate_step, {i: mk for i, mk in marks.items() if mk.get("learn")}))
+
+
 def approve(vid: int, step: str) -> dict:
     """The owner approves the step. A stop open for it is answered "go" with the marks as its notes (they are then
     the stop's to act on); otherwise the marks stay for the pipeline. Returns {"gate": stop or None, "notes": n,
@@ -336,7 +344,7 @@ def approve(vid: int, step: str) -> dict:
     got = {"gate": None, "notes": 0, "resume": False}
     if g:
         notes = gate_notes(g["step"], marks)
-        ans = gates.answer(vid, "go", notes, g["step"], g.get("opened"))
+        ans = gates.answer(vid, "go", notes, g["step"], g.get("opened"), learn=gate_learn(g["step"], marks))
         got = {"gate": g["step"], "notes": len(notes), "resume": ans["resume"]}
         if notes:
             taken(vid, step, [int(k) for k in marks])

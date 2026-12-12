@@ -248,7 +248,7 @@ function gateCard(v) {
     : `Đến lượt bạn duyệt: ${esc(g.title)} · máy GPU đang chờ, tự dừng sau <span data-count-to="${g.deadline}">${mmssLeft(g.deadline)}</span>`;
   // the stops of the scenes (pictures and voices, clips, and those added later per step) are best reviewed on the scene page
   const scenePage = { pictures: "images", clips: "clips", voice: "voice", sound: "sound", images: "images" }[g.step];
-  return `<div class="card gate" data-step="${esc(g.step)}" data-opened="${g.opened}"><b>${head}</b>${scenePage ? `<div class="row gate-open"><a class="btn primary fit" href="#/review/${v.id}?step=${scenePage}">Mở trang duyệt từng cảnh</a><span class="muted">nghe giọng, xem ảnh lớn, so với bản trước, đánh dấu cảnh cần làm lại</span></div>` : ""}<p class="muted">Ô nào có góp ý thì app sửa theo góp ý rồi tự đi tiếp, không hỏi lại. Góp ý cũng được ghi để lần sau tránh.</p>
+  return `<div class="card gate" data-step="${esc(g.step)}" data-opened="${g.opened}"><b>${head}</b>${scenePage ? `<div class="row gate-open"><a class="btn primary fit" href="#/review/${v.id}?step=${scenePage}">Mở trang duyệt từng cảnh</a>${["pictures", "clips"].includes(g.step) ? `<a class="btn fit" href="#/duyet/${v.id}">Duyệt nhanh (vuốt)</a>` : ""}<span class="muted">nghe giọng, xem ảnh lớn, so với bản trước, đánh dấu cảnh cần làm lại</span></div>` : ""}<p class="muted">${["pictures", "clips"].includes(g.step) ? `Ô nào có góp ý thì app sửa theo góp ý rồi tự đi tiếp${g.step === "pictures" ? "; ảnh vẽ lại sẽ hỏi lại bạn" : ""}. Góp ý chỉ dùng cho cảnh đó, không thành luật chung của kênh (muốn thành luật: dùng Duyệt nhanh, tích “Học thành luật chung”).` : "Ô nào có góp ý thì app sửa theo góp ý rồi tự đi tiếp, không hỏi lại. Góp ý cũng được ghi để lần sau tránh."}</p>
     <div class="gitems">${items}</div>
     <div class="row"><button class="btn primary" id="g-go">Duyệt và đi tiếp</button>${g.stopped ? "" : '<button class="btn danger" id="g-stop">Dừng (trả GPU)</button>'}</div></div>`;
 }
@@ -583,7 +583,7 @@ const nf = (n) => (+n || 0).toLocaleString("vi-VN");   // 9.756, like the channe
 const statsAuto = new Set();  // channels whose stats we auto-refreshed this session (avoid repeat calls)
 const ago = (t) => { if (!t) return "-"; const m = (Date.now() / 1000 - t) / 60; return m < 60 ? `${Math.max(1, Math.round(m))} phút trước` : m < 1440 ? `${Math.round(m / 60)} giờ trước` : `${Math.round(m / 1440)} ngày trước`; };
 
-const hashOf = (page, cid = null, sub = "overview") => (page === "channel" ? `#/c/${cid ?? "new"}/${sub}` : page === "review" ? `#/review/${route.vid || ""}${route.step ? `?step=${route.step}` : route.sub === "board" ? "/board" : ""}` : `#/${page}`);
+const hashOf = (page, cid = null, sub = "overview") => (page === "channel" ? `#/c/${cid ?? "new"}/${sub}` : page === "review" && route.sub === "deck" ? `#/duyet/${route.vid || ""}` : page === "review" ? `#/review/${route.vid || ""}${route.step ? `?step=${route.step}` : route.sub === "board" ? "/board" : ""}` : `#/${page}`);
 function go(page, cid = null, sub = "overview") {
   const h = hashOf(page, cid, sub);
   if (location.hash === h) { route = { page, cid, sub }; render(); } else location.hash = h;  // hashchange does the rest
@@ -594,6 +594,8 @@ function parseHash() {
   const p = path.split("/"), step = new URLSearchParams(query || "").get("step");
   // the review of one step, scene by scene (scenes.js): #/review/<video>?step=voice|images|clips|sound|final
   if (p[0] === "review" && +p[1] && step) return { page: "review", cid: null, sub: "scenes", vid: +p[1], step };
+  // the swipe review (deck.js): every item waiting for the owner, one card at a time - #/duyet/<video>
+  if (p[0] === "duyet" && +p[1]) return { page: "review", cid: null, sub: "deck", vid: +p[1] };
   if (p[0] === "review" && +p[1]) return { page: "review", cid: null, sub: p[2] === "board" ? "board" : "overview", vid: +p[1] };   // the owner's review of a video's scenes
   if (p[0] === "c" && p[1]) return { page: "channel", cid: p[1] === "new" ? null : +p[1], sub: SUBS[p[2]] ? p[2] : "overview" };
   return { page: PAGES[p[0]] ? p[0] : "home", cid: null, sub: "overview" };
@@ -783,6 +785,7 @@ function render() {
   const el = $("#view");
   el.onclick = null;
   if (route.page === "home") renderHome(el);
+  else if (route.page === "review" && route.sub === "deck" && window.VFDeck) VFDeck.render(el, route.vid);
   else if (route.page === "review" && route.step && window.VFScenes) VFScenes.render(el, route.vid, route.step);
   else if (route.page === "review") { if (window.VFReview && route.vid) VFReview.render(el, route.vid, route.sub === "board" ? "board" : ""); else location.replace("#/home"); }
   else if (route.page === "queue") { listFilter = { cid: null, status: "work" }; renderQueue(el); }
@@ -2910,7 +2913,8 @@ async function drawDetail() {
   $("#modal-box").innerHTML = `
     <div class="d-xbar"><button class="btn d-x" id="d-close" aria-label="Đóng">✕</button></div>
     <div class="row d-head" style="margin-bottom:12px"><h2 style="margin:0">${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</h2>
-      <span class="fit"><span class="badge ${cls}" id="d-status">${label}</span></span></div>
+      <span class="fit"><span class="badge ${cls}" id="d-status">${label}</span></span>
+      <a class="btn small fit" href="#/duyet/${v.id}" title="Mọi ảnh và clip đang chờ bạn duyệt, từng cái một: vuốt trái duyệt, vuốt phải báo lỗi">Duyệt nhanh</a></div>
     ${v.error ? note(`<span class="err">${esc(v.error)}</span>`, "warn") : ""}
     ${onAir ? `<div class="card d-air"><div class="row" style="align-items:center;gap:12px">
         ${v.youtube_id ? `<a class="btn primary" href="https://youtu.be/${esc(v.youtube_id)}" target="_blank" rel="noopener">▶ Xem trên YouTube</a>` : ""}

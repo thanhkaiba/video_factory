@@ -1825,7 +1825,8 @@ def api_scene_mark(vid: int, body: dict):
     step = scenereview.step_of(str(body.get("step") or ""))
     try:
         i = int(body.get("i", -1))
-        marks = scenereview.mark(vid, step, i, body.get("what"), str(body.get("note") or ""), bool(body.get("off")))
+        marks = scenereview.mark(vid, step, i, body.get("what"), str(body.get("note") or ""), bool(body.get("off")),
+                                 learn=bool(body.get("learn")))
     except (ValueError, IndexError, TypeError) as e:
         _fail(e if not isinstance(e, TypeError) else ValueError("Thiếu số cảnh."))
     now = False
@@ -1865,6 +1866,92 @@ def api_scenes_approve(vid: int, body: dict):
     if got["resume"] and v["status"] == "gate" and vid not in jobs.busy():
         jobs.enqueue(vid)
     return {"ok": True, **got}
+
+
+# --- the swipe review ("Duyệt nhanh", deck.py, static/deck.js): every item waiting for the owner, one card at a time ---
+def _deck_mark(vid: int):
+    """A card's flag as the scene page's own mark (the same route: its log line, a clip flagged in the clip step made
+    again at once)."""
+    def mark(step: str, i: int, what: str, note: str, off: bool, learn: bool) -> None:
+        api_scene_mark(vid, {"step": step, "i": i, "what": what, "note": note, "off": off, "learn": learn})
+    return mark
+
+
+@app.get("/api/videos/{vid}/deck")
+def api_deck(vid: int):
+    from . import deck
+
+    _video(vid)
+    return deck.build(vid)
+
+
+@app.post("/api/videos/{vid}/deck/decide")
+def api_deck_decide(vid: int, body: dict, request: Request):
+    """{"key", "d": "ok"|"loi", "chips", "who", "pins": [{x, y}], "note", "t", "t2", "learn"}: the owner's decision on a
+    card (409 when its file was made again meanwhile: the page reloads and shows the new version)."""
+    from . import deck
+
+    _video(vid)
+    u = getattr(request.state, "user", None) or {}
+    try:
+        rec = deck.decide(vid, str(body.get("key") or ""), body, _deck_mark(vid), by=str(u.get("email") or ""))
+    except LookupError as e:
+        raise HTTPException(409, str(e)) from None
+    except ValueError as e:
+        _fail(e)
+    if rec["src"] != "app":   # (an app card's flag is logged by the scene mark)
+        db.log(vid, f"Duyệt nhanh: {rec['slot'].split(':', 1)[-1]} " + ("đã duyệt." if rec["d"] == "ok" else f"có lỗi ({rec.get('summary', '')})."))
+    return {"ok": True, "rec": rec}
+
+
+@app.post("/api/videos/{vid}/deck/undo")
+def api_deck_undo(vid: int):
+    from . import deck
+
+    _video(vid)
+    got = deck.undo(vid, _deck_mark(vid))
+    return {"ok": True, "key": (got or {}).get("key"), "slot": (got or {}).get("slot")}
+
+
+@app.post("/api/videos/{vid}/deck/send")
+def api_deck_send(vid: int):
+    """"Gửi bước này": every card of the app's open stop decided, the stop is answered as from the scene page (its
+    flags are the stop's notes; the video goes on, or is queued again if it waited there)."""
+    from . import deck
+
+    _video(vid)
+    s = deck.build(vid).get("send")
+    if not s:
+        _fail(ValueError("Không có bước nào của app đang chờ duyệt."))
+    if s["left"]:
+        _fail(ValueError(f"Còn {s['left']} mục chưa duyệt trong bước này."))
+    return api_scenes_approve(vid, {"step": s["step"]})
+
+
+@app.post("/api/videos/{vid}/deck/flow")
+def api_deck_flow(vid: int, body: dict):
+    """{"dir"}: the Flow episode folder whose H3 redos and Flow clips this video's swipe review shows ("" = none)."""
+    from . import deck
+
+    _video(vid)
+    try:
+        return {"ok": True, "dir": deck.set_flow_dir(vid, str(body.get("dir") or ""))}
+    except ValueError as e:
+        _fail(e)
+
+
+@app.get("/api/videos/{vid}/deck/file")
+def api_deck_file(vid: int, path: str, w: int = 0):
+    """A card's picture or clip (w: a small WebP of it), only inside this video's project, Flow and cast folders."""
+    from . import deck
+
+    _video(vid)
+    try:
+        if w:
+            return FileResponse(deck.thumb_of(vid, path, w), media_type="image/webp", headers={"Cache-Control": "private, max-age=604800"})
+        return FileResponse(deck.file_of(vid, path), headers={"Cache-Control": "no-store"})
+    except (ValueError, FileNotFoundError):
+        raise HTTPException(404) from None
 
 
 @app.post("/api/videos/{vid}/pictures_only")

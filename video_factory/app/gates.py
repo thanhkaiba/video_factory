@@ -2,14 +2,15 @@
 
 The owner's way of working (Rơm Vàng, 2026-12-06): the video stops four times - the characters' picture sets, the
 main places and objects, the scenes' pictures with their voices, the first two clips. Each time the page shows the
-whole batch: one note per item, "Duyệt và đi tiếp" or "Dừng". A note is acted on (that item made again with it, and
-learned for the channel) and the video goes on: nothing is shown twice. Unanswered for gate_minutes (10), or "Dừng":
+whole batch: one note per item, "Duyệt và đi tiếp" or "Dừng". A note is acted on (that item made again with it; learned
+for the channel only when the owner ticks "Học thành luật chung") and the video goes on. An item is not shown twice,
+but an item made again is a new item: its id carries its file's version (item_id). Unanswered for gate_minutes (10), or "Dừng":
 the video stops at that gate and the rented GPU is given back; an answer given later starts it again from there.
 
 State, in the video's meta:
   gate         {"step", "title", "items": [...], "opened", "deadline", "stopped"}   the open (or stopped) gate
-  gate_answer  {"step", "action": "go"|"stop", "notes": {item id: text}, "at"}     written by the page
-  gates_done   {step: {"notes": {...}, "applied": bool}}                            answered gates
+  gate_answer  {"step", "action": "go"|"stop", "notes": {item id: text}, "at"[, "learn": [keys]]}  written by the page
+  gates_done   {step: {"notes": {...}, "applied": bool[, "learn": [keys]]}}         answered gates
   next_gate    {"step", "title", "at"}                                              estimate for the page's countdown
 """
 from __future__ import annotations
@@ -79,6 +80,37 @@ def _save(vid: int, **kw) -> None:
             else:
                 m[k] = v
         db.update_video(vid, meta=m)
+
+
+def item_id(base, f) -> str:
+    """A stop item's id with the version of its file ("12@1765432100"). A picture drawn again after the owner's note is
+    a new item and is asked about again: with the bare scene number it was already in gates_seen, and the redone
+    pictures went on to the clips unseen (review of the swipe page, 2026-12-12)."""
+    try:
+        return f"{base}@{int(f.stat().st_mtime)}"
+    except OSError:
+        return str(base)
+
+
+def base_of(key: str) -> str:
+    """A note's key without the version: '12@1765432100/image' -> '12/image', '12@1765432100' -> '12'."""
+    k, sl, kind = str(key).partition("/")
+    return k.split("@")[0] + sl + kind
+
+
+def _was_shown(key: str, seen: set[str], answered: float) -> bool:
+    if key in seen:
+        return True
+    base, _, ver = key.partition("@")
+    # a stop answered before the ids carried the file's version: its bare ids still cover the files not made since
+    return bool(ver) and ver.isdigit() and base in seen and int(ver) <= answered
+
+
+def learnable(vid: int, step: str) -> set[str]:
+    """The keys of the notes at this stop the owner asked to learn for the whole channel ("Học thành luật chung"). A
+    note is about its own scene only unless asked: every note learned channel-wide made scene-only words into rules
+    every later picture was checked against (the 'avoid wall clocks' accident)."""
+    return set(((_meta(vid).get("gates_done") or {}).get(step) or {}).get("learn") or [])
 
 
 def done(vid: int, step: str) -> dict | None:
@@ -224,7 +256,8 @@ def stop(vid: int, step: str, items: list[dict], log, fix, check=lambda: None, s
     gd = (m.get("gates_done") or {}).get(step)
     if not (gd and not gd.get("applied")):   # (answered, notes not acted on yet: act on them now, below)
         seen = shown(vid, step)
-        items = [it for it in items if str(it.get("id")) not in seen]
+        answered = float(gd.get("at") or 0) if gd else float("inf")
+        items = [it for it in items if not _was_shown(str(it.get("id")), seen, answered)]
         if not items:
             return
         if gd:   # passed before, now with items never shown: asked again, about those only
@@ -249,6 +282,9 @@ def _accept(vid: int, step: str, ans: dict) -> dict:
         notes = {str(k): " ".join(str(v or "").split())[:500] for k, v in (ans.get("notes") or {}).items() if str(v or "").strip()}
         gd = dict(m.get("gates_done") or {})
         gd[step] = {"notes": notes, "ids": ids, "applied": False, "at": time.time()}
+        teach = sorted(str(k) for k in ans.get("learn") or [] if str(k) in notes)
+        if teach:
+            gd[step]["learn"] = teach
         seen = dict(m.get("gates_seen") or {})
         seen[step] = sorted(set(seen.get(step) or []) | set(ids))
         _save(vid, gates_done=gd, gates_seen=seen, gate=None, gate_answer=None)
@@ -262,10 +298,11 @@ def _stopped(vid: int, step: str, why: str) -> None:
         _save(vid, gate=g, gate_answer=None)
 
 
-def answer(vid: int, action: str, notes: dict, step: str = "", opened: float | None = None) -> dict:
+def answer(vid: int, action: str, notes: dict, step: str = "", opened: float | None = None, learn=None) -> dict:
     """The page's answer to the open (or stopped) gate. `step` and `opened` say which gate the page showed: an answer
-    to a gate that has since closed is refused (a stale page must not approve the next one unseen). Returns {"step",
-    "resume": bool}: resume = the video was stopped at this gate and must be queued again."""
+    to a gate that has since closed is refused (a stale page must not approve the next one unseen). `learn`: the keys
+    of the notes to learn for the whole channel (none unless the owner ticked it). Returns {"step", "resume": bool}:
+    resume = the video was stopped at this gate and must be queued again."""
     if action not in ("go", "stop"):
         raise ValueError("action phải là go hoặc stop")
     with _lock:
@@ -274,7 +311,8 @@ def answer(vid: int, action: str, notes: dict, step: str = "", opened: float | N
             raise ValueError("Video này không có bước nào đang chờ duyệt.")
         if (step and step != g.get("step")) or (opened is not None and abs(float(opened) - float(g.get("opened") or 0)) > 0.01):
             raise LookupError("Trang đang hiện một bước duyệt đã qua: tải lại để thấy bước hiện tại.")
-        _save(vid, gate_answer={"step": g["step"], "action": action, "notes": notes or {}, "at": time.time()})
+        _save(vid, gate_answer={"step": g["step"], "action": action, "notes": notes or {}, "at": time.time(),
+                                **({"learn": sorted(str(k) for k in learn)} if learn else {})})
         return {"step": g["step"], "resume": bool(g.get("stopped")) and action == "go"}
 
 

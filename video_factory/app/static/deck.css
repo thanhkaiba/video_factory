@@ -1,0 +1,82 @@
+/* The swipe review, "Duyệt nhanh" (deck.js): one card at a time, the phone first. */
+/* a sideways swipe on the page is never the browser's "back" (Chrome on Android; iOS keeps its own edge, hence the
+   24 px dead zone in deck.js) */
+html:has(.dk), body:has(.dk) { overscroll-behavior-x: none; }
+.dk { display: flex; flex-direction: column; gap: var(--s2); max-width: 1100px; margin: 0 auto; overscroll-behavior: none; }
+.dk-top { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); flex-wrap: wrap; }
+.dk-title { display: flex; align-items: baseline; gap: var(--s2); flex-wrap: wrap; min-width: 0; }
+.dk-title h2 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
+.dk-acts { display: flex; gap: var(--s1); flex-wrap: wrap; }
+.dk-acts .btn { min-height: 40px; }
+.dk-help { margin: 0; font-size: 13px; }
+.dk-gate { padding: var(--s2) var(--s3); border-radius: var(--r-sm); background: var(--surface-2); }
+.dk-gate.on { background: var(--warning-soft); }
+.dk-card { background: var(--surface); border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--shadow); transition: transform .22s var(--ease-out), opacity .22s; }
+.dk-end { padding: var(--s5) var(--s4); text-align: center; }
+.dk-pair { display: grid; gap: 2px; background: #000; }
+@media (min-width: 900px) { .dk-pair.two { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: center; } }
+.dk-media { position: relative; background: #000; touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.dk-media img, .dk-media video { display: block; width: 100%; max-height: 68vh; object-fit: contain; background: #000; }
+.dk-zoom { position: absolute; right: 8px; bottom: 8px; width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, .6); color: #fff; font-size: 20px; cursor: zoom-in; }
+.dk-before { margin: 0; background: #000; }
+.dk-before img, .dk-before video { display: block; width: 100%; max-height: 40vh; object-fit: contain; }
+.dk-before figcaption { color: #ddd; font-size: 13px; padding: 4px 8px; }
+.dk-stamp { position: absolute; top: 14px; padding: 4px 14px; font-weight: 800; font-size: 24px; border: 4px solid; border-radius: 8px; opacity: 0; pointer-events: none; background: rgba(0, 0, 0, .35); }
+.dk-stamp.l { left: 14px; color: var(--success); }
+.dk-stamp.r { right: 14px; color: var(--danger); }
+.dk-pin { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; border: 3px solid var(--danger); background: rgba(215, 55, 63, .3); pointer-events: none; }
+.dk-body { padding: var(--s3) var(--s4); }
+.dk-body h3 { margin: 0 0 2px; font-size: 20px; }
+.dk-body h4 { margin: var(--s3) 0 4px; font-size: 15px; color: var(--warning); }
+.dk-body ul { margin: 0; padding-left: 20px; }
+.dk-meta { font-size: 14px; }
+.dk-note { margin: var(--s2) 0; padding: var(--s2) var(--s3); border-radius: var(--r); background: var(--surface-2); }
+.dk-v-ok { background: var(--success-soft); }
+.dk-v-bad { background: var(--danger-soft); }
+.dk-v-check { background: var(--warning-soft); }
+.dk-owner { background: var(--primary-soft); }
+.dk-people { display: flex; flex-wrap: wrap; gap: 6px; }
+.dk-person { min-height: 40px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; font-size: 14px; display: inline-flex; align-items: center; }
+button.dk-person { cursor: pointer; }
+.dk-person.off { opacity: .6; }
+.dk-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--s2); }
+.dk-row figure { margin: 0; }
+.dk-row img, .dk-row video { width: 100%; border-radius: var(--r-sm); display: block; background: #000; }
+.dk-row figcaption { font-size: 13px; color: var(--text-2); }
+.dk-bar { position: sticky; bottom: 0; z-index: var(--z-sticky); display: flex; gap: var(--s2); padding: var(--s2) 0 calc(var(--s2) + env(safe-area-inset-bottom)); background: var(--bg); }
+.dk-bar .btn { flex: 1; min-height: 52px; font-size: 18px; font-weight: 700; }
+/* (the themes paint every .btn with !important: html body .btn in atlas.css) */
+html body .btn.dk-ok { background: #1f9d55 !important; color: #fff !important; border-color: #1f9d55 !important; }
+html body .btn.dk-bad { background: #d64531 !important; color: #fff !important; border-color: #d64531 !important; }
+.dk-new { position: absolute; left: 8px; top: 8px; padding: 2px 8px; border-radius: var(--r-sm); background: rgba(0, 0, 0, .65); color: #fff; font-size: 13px; pointer-events: none; }
+@media (max-width: 899px) { .dk-before img, .dk-before video { max-height: 30vh; } }
+.dk-marks { margin: 0 var(--s3) var(--s3); padding: var(--s3); border: 2px solid var(--danger); border-radius: var(--r-lg); display: flex; flex-direction: column; gap: var(--s2); }
+.dk-marks h4 { margin: 0; }
+.dk-grp { font-size: 13px; color: var(--text-2); }
+.dk-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.dk-chips button { min-height: 40px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+.dk-chips button[aria-pressed="true"] { background: var(--danger); border-color: var(--danger); color: #fff; }
+.dk-time { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; }
+.dk-marks textarea, .dk-flowdir input { width: 100%; font: inherit; font-size: 16px; padding: var(--s2); border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+.dk-learn { display: flex; gap: var(--s2); align-items: flex-start; cursor: pointer; }
+.dk-learn input { width: 20px; height: 20px; flex: none; margin-top: 2px; }
+.dk-mact { display: flex; gap: var(--s2); }
+.dk-mact .btn { min-height: 48px; }
+.dk-mact .dk-bad { flex: 1; }
+.dk-flowdir summary { cursor: pointer; color: var(--text-2); font-size: 14px; min-height: 36px; display: flex; align-items: center; overflow-wrap: anywhere; }
+.dk-flowdir .row { gap: var(--s2); flex-wrap: nowrap; }
+.dk-pop { position: fixed; inset: 0; z-index: var(--z-modal); background: rgba(0, 0, 0, .85); overflow: auto; padding: var(--s4); }
+.dk-pop-in { max-width: 1100px; margin: 0 auto; color: #fff; display: flex; flex-direction: column; gap: var(--s2); }
+.dk-pop-h { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); }
+.dk-pop-h h3 { margin: 0; color: #fff; }
+.dk-sheets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--s2); }
+.dk-sheets figure { margin: 0; }
+.dk-sheets img { width: 100%; display: block; border-radius: var(--r-sm); background: #fff; }
+.dk-sheets figcaption { color: #ccc; font-size: 13px; }
+.dk-full { width: 100%; height: auto; display: block; }
+@media (max-width: 600px) {
+  .dk-body { padding: var(--s2) var(--s3); }
+  .dk-title h2 { font-size: 17px; }
+  .dk-help { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .dk-card { transition: none; } }
