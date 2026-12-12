@@ -171,3 +171,15 @@ def test_the_movement_line_leaves_where_people_stand_to_the_checks():
     got = flow_pack.no_sides("She nods to the man as she speaks, the man at the left edge stays still, the camera steady.")
     assert got == "She nods to the man as she speaks, the man stays still, the camera steady."
     assert flow_pack.no_sides("Hanh turned to the left lowers her eyes") == "Hanh turned to the left lowers her eyes"
+
+
+def test_a_person_handling_a_thing_is_told_to_stand_at_it():
+    # s110: Ba Tu lifts the receiver but stood mid-counter, the telephone at the far end -> a second receiver
+    sc = {"video_prompt": "Bà Tư lifts the black receiver from the cradle up to her ear",
+          "tests": [{"what": "Bà Tư holds the black telephone receiver", "must": True}],
+          "staged": {"present": [{"who": "Bà Tư", "faces": "black rotary-dial telephone"},
+                                 {"who": "Bà Tư", "faces": "west"}]}}
+    got = flow_pack.at_thing(sc, ["Bà Tư"], lambda t: t)
+    assert got == ["Bà Tư stands right at the black rotary-dial telephone, close enough to touch it; it is in the shot beside them"]
+    sc["video_prompt"], sc["tests"] = "She chews her betel slowly", []
+    assert flow_pack.at_thing(sc, ["Bà Tư"], lambda t: t) == []

@@ -282,6 +282,26 @@ def _era(sb: dict) -> str:
     return (look.split(": ")[0].split(". ")[0].strip().rstrip(".") + ".") if look else ""
 
 
+PARTS = {"telephone": ("telephone", "phone", "receiver", "dial", "cradle")}
+
+
+def at_thing(sc: dict, here: list[str], names) -> list[str]:
+    """Who the staging stands at a thing they handle in this shot ("faces": "black rotary-dial telephone" while the
+    shot lifts its receiver), said in words: s110 put Ba Tu mid-counter with the telephone at the far end of the place
+    picture, and Flow gave her a second receiver out of nowhere."""
+    text = " ".join([sc.get("video_prompt") or ""] + [t.get("what") or "" for t in sc.get("tests") or []]).lower()
+    people = {_base(n) for n in here}
+    out = []
+    for p in (sc.get("staged") or {}).get("present") or []:
+        thing, who = str(p.get("faces") or ""), str(p.get("who") or "")
+        if not thing or _base(who) not in people or _base(thing) in people or thing in ("north", "south", "east", "west"):
+            continue
+        head = thing.split()[-1].lower()
+        if any(w in text for w in PARTS.get(head, (head,))):
+            out.append(names(f"{_base(who)} stands right at the {thing}, close enough to touch it; it is in the shot beside them"))
+    return out
+
+
 def director(sc: dict, stand_in: dict[str, str], here: list[str]) -> str:
     """What the director asked of a shot beyond its camera and movement, in the shot's own words: the checks that must
     hold (where each person stands, what they hold - the 'tests' the pictures were judged by), each face's acting and
@@ -294,6 +314,7 @@ def director(sc: dict, stand_in: dict[str, str], here: list[str]) -> str:
         return _ascii(t) if t.isascii() else t
     out = []
     must = [names(t["what"]).rstrip(".") for t in sc.get("tests") or [] if t.get("must") and t.get("what")]
+    must += at_thing(sc, here, names)
     if must:
         out.append("Must show: " + "; ".join(must) + ".")
     acting = "; ".join(f"{_ascii(stand_in.get(n, n))}: {v}" for n, v in (sc.get("acting") or {}).items())
