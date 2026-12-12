@@ -5,7 +5,9 @@ import os
 import tempfile
 import unittest
 
-os.environ.setdefault("VF_DATA_DIR", tempfile.mkdtemp(prefix="vf_estimate_test_"))
+from tests import isolate  # noqa: E402
+
+isolate.data("vf_estimate_test_")   # never the real data folder (tests/isolate.py)
 
 from app import estimate as E  # noqa: E402
 from app.pipeline import images  # noqa: E402

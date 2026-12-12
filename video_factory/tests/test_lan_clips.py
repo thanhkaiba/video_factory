@@ -13,11 +13,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-os.environ.setdefault("VF_DATA_DIR", tempfile.mkdtemp(prefix="vf_lanclip_test_"))
 HERE = Path(__file__).resolve().parent
 for p in (HERE.parent, HERE.parent.parent / "gpubox" / "tests"):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
+
+from tests import isolate  # noqa: E402
+
+isolate.data("vf_lanclip_test_")   # never the real data folder (tests/isolate.py)
 
 from fake_comfy import FakeComfy  # noqa: E402
 
@@ -27,6 +30,16 @@ from app.pipeline import images  # noqa: E402
 
 class TestLanClips(unittest.TestCase):
     def setUp(self):
+        # never the real machine's settings (VF_DATA_DIR may point at them: a run wrote comfy_helpers "" and
+        # gpu_rent off into the 1660's own settings) nor the owner's real machines around (the 4090 on the tailnet)
+        from unittest import mock
+        from app import helper, peers
+
+        tmp = Path(tempfile.mkdtemp(prefix="vf_lanclip_settings_"))
+        for patch in (mock.patch.object(config, "SETTINGS_FILE", tmp / "settings.json"),
+                      mock.patch.object(peers, "helpers", lambda: []), mock.patch.object(helper, "machines", lambda kind="images": [])):
+            patch.start()
+            self.addCleanup(patch.stop)
         self.here, self.helper = FakeComfy(), FakeComfy()
         unet = self.here.models["UNETLoader"]["input"]["required"]["unet_name"][0]
         self.here.models["UNETLoader"]["input"]["required"]["unet_name"][0] = [u for u in unet if not u.startswith("wan2.2")]
@@ -48,7 +61,6 @@ class TestLanClips(unittest.TestCase):
     def tearDown(self):
         self.here.close()
         self.helper.close()
-        config.save_settings({"comfy_url": config.DEFAULTS["comfy_url"], "comfy_helpers": "", "helpers_on": False, "help_clips": False})
 
     def picture(self) -> Path:
         from PIL import Image

@@ -26,8 +26,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-os.environ["VF_DATA_DIR"] = tempfile.mkdtemp(prefix="vf_test_")  # before the app is imported: never the real data folder
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from tests import isolate  # noqa: E402
+
+isolate.data("vf_link_test_")   # never the real data folder, even when the app was imported first (tests/isolate.py)
 
 from app import cloud, hub  # noqa: E402
 
@@ -159,6 +162,8 @@ class Link(unittest.TestCase):
             self.addCleanup(p.stop)
         cloud._clock["off"] = 0.0
         cloud._seen.clear()
+        cloud._ans_cache.clear()   # answers kept a few seconds (to bill fewer bytes) must not carry from one test to another
+        self.addCleanup(cloud._ans_cache.clear)
         if FAKE:
             FAKE.skew = 0
         cloud._db("DELETE", f"{URL}/vf")
@@ -333,6 +338,7 @@ class Stale(Link):
             self.ran.clear()
             cloud._clock["off"] = off
             server = time.time() * 1000 + off
+            cloud._ans_cache.clear()
             cloud._handle(CFG, f"r{off}", {"method": "GET", "path": "/api/state", "at": server - 2000})
             self.assertEqual(self.ran, ["/api/state"], f"clock off by {off} ms")
             self.assertEqual(self.wrote[("PUT", "res")]["status"], 200)
@@ -446,7 +452,7 @@ class Abandoned(Link):
 
     def claim_next(self) -> list:
         started = []
-        hub._claim["at"] = 0.0
+        hub._claim.clear()   # a fresh look: the queue stamp (qrev) seen by an earlier test would say "nothing new"
         hub._mem["channels"] = {"k": {"name": "Kênh", "at": 1}, "other": {"name": "Khác", "workers": {"someone": True}}}
         with mock.patch.object(cloud, "status", lambda: {"connected": True}), mock.patch.object(cloud, "gate", lambda: ""), mock.patch.object(cloud, "mode", lambda: ""), \
                 mock.patch.object(hub, "_setting_up", lambda: []), mock.patch.object(hub, "missing", lambda cfg, c=None: []), \

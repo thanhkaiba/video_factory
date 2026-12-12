@@ -23,12 +23,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-os.environ["VF_DATA_DIR"] = tempfile.mkdtemp(prefix="vf_rent_test_")  # before the app is imported: never the real data folder
 HERE = Path(__file__).resolve().parent
 APP = HERE.parent
 GPUBOX = APP.parent / "gpubox"
 for p in (APP, GPUBOX, GPUBOX / "tests"):
     sys.path.insert(0, str(p))
+
+from tests import isolate  # noqa: E402
+
+# never the real data folder: setting VF_DATA_DIR here was too late once another test module (or conftest) had
+# imported the app, and 2026-12-12 a full run made 8 "kênh thử"/"kênh 2" channels in the owner's app (tests/isolate.py)
+isolate.data("vf_rent_test_")
 
 import uvicorn  # noqa: E402
 from fake_comfy import FakeComfy  # noqa: E402
@@ -42,6 +47,13 @@ from app.pipeline import images, music, sfx, tts, vietsub  # noqa: E402
 
 db.init()
 _sleep = time.sleep
+
+
+def setUpModule():
+    # a data folder of its own when these tests start, not only at import: modules imported later moved the app to
+    # theirs, and the videos and rentals their tests left there (queued videos, a pod in rent.json) made the queue, the
+    # shutdown and the rented machine here wait for things that are not this test's (full-suite runs, 2026-12-12)
+    isolate.data("vf_rent_test_")
 
 
 # ------------------------------------------------------------------------------------------------ a rented "pod"
@@ -595,7 +607,8 @@ class TestRentedSettings(unittest.TestCase):
         self.assertEqual(config.get("music_workflow"), "music_ace_step_1_5_xl_turbo.json")
 
     def test_features_follow_what_the_channel_uses(self):
-        config.save_settings({"image_backend": "comfyui", "music_backend": "library"})
+        # on a machine whose steps go to the rented GPU (machine_mode/gpu_rent: config.step_rented); off, nothing is rented
+        config.save_settings({"image_backend": "comfyui", "music_backend": "library", "gpu_rent": True})
         self.assertEqual(rent.features_for({"ai_clips": 2, "tts_engine": "voxcpm", "language": "vi"}), {"images", "clips", "tts", "sfx"})
         self.assertEqual(rent.features_for({"image_provider": "replicate", "sfx": False, "tts_engine": "dummy", "language": "vi"}), set())
         self.assertEqual(rent.features_for({"content_type": "vietsub"}), {"align"})
@@ -716,7 +729,10 @@ class TestSafetyNet(RentCase):
     def test_a_picture_drawn_before_the_power_cut_comes_from_r2(self):
         rent.ensure(self.quiet, features={"images"})
         work = Path(tempfile.mkdtemp())
-        images.generate("a harbour at dawn", "", 1344, 768, work / "a.png", seed=11, backend="comfyui")
+        # the power cut comes before the picture reached this PC: a file the app did get is never copied to R2 as well
+        # (vf_gpu/backup.py, 2026-12-06: the host bills every byte the pod sends), so the pod never hears it was served
+        with mock.patch.object(self.prov.backup, "mark_served", lambda token: None):
+            images.generate("a harbour at dawn", "", 1344, 768, work / "a.png", seed=11, backend="comfyui")
         pod = self.prov.pods["pod1"]
         pod.app.state.cwatch.scan()                               # (its watch thread, every few seconds on a real pod)
         self.assertTrue(self.prov.backup.wait(10))
@@ -789,7 +805,7 @@ class TestRentedSounds(unittest.TestCase):
     def test_the_web_is_not_searched_and_missing_sounds_go_to_mmaudio(self):
         cues = [{"want": "a wooden door creaks open", "line": "", "seconds": 2, "ambience": False, "beat": False, "out": "x.mp3"}]
         made = []
-        with mock.patch.object(config, "rented", lambda: True), \
+        with mock.patch.object(config, "rented", lambda: True), mock.patch.object(sfx, "ears", lambda: True), \
                 mock.patch.object(sfx, "local", lambda text, amb: []), \
                 mock.patch.object(sfx, "queries", side_effect=AssertionError("web searched")), \
                 mock.patch.object(sfx, "search", side_effect=AssertionError("web searched")), \
@@ -798,7 +814,8 @@ class TestRentedSounds(unittest.TestCase):
         self.assertEqual(made, [0])                                # made once, not tried twice
         made.clear()
         bed = [{"want": "a quiet forest at night", "line": "", "seconds": 8, "ambience": True, "beat": False, "out": "y.mp3"}]
-        with mock.patch.object(config, "rented", lambda: True), mock.patch.object(sfx, "local", lambda text, amb: []),                 mock.patch.object(sfx, "_mm_made", lambda cues, keys, out, log, heard: made.extend(keys)):
+        with mock.patch.object(config, "rented", lambda: True), mock.patch.object(sfx, "ears", lambda: True), \
+                mock.patch.object(sfx, "local", lambda text, amb: []), mock.patch.object(sfx, "_mm_made", lambda cues, keys, out, log, heard: made.extend(keys)):
             sfx.find(bed, log=lambda m: None)
         self.assertEqual(made, [0])                                # a place's bed too, from MMAudio
 
@@ -844,7 +861,8 @@ class TestBatchQueue(RentCase):
                 db.update_video(v, status="done")
 
     def test_a_rental_that_fails_pauses_the_queue_and_the_video_waits(self):
-        cid = db.save_channel(None, "kênh 2", {"language": "vi"})
+        # a voice made on the rented GPU: only then is the machine rented before the video starts (jobs._rent_ready)
+        cid = db.save_channel(None, "kênh 2", {"language": "vi", "tts_engine": "voxcpm"})
         vid = self._video(cid)
         self.prov.runpod_price = 5.0
         self.prov.vast_offers = []
