@@ -30,6 +30,17 @@ def _written(system, prompt, schema, **kw):
 
 
 class WriteTest(unittest.TestCase):
+    def test_the_director_is_told_a_thing_is_without_the_part_a_hand_holds(self):
+        # 2026-12-12: Cuong held the receiver and the telephone on the counter kept one too, in five start pictures -
+        # the painter copies the object's picture whole unless a test says the cradle is empty
+        sb = _sb()
+        seen = []
+        with mock.patch.object(scenetests.cast, "load", return_value=[]), \
+                mock.patch.object(llm, "ask", side_effect=lambda system, *a, **kw: seen.append(system) or _written(system, *a, **kw)):
+            scenetests.write({"id": 1, "config": {}}, sb, [0, 1], log=lambda m: None)
+        self.assertIn("part taken off a thing", seen[0])
+        self.assertIn("cradle is empty", seen[0])
+
     def test_at_most_three_and_a_clip_test_only_for_a_clip(self):
         sb = _sb()
         with mock.patch.object(scenetests.cast, "load", return_value=[]), mock.patch.object(llm, "ask", side_effect=_written):
