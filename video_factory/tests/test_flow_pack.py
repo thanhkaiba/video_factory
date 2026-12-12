@@ -11,7 +11,12 @@ def test_spoken_line_is_timed_with_its_numbers_read_out():
     # "1991" is four words when said; a spoken line gets its lead-in time
     sc = _sc("Chiều chủ nhật năm 1991.", speakers=["Cường"])
     words = len("Chiều chủ nhật năm một nghìn chín trăm chín mươi mốt".split())
-    assert flow_pack.seconds_of(sc, None) == round(words / flow_pack.RATE_SPOKEN + 0.8, 2)
+    sp = flow_pack.speech()                                   # the app's default language: Vietnamese
+    assert sp["code"] == "vi" and sp["unit"] == "words"
+    assert flow_pack.seconds_of(sc, None) == round(words / sp["rate"] + 0.8, 2)
+    # a language counted in characters, its digits kept (no Vietnamese spelling): Japanese
+    ja = {"code": "ja", "name": "Japanese", "unit": "characters", "rate": 6.0, "accent": "Japanese"}
+    assert flow_pack.seconds_of(_sc("今日は 1991 年", speakers=["A"]), None, sp=ja) == round(len("今日は1991年") / 6.0 + 0.8, 2)
     assert flow_pack.seconds_of(_sc("Ừ."), None) == 2.0
 
 
@@ -196,8 +201,8 @@ def test_a_person_handling_a_thing_is_told_to_stand_at_it():
 def test_someone_staged_within_reach_of_the_telephone_is_told_so_in_every_shot():
     # Cuong stands 1 m from the stall's telephone in every stall scene; s020 never named the telephone, and the clip put
     # it across the counter from him while s004 had it by his hand (owner, 2026-12-12)
-    plan = {"landmarks": [{"what": "worn plank counter", "x": 7.6, "y": 7.2},
-                          {"what": "black rotary-dial telephone", "x": 7.6, "y": 8.7, "w": 0.25, "d": 0.3}]}
+    plan = {"landmarks": [{"what": "worn plank counter", "x": 7.6, "y": 7.2, "w": 0.6, "d": 3.8, "h": 1},
+                          {"what": "black rotary-dial telephone", "x": 7.6, "y": 8.7, "w": 0.25, "d": 0.3, "h": 0.15, "z": 1}]}
     sc = {"video_prompt": "Ba Suu juts her chin at Cuong's white shirt",
           "staged": {"present": [{"who": "Cường (áo trắng)", "x": 7.0, "y": 7.95, "faces": "Bà Sửu"},
                                  {"who": "Bà Tư", "x": 8.5, "y": 7.6}]}}
@@ -206,8 +211,8 @@ def test_someone_staged_within_reach_of_the_telephone_is_told_so_in_every_shot()
     assert flow_pack.at_thing(sc, ["Bà Tư"], lambda t: t, plan) == []       # not framed: not said
     assert flow_pack.at_thing(sc, ["Cường (áo trắng)"], lambda t: t) == []  # no plan, no word of it: as before
     # any prop, not only a telephone: a kettle within reach is said; a bamboo post is the building, never a prop
-    plan["landmarks"] = [{"what": "dented aluminium kettle", "x": 7.4, "y": 8.2, "w": 0.3, "d": 0.25},
-                         {"what": "bamboo post", "x": 7.1, "y": 7.9, "w": 0.15, "d": 0.15}]
+    plan["landmarks"] = [{"what": "dented aluminium kettle", "x": 7.4, "y": 8.2, "w": 0.3, "d": 0.25, "h": 0.25, "z": 1},
+                         {"what": "bamboo post", "x": 7.1, "y": 7.9, "w": 0.15, "d": 0.15, "h": 2.5}]
     assert flow_pack.at_thing(sc, ["Cường (áo trắng)"], lambda t: t, plan) == [
         "Cường stands right at the dented aluminium kettle, close enough to touch it; it is in the shot beside them"]
 
@@ -261,22 +266,40 @@ def test_grey_hair_is_not_lost_to_a_black_moustache():
 def test_the_clip_check_flags_what_the_owner_saw():
     from app import flow_check
     exp = {"people": ["Bà Tư", "Cường (áo trắng)", "Bà Sửu"], "light": "dusk", "insert": False,
-           "sides": [{"what": "counter", "behind": ["Bà Tư"], "front": ["Cường (áo trắng)", "Bà Sửu"]}]}
-    seen = [{"frame": 0, "telephones": 2, "counters": 1, "light": "day", "place_ok": True, "people": [
+           "sides": [{"what": "counter", "behind": ["Bà Tư"], "front": ["Cường (áo trắng)", "Bà Sửu"]}],
+           "once": ["telephone", "counter"]}
+    seen = [{"frame": 0, "counts": [{"what": "telephone", "n": 2}, {"what": "counter", "n": 1}], "light": "day", "place_ok": True, "people": [
         {"who": "Ba Tu", "side": "behind", "hair": "covered", "clothes": "lilac"},
         {"who": "Ba Tu", "side": "front", "hair": "covered", "clothes": "lilac"},
         {"who": "Cuong", "side": "behind", "hair": "black", "clothes": "white shirt"},
         {"who": "Ba Suu", "side": "front", "hair": "grey-streaked", "clothes": "mustard blouse"},
         {"who": "unknown", "side": "front", "hair": "black", "clothes": "maroon blouse"}]}]
-    got = " | ".join(flow_check.judge(exp, seen, {"cuong"}))
-    for bit in ("thừa 1 người lạ", "ba tu xuất hiện hai lần", "2 cái điện thoại", "ban ngày", "cuong tóc đen",
+    got = " | ".join(flow_check.judge(exp, seen, {"cuong": "grey"}))
+    for bit in ("thừa 1 người lạ", "ba tu xuất hiện hai lần", "2 cái telephone", "ban ngày", "cuong tóc đen (phải xám)",
                 "cuong đứng sai phía counter"):
         assert bit in got, bit
-    ok = [{"frame": 0, "telephones": 1, "counters": 1, "light": "dusk", "place_ok": True, "people": [
+    ok = [{"frame": 0, "counts": [{"what": "telephone", "n": 1}], "light": "dusk", "place_ok": True, "people": [
         {"who": "Ba Tu", "side": "behind", "hair": "covered", "clothes": ""},
         {"who": "Cuong", "side": "front", "hair": "grey", "clothes": ""},
         {"who": "Ba Suu", "side": "front", "hair": "grey-streaked", "clothes": ""}]}]
-    assert flow_check.judge(exp, ok, {"cuong"}) == []
+    assert flow_check.judge(exp, ok, {"cuong": "grey"}) == []
+    # a kettle drawn twice is caught the same way: whatever the plan has once
+    two = [dict(ok[0], counts=[{"what": "kettle", "n": 2}])]
+    assert "2 cái kettle" in " | ".join(flow_check.judge(dict(exp, once=["kettle"]), two, {}))
+
+
+def test_hair_colour_comes_from_each_description():
+    from app import flow_check
+    chars = [{"who": "Cường (áo trắng)", "description": "A 60-year-old man, short grey hair, a thin face."},
+             {"who": "Bà Sửu", "description": "A woman, grey-streaked black hair in a bun."},
+             {"who": "Bà Tư", "description": "A woman, her hair always hidden under a brown headscarf."},
+             {"who": "Hạnh", "description": "A young woman, long black hair."},
+             {"who": "Ông Ba", "description": "An old man, silver hair."}]
+    assert flow_check.hair_colours(chars) == {"cuong": "grey", "hanh": "black", "ong ba": "white"}
+    fr = {"frame": 0, "light": "day", "place_ok": True, "people": [{"who": "Hanh", "side": "none", "hair": "grey", "clothes": ""},
+                                                                   {"who": "Ong Ba", "side": "none", "hair": "grey", "clothes": ""}]}
+    exp = {"people": ["Hạnh", "Ông Ba"], "light": "day", "insert": False, "sides": []}
+    assert flow_check.judge(exp, [fr], flow_check.hair_colours(chars)) == ["khung 0: hanh tóc xám (phải đen)"]
 
 
 def test_an_insert_keeps_the_place_picture_of_the_shot_before():
@@ -288,3 +311,42 @@ def test_an_insert_keeps_the_place_picture_of_the_shot_before():
     assert flow_pack.same_place_before(scenes, 1) is None                       # not an insert
     assert flow_pack.same_place_before([sc("close", place="lane"), sc("object", "insert")], 1) is None
     assert flow_pack.same_place_before([sc("close", time="night"), sc("object", "insert")], 1) is None
+
+
+# --- every rule from the plan and the channel, none fitted to Tập 5 (owner, 2026-12-12: "nhiều chỗ hardcode") ------
+
+def test_place_rules_are_the_places_own_and_only_one_of_its_props():
+    stall = {"never": "No asphalt road; the big banyan tree stays visible.",
+             "landmarks": [{"what": "worn plank counter", "x": 7.6, "y": 7.2, "w": 0.6, "d": 3.8, "h": 1, "z": 0, "divides": True},
+                           {"what": "black telephone", "x": 7.6, "y": 8.7, "w": 0.25, "d": 0.3, "h": 0.18, "z": 1, "divides": False},
+                           {"what": "bamboo post", "x": 6, "y": 3, "w": 0.15, "d": 0.15, "h": 2.5, "z": 0, "divides": False},
+                           {"what": "bamboo post", "x": 6, "y": 11, "w": 0.15, "d": 0.15, "h": 2.5, "z": 0, "divides": False},
+                           {"what": "low kitchen doorway", "x": 0, "y": 2, "w": 0.16, "d": 0.9, "h": 1.6, "z": 0, "divides": False},
+                           {"what": "bare hanging bulb", "x": 9, "y": 7, "w": 0.12, "d": 0.12, "h": 0.15, "z": 2, "divides": False}]}
+    got = flow_pack.place_rules(stall)
+    assert got == ("No asphalt road; the big banyan tree stays visible. Only one of each: one worn plank counter, "
+                   "one black telephone.")
+    # another place says nothing of the stall: no road, no banyan, no water
+    office = {"never": "", "landmarks": [{"what": "scarred desk", "x": 2, "y": 3, "w": 1.4, "d": 0.7, "h": 0.8, "z": 0}]}
+    assert flow_pack.place_rules(office) == "Only one of each: one scarred desk."
+    assert flow_pack.place_rules(None) == ""
+
+
+def test_the_plans_own_divides_and_keeper_flags_win_over_shape_and_words():
+    counter = {"what": "tall bar", "x": 5, "y": 5, "w": 0.6, "d": 4, "h": 1.6, "z": 0, "divides": True}
+    bench = {"what": "long bench", "x": 2, "y": 2, "w": 3, "d": 0.4, "h": 1.0, "z": 0, "divides": False}
+    plan = {"landmarks": [counter, bench],
+            "spots": {"seller": {"x": 6, "y": 5, "about": "the seller's place", "keeper": True},
+                      "buyer": {"x": 4, "y": 5, "about": "behind the queue", "keeper": False}}}
+    assert flow_pack.dividers(plan) == [counter]               # a 1.6 m bar the shape rule would miss; the bench is not
+    sign, about = flow_pack.keeper_side(plan, counter)
+    assert sign > 0 and about == ["the seller's place"]          # "behind the queue" is a visitor's spot, not the keeper's
+
+
+def test_language_and_accent_come_from_the_channel():
+    sp = {"code": "en", "name": "English", "unit": "words", "rate": 2.5, "accent": "a soft Scottish accent", "narrator_preset": "Puck"}
+    assert flow_pack.narrator_voice(sp)["preset"] == "Puck"
+    assert "Scottish" in flow_pack.narrator_voice(sp)["describe"] and "Vietnam" not in flow_pack.narrator_voice(sp)["describe"]
+    assert flow_pack.voice_of({"timbre": "man", "voice": "slow"}, {}, sp["accent"])["describe"] == "Speaks a soft Scottish accent. slow"
+    assert "Vietnam" not in flow_pack.SOUND_TALK.format(lang="English") and "English" in flow_pack.SOUND_TALK.format(lang="English")
+    assert "Vietnam" not in flow_pack.STYLE and "1991" not in flow_pack.STYLE

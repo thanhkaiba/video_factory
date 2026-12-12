@@ -170,17 +170,13 @@ LOCK = ("Keep every character exactly like their reference image: same face, hai
         "Faces show the emotion written for each shot, natural and not exaggerated; nobody glares at or scolds "
         "another person unless the shot says so. Every thing already in the place picture appears once, where it "
         "stands there; never draw a second copy of it.")
-# "river-delta rice fields" drew a river behind the stall (Tập 5 clips 1, 3); a telephone said "beside him" while the
-# place picture already had one on the counter became two (clip 3)
-FAULTS = ("Unpaved bumpy dirt road, no asphalt, no road markings; flat dry rice fields of harvested stubble with a "
-          "distant tree line; no river, pond, canal or water anywhere; no mountains; the big banyan tree stays visible "
-          "whenever the road is seen; only one telephone ever, always black.")
+# What a place's pictures must never show is its own: flow_pack.place_rules (2026-12-12).
 SPEAK = ("Lips move only where @AUDIO has speech, in sync with it; generate no other voices or words. "
          "Natural ambient sound only. No music, no narration, no subtitles, no on-screen text.")
 QUIET = ("No one speaks in this clip: mouths stay closed, generate NO speech and no voices. "
          "Natural ambient sound only. No music, no narration, no subtitles, no on-screen text.")
 CAMERA = {"close": "close-up on {on}", "medium": "medium shot of {on}", "object": "insert close-up of the {on}",
-          "establishing": "wide establishing shot", "group_back": "wide shot from behind the queue, looking at {on}",
+          "establishing": "wide establishing shot", "group_back": "wide shot from behind the group, looking at {on}",
           "over_shoulder": "over-the-shoulder shot from behind {over} onto {on}"}
 
 
@@ -284,10 +280,13 @@ def plan(pid: int, series: str, groups: list[tuple[int, int]], stand_in: dict[st
             subprocess.run(["ffmpeg", "-v", "error", "-y", *ins, "-filter_complex", graph, "-map", "[o]", "-t",
                             f"{max(2.0, seconds)}", "-ar", "44100", "-ac", "1", str(ref_wav)], check=True)
         n_people = len(names)
+        from .flow_pack import place_rules   # (flow_pack imports this module)
+        plans = (sb.get("sets") or {}).get("plans") or {}
+        rules = " ".join(dict.fromkeys(place_rules(plans.get(scenes[i].get("place") or "")) for i in range(a - 1, b)))
         prompt = " ".join(x for x in (
             STYLE, when, where, who_is, " ".join(shots), LOCK,
             f"Only these {n_people} people appear, no other people." if n_people else "No people appear.",
-            FAULTS, SPEAK if talk else QUIET) if x)
+            rules, SPEAK if talk else QUIET) if x)
         head = [f"# model: Seedance 2.0 Mini", "# mode: Omni reference", "# ratio: 16:9", f"# duration: {seconds}",
                 f"# seconds: {t:.2f}", f"# scenes: {a}-{b}"]
         if ref_wav:
@@ -338,6 +337,12 @@ def read_number(n: int) -> str:
             continue
         parts.append((_under_1000(g, full=i < len(groups) - 1) + (" " + units[i] if units[i] else "")).strip())
     return " ".join(parts)
+
+
+def spoken(text: str, lang: str) -> str:
+    """The words a model should say, in the channel's language: Vietnamese digits are spelled out (the model read
+    "1991" as "một nghìn"); another language keeps them as written."""
+    return spoken_vi(text) if lang == "vi" else text
 
 
 def spoken_vi(text: str) -> str:

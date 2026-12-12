@@ -146,26 +146,26 @@ def test_a_painted_person_keeps_a_short_look():
 def test_the_check_names_sides_by_the_place_and_flags_a_missing_person():
     exp = {"people": ["Bà Tư", "Cường"], "light": "day", "insert": False, "close": False, "on": "",
            "sides": [{"what": "counter", "front": ["Cường"], "behind": ["Bà Tư"]}]}
-    seen = [{"frame": 0, "telephones": 1, "counters": 1, "light": "day", "place_ok": True,
+    seen = [{"frame": 0, "counts": [{"what": "black rotary-dial telephone", "n": 1}], "light": "day", "place_ok": True,
              "people": [{"who": "Cuong", "side": "behind", "hair": "grey"}]}]          # no clothes key: no KeyError
-    got = " | ".join(flow_check.judge(exp, seen, set()))
+    got = " | ".join(flow_check.judge(exp, seen, {}))
     assert "cuong đứng sai phía counter" in got and "thiếu ba tu" in got
-    ok = [{"frame": 0, "telephones": 1, "counters": 1, "light": "day", "place_ok": True,
+    ok = [{"frame": 0, "counts": [{"what": "black rotary-dial telephone", "n": 1}], "light": "day", "place_ok": True,
            "people": [{"who": "Cuong", "side": "front", "hair": "grey"}, {"who": "Ba Tu", "side": "behind", "hair": "covered"}]}]
-    assert flow_check.judge(exp, ok, set()) == []
+    assert flow_check.judge(exp, ok, {}) == []
     close = dict(exp, close=True, on="Cường")   # a close shot needs only its subject
-    assert flow_check.judge(close, [dict(ok[0], people=ok[0]["people"][:1])], set()) == []
+    assert flow_check.judge(close, [dict(ok[0], people=ok[0]["people"][:1])], {}) == []
 
 
 def test_a_person_past_the_counters_end_or_on_an_unsure_side_is_a_fault():
     # s020 (owner, 2026-12-12): Cuong stood beside the counter's open end (inside the stall to the eye), then beyond it
     exp = {"people": ["Bà Tư", "Cường"], "light": "day", "insert": False, "close": False, "on": "",
            "sides": [{"what": "counter", "front": ["Cường"], "behind": ["Bà Tư"]}]}
-    fr = {"frame": 0, "telephones": 1, "counters": 1, "light": "day", "place_ok": True,
+    fr = {"frame": 0, "counts": [{"what": "black rotary-dial telephone", "n": 1}], "light": "day", "place_ok": True,
           "people": [{"who": "Cuong", "side": "end", "hair": "grey"}, {"who": "Ba Tu", "side": "behind", "hair": "covered"}]}
-    assert "cuong đứng sai phía counter (thấy 'end'" in " | ".join(flow_check.judge(exp, [fr], set()))
+    assert "cuong đứng sai phía counter (thấy 'end'" in " | ".join(flow_check.judge(exp, [fr], {}))
     fr["people"][0]["side"] = "unsure"
-    assert "không rõ cuong đứng phía nào counter" in " | ".join(flow_check.judge(exp, [fr], set()))
+    assert "không rõ cuong đứng phía nào counter" in " | ".join(flow_check.judge(exp, [fr], {}))
     assert "'end' = standing past the end of the counter" in flow_check.brief(dict(exp, place="stall"), {})
     assert "end" in flow_check.SCHEMA["properties"]["frames"]["items"]["properties"]["people"]["items"]["properties"]["side"]["enum"]
 
@@ -173,11 +173,13 @@ def test_a_person_past_the_counters_end_or_on_an_unsure_side_is_a_fault():
 def test_plate_layout_follows_the_floor_plan_and_a_mirrored_picture_is_caught():
     # along_counter was painted mirrored (road and counter swapped); from_behind_counter had the telephone at the far
     # left where the plan has it beside Cuong (2026-12-12)
-    plan = {"landmarks": [{"what": "packed-earth road", "x": 5.0, "y": 8.0}, {"what": "worn plank counter", "x": 7.6, "y": 8.0},
-                          {"what": "bamboo post", "x": 6, "y": 3}, {"what": "bamboo post", "x": 6, "y": 11},
-                          {"what": "palm-thatch roof", "x": 9, "y": 7}]}
+    plan = {"landmarks": [{"what": "packed-earth road", "x": 5.0, "y": 8.0, "h": 0.2}, {"what": "worn plank counter", "x": 7.6, "y": 8.0, "h": 1},
+                          {"what": "bamboo post", "x": 6, "y": 3, "h": 2.5}, {"what": "bamboo post", "x": 6, "y": 11, "h": 2.5},
+                          {"what": "palm-thatch roof", "x": 9, "y": 7, "h": 0.7, "z": 2.4},
+                          {"what": "harvested rice field", "x": 3, "y": 9, "h": 0.05}]}
     exp = flow_check.plate_layout(plan, {"x": 7.0, "y": 4.0, "to_x": 7.0, "to_y": 11.0})
-    assert set(exp) == {"packed-earth road", "worn plank counter"}          # the roof and the four posts are not judged
+    # the roof (overhead), the field (flat ground) and the two posts (which is which?) are not judged: by size, no words
+    assert set(exp) == {"packed-earth road", "worn plank counter"}
     assert exp["packed-earth road"] < 0 < exp["worn plank counter"]         # facing +y: the road at the left
     assert flow_check.plate_faults(exp, {"packed-earth road": 0.2, "worn plank counter": 0.8}) == []
     got = flow_check.plate_faults(exp, {"packed-earth road": 0.8, "worn plank counter": 0.2})
@@ -196,19 +198,29 @@ def test_the_prompt_says_nobody_stands_past_the_counters_end_and_the_check_wants
 def test_the_telephone_far_from_the_one_staged_at_it_is_caught():
     # s020: the telephone across the counter from Cuong, by his hand in s004 (owner, 2026-12-12)
     exp = {"people": ["Cường"], "light": "day", "insert": False, "close": False, "on": "", "sides": [], "at": [["Cường", "black rotary-dial telephone"]]}
-    fr = {"frame": 0, "telephones": 1, "counters": 1, "light": "day", "place_ok": True,
+    fr = {"frame": 0, "counts": [{"what": "black rotary-dial telephone", "n": 1}], "light": "day", "place_ok": True,
           "people": [{"who": "Cuong", "side": "none", "hair": "grey", "by_thing": "no"}]}
-    assert "cuong đứng xa black rotary-dial telephone" in " | ".join(flow_check.judge(exp, [fr], set()))
+    assert "cuong đứng xa black rotary-dial telephone" in " | ".join(flow_check.judge(exp, [fr], {}))
     fr["people"][0]["by_thing"] = "yes"
-    assert flow_check.judge(exp, [fr], set()) == []
+    assert flow_check.judge(exp, [fr], {}) == []
     assert "Cuong must stand by the black rotary-dial telephone" in flow_check.brief(dict(exp, place="stall"), {})
 
 
-def test_handling_the_telephone_needs_standing_at_it():
-    body = "Cuong shifts the black receiver at his ear."
-    assert any("stand right at it" in f for f in prompt_check.faults(body, []))
-    ok = body + " Cuong stands right at the black rotary-dial telephone, close enough to touch it."
-    assert not any("stand right at it" in f for f in prompt_check.faults(ok, []))
+def test_a_prop_someone_stands_at_needs_the_words_any_prop():
+    # the "# props:" line flow_pack writes from the floor plan; a telephone, a kettle, a bicycle alike (owner, 2026-12-12)
+    for prop in ("black rotary-dial telephone", "dented aluminium kettle", "black bicycle"):
+        head = f"# scenes: 20-21\n# language: vi\n# props: {prop}\n"
+        body = "Cuong talks to Ba Tu."
+        assert any(f"stands at the {prop}" in f for f in prompt_check.faults(head + body, []))
+        ok = body + f" Cuong stands right at the {prop}, close enough to touch it."
+        assert not any("stand right at it" in f for f in prompt_check.faults(head + ok, []))
+    # a prompt written before the props were checked is said to be old, never passed
+    assert any("no '# props:' line" in f for f in prompt_check.faults("# scenes: 1-2\nCuong talks.", []))
+    # digits: a Vietnamese line only; a Japanese clip keeps them
+    vi = '# scenes: 1-1\n# props: \nCuong says in Vietnamese: "Năm 1991."'
+    assert any("digits" in f for f in prompt_check.faults(vi, []))
+    ja = '# scenes: 1-1\n# language: ja\n# props: \nKenji says in Japanese: "1991年"'
+    assert not any("digits" in f for f in prompt_check.faults(ja, []))
 
 
 # --- the staging check: the storyboard's people before any picture is drawn -----------------------------------
@@ -427,11 +439,11 @@ def test_prompt_check_catches_the_nouns_it_let_through():
 def test_the_clip_check_does_not_miss_people_in_an_insert_nor_count_a_stranger_twice():
     # N7: a hands insert reported "thiếu ba tu"; a far Cuong called "unknown" gave a stranger and a missing Cuong
     exp = {"people": ["Bà Tư", "Cường"], "light": "day", "insert": True, "close": False, "on": "", "sides": []}
-    fr = {"frame": 0, "telephones": 1, "counters": 1, "light": "day", "place_ok": True, "people": []}
-    assert flow_check.judge(exp, [fr], set()) == []
+    fr = {"frame": 0, "counts": [{"what": "black rotary-dial telephone", "n": 1}], "light": "day", "place_ok": True, "people": []}
+    assert flow_check.judge(exp, [fr], {}) == []
     exp = dict(exp, insert=False)
     fr = dict(fr, people=[{"who": "Ba Tu", "side": "none"}, {"who": "unknown", "side": "none", "clothes": "white shirt"}])
-    got = flow_check.judge(exp, [fr], set())
+    got = flow_check.judge(exp, [fr], {})
     assert len(got) == 1 and "cuong" in got[0]
 
 
@@ -456,7 +468,11 @@ def test_staging_check_trusts_the_directors_own_words_and_pins():
     # scene 140: "before the soot-dark bamboo shelf of clay jars, stands Bà Sửu" - inside on purpose
     sc = {"place": "stall", "image_prompt": "Left of middle, before the soot-dark bamboo shelf of clay jars, stands Bà Sửu.",
           "staged": {"present": [{"who": "Bà Sửu", "x": 8.5, "y": 7.6}, {"who": "Bà Tư", "x": 8.3, "y": 8.4}]}}
-    assert staging_check.faults(sc, STALL, {}) == []
+    # the shelf is a thing of the keeper's side in the plan: words naming it put her there (no shelf word list)
+    shelf = dict(STALL, landmarks=STALL["landmarks"] + [
+        {"what": "soot-dark bamboo shelf of clay jars", "x": 11.6, "y": 7.2, "w": 0.45, "d": 3, "h": 1.4, "z": 0.6}])
+    assert staging_check.faults(sc, shelf, {}) == []
+    assert staging_check.faults(sc, STALL, {}) != []                 # a shelf the plan does not have is no excuse
     # scene 86: the shot is on Thinh at the mine's telephone, drawn by the director's picture, not at the stall
     away = {"place": "stall", "image_prompt": "Thịnh at the mine office telephone.",
             "staged": {"on": "Thịnh", "present": []}}   # as the storyboard has it: nobody staged at the stall

@@ -62,8 +62,9 @@ POOL_SCHEMA = {"type": "object", "properties": {"people": {"type": "array", "ite
     "woman": {"type": "boolean"}, "age": {"type": "integer"}, "look": {"type": "string"}}, "required": ["woman", "age", "look"],
     "additionalProperties": False}}}, "required": ["people"], "additionalProperties": False}
 POOL_SYSTEM = (
-    "You design the background villagers of an animated village drama: ordinary people who stand in queues, sit at the "
-    "tea stall, walk past. Each look is ~350 characters in English in the same form as the named cast's looks: age, "
+    "You design the nameless background people of an animated drama: ordinary people of its places and period (given) "
+    "who stand in a queue, sit by, walk past. Each look is ~350 characters in English in the same form as the named "
+    "cast's looks: age, "
     "build, face, hair, clothes (colours, worn state) - true to the period, each clearly different from the others and "
     "from the named cast (no one could be taken for them): none of them has a feature a named person is known by - their "
     "moustache or beard, hair style, glasses, scar, headwear or the colour of their clothes. Give exactly the women and "
@@ -99,7 +100,9 @@ def pool(ch: dict, sb: dict, log, ask=None, draw=None) -> list[dict]:
         # pool's Người làng 4 got one like his (Tập 5 demo, 2026-12-10: taken for him in the queue)
         named_ = [f"{c['name']}: {c.get('look') or ''}" for c in cast.load(cid)][:20]
         got = (ask or script._ask)(POOL_SYSTEM, json.dumps({
-            "period": sb.get("period_look") or "", "named_cast": named_, "women": short[True], "men": short[False],
+            "period": sb.get("period_look") or "", "places": [str(p.get("name") or "") for p in (sb.get("sets") or {}).get("places") or []
+                                                              if isinstance(p, dict)][:12],
+            "named_cast": named_, "women": short[True], "men": short[False],
             "they_stand_in_for": need[True][:short[True]] + need[False][:short[False]],
             "ages": "as their labels say (old, young), else 35-65"}, ensure_ascii=False), POOL_SCHEMA, max_tokens=6000)
         k = max([int(m.group(1)) for p in have if (m := re.search(r"(\d+)$", p["name"]))] or [0])

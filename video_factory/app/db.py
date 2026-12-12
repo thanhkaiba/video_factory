@@ -74,6 +74,8 @@ CREATE TABLE IF NOT EXISTS incidents (
 # Per-channel defaults. `language` drives voice, subtitles, fonts and prompts.
 CHANNEL_DEFAULTS = {
     "language": "vi",  # vi | ja
+    "voice_accent": "",          # how the channel's voices speak, for video models (Flow): "northern Vietnamese (Hà Nội countryside accent)"; '' = the language
+    "flow_narrator_preset": "",  # Flow's preset voice for the narrator ('' = Charon)
     "format": "long",  # long (16:9) | short (9:16)
     "duration_min": 8,  # target minutes (long) ; shorts use duration_sec
     "max_parts": 1,     # story channels: the director may tell one story over up to this many videos (Phần 1, 2...; at most 5)

@@ -13,8 +13,9 @@ Each rule is one fault that cost a clip (Fable's review and the owner's notes, 2
 - digits in a line the model speaks ("1991" read as "một nghìn");
 - people put on a side of a counter with no word that nobody stands past its end (s020: Cuong beside the counter's
   open end, inside the stall to the eye in shot 1, beyond the counter in shot 2);
-- someone handling the telephone with no word that they stand right at it (s004/s020: the telephone by Cuong's hand
-  in one clip, across the counter from him in the next).
+- a prop of the place someone stands at (the "# props:" line flow_pack writes from the floor plan) with no word that
+  they stand right at it (s004/s020: the telephone by Cuong's hand in one clip, across the counter from him in the
+  next); any small thing of the plan, never a word list of telephones (owner, 2026-12-12).
 
     python -m app.prompt_check <flow out dir>      (every prompts/*.txt against assets.json)
 """
@@ -72,15 +73,19 @@ def faults(text: str, assets: list[str]) -> list[str]:
     if sided and not re.search(r"\bpast (?:either end|its end|the end)\b|\bbeside its end\b", body):
         out.append(f"people are put on a side of the {sided.group(1)} but nothing says nobody stands past its end: "
                    "Flow puts them beside its open end, on neither side")
-    # the telephone handled, but nobody stood at it
-    if re.search(r"\b(?:receivers?|on the (?:tele)?phone|dials?|dialling|dialing)\b", body, re.I) and \
-            not re.search(r"\bstands? right at the [\w -]*(?:tele)?phone\b", body):
-        out.append("someone handles the telephone but nothing says they stand right at it: Flow puts it anywhere "
-                   "on the counter, by them in one clip and across from them in the next")
-    # digits in speech
-    for said in re.findall(r'says in Vietnamese[^:]*: "([^"]*)"', body):
-        if re.search(r"\d", said):
-            out.append(f"digits in a spoken line ('{said[:40]}'): write them as words")
+    # a prop of the place someone stands at, but no word puts them there
+    if "scenes" in head and "props" not in head:
+        out.append("no '# props:' line: written before the props people stand at were checked; write the clip again "
+                   "with flow_pack")
+    for prop in [x.strip() for x in head.get("props", "").split(",") if x.strip()]:
+        if not re.search(rf"\bstands? right at the {re.escape(prop)}\b", body):
+            out.append(f"someone stands at the {prop} on the floor plan but nothing says they stand right at it: Flow "
+                       "puts it anywhere, by them in one clip and across from them in the next")
+    # digits in speech: a Vietnamese line is said as its words (dreamina_pack.spoken; other languages keep digits)
+    if head.get("language", "vi") == "vi":
+        for said in re.findall(r'says in [A-Z][\w ]*?(?:, [^:"]*)?: "([^"]*)"', body):
+            if re.search(r"\d", said):
+                out.append(f"digits in a spoken line ('{said[:40]}'): write them as words")
     return out
 
 

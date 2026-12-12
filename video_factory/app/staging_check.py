@@ -17,7 +17,7 @@ import sys
 from . import config
 from .sets import _solid
 from .dreamina_pack import _base, _channel
-from .flow_pack import away_shot, _axes, dividers, features as _features, keeper_side, stand_ins
+from .flow_pack import SEAT, away_shot, _axes, dividers, features as _features, keeper_side, noun, stand_ins
 
 
 def faults(sc: dict, plan: dict | None, stand_in: dict[str, str], looks: dict[str, str] | None = None,
@@ -53,7 +53,7 @@ def faults(sc: dict, plan: dict | None, stand_in: dict[str, str], looks: dict[st
         for lm in (plan or {}).get("landmarks") or []:
             if not _solid(lm):
                 continue
-            if str(q.get("pose") or "") == "sit" and re.search(r"\b(bench|stool|seat|bed|mat)\b", str(lm.get("what")), re.I):
+            if str(q.get("pose") or "") == "sit" and SEAT.search(str(lm.get("what") or "")):   # flow_pack's one list of seats
                 continue
             if (abs(x - float(lm["x"])) < float(lm.get("w") or 0) / 2 - 0.05
                     and abs(y - float(lm["y"])) < float(lm.get("d") or 0) / 2 - 0.05):
@@ -69,8 +69,15 @@ def faults(sc: dict, plan: dict | None, stand_in: dict[str, str], looks: dict[st
                 keepers = " ".join(about)
                 said = " ".join([str(sc.get("image_prompt") or "")] + [str(x.get("what") or "") for x in sc.get("tests") or []
                                                                        if isinstance(x, dict)])
-                meant = any(_base(who) in s and re.search(rf"\b(inside the|behind the {re.escape(str(lm.get('what') or ''))}|"
-                                                          r"before the [^.;]*shelf)", s, re.I)
+                # the director's words put them there: inside, behind the divider, or at a thing of the keeper's
+                # side ("before the shelf of clay jars"), read from the plan, never a word fitted to one stall
+                theirs = [str(m.get("what") or "") for m in (plan or {}).get("landmarks") or []
+                          if m is not lm and isinstance(m, dict) and m.get("what")
+                          and abs(float(m.get(along) or 0) - a0) <= length + 1
+                          and ((float(m.get(across) or 0) - c0) > half) == (sign > 0) and abs(float(m.get(across) or 0) - c0) > half]
+                where = "|".join([rf"behind the {re.escape(str(lm.get('what') or ''))}"]   # "the soot-dark bamboo shelf"
+                                 + [rf"(?:before|at|by|beside|near) the [^.;]*?\b{re.escape(noun(w))}\b" for w in theirs])
+                meant = any(_base(who) in s and re.search(rf"\b(inside the|{where})", s, re.I)
                             for s in re.split(r"(?<=[.;])\s+", said))
                 if _base(who) not in keepers and _base(stand_in.get(who, who)) not in keepers and not meant:
                     out.append(f"{who} stands behind the {lm.get('what')}, the keeper's side ({'; '.join(about)})")

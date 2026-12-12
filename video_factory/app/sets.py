@@ -539,18 +539,25 @@ def review(ch: dict, sb: dict, log) -> int:
 _LANDMARK = {"type": "object", "properties": {
     "what": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"}, "w": {"type": "number"}, "d": {"type": "number"},
     "h": {"type": "number"}, "z": {"type": "number"}}, "required": ["what", "x", "y", "w", "d", "h", "z"], "additionalProperties": False}
+# a plan's landmark says itself whether people stand on one side or the other of it (a counter, a fence), a spot
+# whether it is the keeper's (behind the counter), and the plan what a picture of the place must never show: the
+# clip prompts and checks read these, never a word list fitted to one place (Tập 5's tea stall, 2026-12-12)
+_PLAN_LANDMARK = {"type": "object", "properties": {
+    **_LANDMARK["properties"], "divides": {"type": "boolean"}},
+    "required": [*_LANDMARK["required"], "divides"], "additionalProperties": False}
 PLANS_SCHEMA = {"type": "object", "properties": {"plans": {"type": "array", "items": {"type": "object", "properties": {
     "place": {"type": "string"}, "size": {"type": "number"}, "indoor": {"type": "boolean"},
-    "landmarks": {"type": "array", "items": _LANDMARK},
+    "landmarks": {"type": "array", "items": _PLAN_LANDMARK},
     "spots": {"type": "array", "items": {"type": "object", "properties": {
         "id": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"},
-        "pose": {"type": "string", "enum": ["stand", "sit"]}, "about": {"type": "string"}},
-        "required": ["id", "x", "y", "pose", "about"], "additionalProperties": False}},
+        "pose": {"type": "string", "enum": ["stand", "sit"]}, "about": {"type": "string"}, "keeper": {"type": "boolean"}},
+        "required": ["id", "x", "y", "pose", "about", "keeper"], "additionalProperties": False}},
+    "never": {"type": "string"},
     "cams": {"type": "array", "items": {"type": "object", "properties": {
         "angle": {"type": "string"}, "view": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"},
         "to_x": {"type": "number"}, "to_y": {"type": "number"}},
         "required": ["angle", "view", "x", "y", "to_x", "to_y"], "additionalProperties": False}}},
-    "required": ["place", "size", "indoor", "landmarks", "spots", "cams"], "additionalProperties": False}}},
+    "required": ["place", "size", "indoor", "landmarks", "spots", "cams", "never"], "additionalProperties": False}}},
     "required": ["plans"], "additionalProperties": False}
 _MOVE = {"type": "object", "properties": {
     "who": {"type": "string"}, "spot": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"},
@@ -585,7 +592,13 @@ PLAN_RULES = (
     "room. `spots`: the named places where people of the story stand or sit there - 6 to 14, each `id` (short English: "
     "'mat_north', 'veranda_edge', 'pen_gate'), `x`, `y`, `pose` (stand or sit) and `about` (a few words: 'on the mat, "
     "north side of the tray'). Seats around a meal tray 0.8-1.2 m apart; people who talk stand 1-2.5 m apart. A spot "
-    "is never inside a building, a wall or a hedge.")
+    "is never inside a building, a wall or a hedge. `divides`: true for a landmark people stand on one side or the "
+    "other of and do not cross in a scene (a shop counter, a low wall, a fence between two yards), false for "
+    "everything else (a bench, a bed, a table people sit around). `keeper`: true for a spot of whoever keeps the "
+    "place, on the far side of a dividing landmark from the visitors (the seller behind the counter), else false. "
+    "`never`: one or two sentences, in English, of what a picture of this place must never show because it is not "
+    "there (an asphalt road, a river, mountains, electric lights in 1950), and what must always be seen when its "
+    "side is in view (the big tree by the road); '' when nothing needs saying.")
 STAGE_RULES = (
     "For every scene give how it is staged in its place's floor plan; the picture is then computed from it, so where "
     "people are is said ONCE and stays until someone moves:\n"
@@ -664,10 +677,12 @@ def _parse_plans(got: dict, places: list[dict]) -> dict:
         cams = {cast.slug(str(c.get("angle") or "")): {k: float(c[k]) for k in ("x", "y", "to_x", "to_y")} | {"view": str(c.get("view") or "")[:300]}
                 for c in x.get("cams") or []}
         spots = {cast.slug(str(t.get("id") or "")): {"x": float(t["x"]), "y": float(t["y"]), "pose": t.get("pose") or "stand",
-                                                     "about": str(t.get("about") or "")[:80]} for t in x.get("spots") or [] if t.get("id")}
+                                                     "about": str(t.get("about") or "")[:80], "keeper": bool(t.get("keeper"))}
+                 for t in x.get("spots") or [] if t.get("id")}
         out[p["name"]] = {"size": float(x.get("size") or 20), "indoor": bool(x.get("indoor")),
-                          "landmarks": [{**m, "what": " ".join(str(m["what"]).split())[:60]} for m in x.get("landmarks") or []],
-                          "spots": spots, "cams": cams}
+                          "landmarks": [{**m, "what": " ".join(str(m["what"]).split())[:60], "divides": bool(m.get("divides"))}
+                                        for m in x.get("landmarks") or []],
+                          "spots": spots, "cams": cams, "never": " ".join(str(x.get("never") or "").split())[:400]}
     return out
 
 

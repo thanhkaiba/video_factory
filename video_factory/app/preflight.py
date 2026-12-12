@@ -34,7 +34,6 @@ def set_words(sc: dict, text: str) -> None:
 # "under a low grey sky with no sun and no blue": the model draws what is named, even after "no" (CFG 1). The review's
 # first run on Tập 4 wrote it into 30 scenes, copied from a lesson that said it.
 _NO_CLAUSE = re.compile(r",?\s+(?:with|and)\s+no\s+[^.,;]*|,?\s+without\s+[^.,;]*", re.I)
-_PEOPLE_NAMES = ("Thảo", "Huệ", "Bà Nhung", "Ông Khoát", "Cường", "Lâm")
 
 
 def positive(words: str) -> str:
@@ -61,7 +60,8 @@ def review(ch: dict, sb: dict, todo: list[int], log=print) -> dict:
     if not due:
         return {"read": 0, "mended": []}
     who = cast.load(cid)
-    names = [c["name"] for c in who] or list(_PEOPLE_NAMES)
+    # the people a mended brief must keep: the channel's cast, else the storyboard's own (never Tập 4's names)
+    names = [c["name"] for c in who] or [str(c["name"]) for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name")]
     people = "; ".join(f"{c['name']}: {(c.get('look') or '')[:140]}" for c in who if c.get("look"))
     note = learn.brief_note(cid)
     log(f"Soát lời tả {len(due)} cảnh trước khi vẽ" + (f", với {len(lessons)} bài học của kênh" if lessons else "") + "...")

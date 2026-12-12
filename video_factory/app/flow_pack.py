@@ -26,27 +26,60 @@ from pathlib import Path
 
 from . import cast, config, sets
 from . import cutout_scene
-from .dreamina_pack import _channel, FAULTS, LOCK, _ascii, _base, _look, element_name, manifest, spoken_vi
+from .dreamina_pack import (_channel, LOCK, _ascii, _base, _look, element_name, manifest, spoken,
+                            spoken_vi)  # noqa: F401 - re-exported
 
 # The look (owner 2026-12-11, from docs/research/style-2026-12-11/style_choice.md: keep semi-realistic 2D, the look of
 # the winning Làng Mình Năm Ấy and Quê Nhà 199X): daylight bright and warm, muted only for night, rain and sad beats;
 # weathered faces drawn with a few clean lines and a clearly drawn mouth (lip sync must read); detailed period sets
 # instead of "simple watercolor background"; the camera still, one small movement a shot, as the leaders cut.
-STYLE = ("2D hand-drawn animated film, semi-realistic Vietnamese adults, clean closed dark-brown outlines of even "
+STYLE = ("2D hand-drawn animated film, semi-realistic people, clean closed dark-brown outlines of even "
          "weight, cel shading with one or two soft shadow tones. Daytime scenes are bright and warm: clear sunlight, "
          "soft blue-violet shadows, colours a step brighter than life; muted blue-grey only at night, in rain or in a "
          "sad moment. Faces keep their age and hard life in two to four clean lines, never dense texture, with a "
-         "clearly drawn mouth whose open and closed shapes read. Detailed painterly gouache backgrounds true to a "
-         "northern Vietnamese village in 1991. Camera still in every shot; one small natural movement per shot.")
-SOUND_TALK = ("Sound: only the Vietnamese lines written here, each spoken by its own character in their own voice, "
+         "clearly drawn mouth whose open and closed shapes read. Detailed painterly gouache backgrounds true to the "
+         "time and place given below. Camera still in every shot; one small natural movement per shot.")
+# (the period and the region are the storyboard's own: _era(sb), the "Time: ..." of every clip)
+# the language is the channel's (speech(): its `language`, languages.json's name for it)
+SOUND_TALK = ("Sound: only the {lang} lines written here, each spoken by its own character in their own voice, "
               "and quiet natural ambience; no music, no narrator, no other voices, no subtitles or on-screen text.")
-SOUND_NARRATED = ("Sound: only the Vietnamese words written here - the characters' lines in their own voices and the "
+SOUND_NARRATED = ("Sound: only the {lang} words written here - the characters' lines in their own voices and the "
                   "narrator's lines as an off-screen voice-over in the narrator's voice - and quiet natural ambience; no "
                   "music, no other voices, no subtitles or on-screen text.")
 # the narrator read by Flow (owner 2026-12-11: "Lời dẫn dùng google flow luôn đc k"): one saved voice, never seen
-NARRATOR = {"preset": "Charon", "describe": ("Off-screen storyteller of a northern Vietnamese village tale: a warm, calm "
-            "middle-aged man from the Hà Nội countryside, unhurried, slightly smiling, clear northern accent, the same "
-            "steady voice and pace in every clip.")}
+def narrator_voice(sp: dict) -> dict:
+    """The Flow narrator in the channel's own language and accent (channel `voice_accent`, `flow_narrator_preset`)."""
+    return {"preset": sp.get("narrator_preset") or "Charon",
+            "describe": (f"Off-screen storyteller of the story, speaking {sp['accent']}: a warm, calm middle-aged voice, "
+                         "unhurried, slightly smiling, clear, the same steady voice and pace in every clip.")}
+
+
+def speech(cid: int = 0) -> dict:
+    """The channel's spoken language: its name for the prompt, how fast it is said (languages.json units_per_sec, in
+    words or characters), the accent its voices speak with (channel `voice_accent`, else the language's name). Tập 5
+    wrote "Vietnamese" and "northern Vietnamese (Hà Nội countryside accent)" into every channel's prompts."""
+    from . import db, languages
+
+    cfg = {}
+    if cid:
+        try:
+            cfg = (db.get_channel(cid) or {}).get("config") or {}
+        except Exception:  # noqa: BLE001 - a storyboard without a channel row: the app's default language
+            cfg = {}
+    code = str(cfg.get("language") or db.CHANNEL_DEFAULTS.get("language") or "vi")
+    try:
+        lang = languages.get(code)
+    except languages.LanguageError:
+        lang = {"name": code, "unit": "words", "units_per_sec": 2.8}
+    return {"code": code, "name": str(lang["name"]), "unit": str(lang.get("unit") or "words"),
+            # how fast a video model's characters say it (Flow, Tập 5 trial: 2.8 words/s), else the narrator's TTS pace
+            "rate": float(lang.get("video_units_per_sec") or lang.get("units_per_sec") or 2.8), "accent": str(cfg.get("voice_accent") or lang["name"]),
+            "narrator_preset": str(cfg.get("flow_narrator_preset") or "")}
+
+
+def units(text: str, sp: dict) -> int:
+    """How long a line is in the language's own unit: words, or characters for a language written without spaces."""
+    return len(text.split()) if sp.get("unit") != "characters" else len("".join(text.split()))
 SOUND_QUIET = ("Sound: nobody speaks, mouths stay closed; quiet natural ambience only; no music, no narrator, no "
                "subtitles or on-screen text.")
 CAMERA = {"close": "close-up on {on}", "medium": "medium shot of {on}", "object": "insert close-up of the {on}",
@@ -56,8 +89,7 @@ MAX_SHOTS = 4
 # generation fail with "invalid argument" (Tập 5 clip 1, 2026-12-11). The owner chose: the two who matter most go in as
 # Characters, everyone else is written into the prompt from their character sheet, as close as words can draw them.
 MAX_CHARS = 2
-RATE_SPOKEN = 2.8      # words a second Flow speaks a Vietnamese line at (the trial: about 2.5-3)
-RATE_NARRATOR = 3.2    # the narrator's pace when his line is not voiced yet (ElevenLabs v4 "Anh")
+NARRATOR_PACE = 3.2 / 2.8   # the narrator reads a little faster than Flow's characters speak (Tập 5's measured words/s)
 
 # Flow's preset voices (Gemini's) by the cast's timbre: a Character's voice is a preset plus a performance description
 PRESETS = {"man": ["Algenib", "Charon", "Orus", "Iapetus", "Alnilam", "Schedar"],
@@ -319,12 +351,18 @@ SEAT = re.compile(r"\b(bench|seat|stool|bed|mat|cot|hammock)\b", re.I)
 
 
 def dividers(plan: dict | None) -> list[dict]:
-    """The things people stand on one side or the other of: long, low but waist-high (a counter, a low wall, a fence).
-    A bench is not one (Tập 5 s079/s081: "the low split-bamboo bench runs across the near foreground")."""
+    """The things people stand on one side or the other of: the plan's own word for it (a landmark's `divides`, the
+    director's: a counter, a low wall, a fence between yards). A plan made before it said so is read by shape: long,
+    low but waist-high, standing on the ground (a shelf on legs is not one), never a seat (Tập 5 s079/s081: "the low
+    split-bamboo bench runs across the near foreground")."""
+    marks = [lm for lm in (plan or {}).get("landmarks") or [] if isinstance(lm, dict)]
+    if any("divides" in lm for lm in marks):
+        return [lm for lm in marks if lm.get("divides")]
     out = []
-    for lm in (plan or {}).get("landmarks") or []:
+    for lm in marks:
         w, d, h = float(lm.get("w") or 0), float(lm.get("d") or 0), float(lm.get("h") or 0)
-        if 0.7 <= h <= 1.3 and max(w, d) >= 2 and min(w, d) <= 1 and not SEAT.search(str(lm.get("what") or "")):
+        if 0.7 <= h <= 1.3 and max(w, d) >= 2 and min(w, d) <= 1 and float(lm.get("z") or 0) <= 0.3 \
+                and not SEAT.search(str(lm.get("what") or "")):
             out.append(lm)
     return out
 
@@ -337,13 +375,49 @@ def _axes(lm: dict) -> tuple[str, str, float, float, float, float]:
     return across, along, float(lm[across]), float(lm[along]), min(w, d) / 2, max(w, d) / 2
 
 
+# What a place's pictures must never show is the place's own (its floor plan's `never`, written by the director):
+# one sentence for every clip of every place ("no water anywhere", "the big banyan tree stays visible") was the tea
+# stall's of Tập 5 and told the mine office and Tập 4's duck pond the same (2026-12-12). "Only one X" is said of each
+# prop or dividing thing the plan has once (a telephone said "beside him" while the place picture already had one on
+# the counter became two: Tập 5 clip 3).
+PROP_MAX = 1.5    # m: a thing of the place this small is a prop a person stands at (a telephone, a kettle, a stool)
+PROP_TOP = 2.0    # m: anything taller (a post, a wall, a door) is the building
+PROP_REACH = 1.5  # m: a thing that begins higher (a hanging bulb, a roof) is out of reach
+
+
+def is_prop(lm: dict) -> bool:
+    """A small thing of the place a person stands at and handles, from its size alone (never a word list)."""
+    try:
+        size = max(float(lm.get("w") or 0), float(lm.get("d") or 0))
+        thin, h = min(float(lm.get("w") or 0), float(lm.get("d") or 0)), float(lm.get("h") or 0)
+        return 0 < size <= PROP_MAX and h < PROP_TOP and float(lm.get("z") or 0) <= PROP_REACH \
+            and not lm.get("divides") and h >= 0.05 and not (thin <= 0.2 and h >= 0.8)   # a panel of a wall: door, window
+    except (TypeError, ValueError):
+        return False
+
+
+def place_rules(plan: dict | None) -> str:
+    """What every clip of this place says of it: the plan's `never`, and "only one" of each prop or dividing thing
+    the plan has exactly once."""
+    marks = [m for m in (plan or {}).get("landmarks") or [] if isinstance(m, dict) and m.get("what")]
+    names = [str(m["what"]) for m in marks]
+    div = [id(m) for m in dividers(plan)]
+    once = [str(m["what"]) for m in marks if names.count(str(m["what"])) == 1 and (id(m) in div or is_prop(m))]
+    out = str((plan or {}).get("never") or "").strip()
+    if once:
+        out = (out.rstrip(".") + ". " if out else "") + "Only one of each: " + ", ".join(f"one {w}" for w in once) + "."
+    return out
+
+
 def keeper_side(plan: dict | None, lm: dict) -> tuple[int, list[str]]:
     """Which side of a divider is the keeper's (+1/-1, 0 when the plan says nothing): the side of a spot described as
     "behind" it ("Bà Tư behind the counter"), and the words of those spots (who belongs there)."""
     across, along, c0, a0, half, length = _axes(lm)
     sign, about = 0, []
-    for sp in ((plan or {}).get("spots") or {}).values():
-        if not isinstance(sp, dict) or not re.search(r"\bbehind\b", str(sp.get("about") or ""), re.I):
+    spots = [sp for sp in ((plan or {}).get("spots") or {}).values() if isinstance(sp, dict)]
+    flagged = any("keeper" in sp for sp in spots)   # the plan's own word (sets.PLAN_RULES); older plans: "behind" in its words
+    for sp in spots:
+        if not (sp.get("keeper") if flagged else re.search(r"\bbehind\b", str(sp.get("about") or ""), re.I)):
             continue
         v = float(sp.get(across) or 0) - c0
         if abs(v) > half / 2 and abs(float(sp.get(along) or 0) - a0) <= length + 0.5:
@@ -671,28 +745,30 @@ def moved_view(st: dict) -> bool:
     return str(st.get("auto") or "").startswith("camera was in")
 
 
-PARTS = {"telephone": ("telephone", "phone", "receiver", "dial", "cradle")}
 REACH = 1.2   # m on the floor plan: within arm's reach of a thing, a step at most
-PROP_MAX = 0.8   # m: a thing of the place this small is a prop a person stands at (a telephone, a kettle, a stool, a basket)
-FIXTURE = re.compile(r"\b(post|pillar|column|beam|pole|wall|roof|door|doorway|window|step|steps|fence|gate|bulb|lamp)\b", re.I)
-
-
 def near_prop(plan: dict | None, x: float, y: float) -> dict | None:
-    """The prop of the place within reach of a spot (the nearest), or None: any small thing of the floor plan, not
-    only the telephone (owner, 2026-12-12: "sau này không phải điện thoại thì có check không"); posts, walls, doors
-    and lamps are the building, not something a person is placed at."""
+    """The prop of the place within reach of a spot (the nearest), or None: any small thing of the floor plan
+    (dreamina_pack.is_prop, by its size and height: a telephone, a kettle, a stool, a table), not only the telephone
+    (owner, 2026-12-12: "sau này không phải điện thoại thì có check không"); posts, walls and doors are too tall, a
+    hanging lamp too high, a counter is a divider."""
     best, dist = None, REACH
     for lm in (plan or {}).get("landmarks") or []:
-        if not isinstance(lm, dict) or FIXTURE.search(str(lm.get("what") or "")):
+        if not isinstance(lm, dict) or not is_prop(lm):
             continue
         try:
-            size = max(float(lm.get("w") or 0), float(lm.get("d") or 0))
             d = math.hypot(x - float(lm["x"]), y - float(lm["y"]))
         except (KeyError, TypeError, ValueError):
             continue
-        if 0 < size <= PROP_MAX and d <= dist:
+        if d <= dist:
             best, dist = lm, d
     return best
+
+
+def noun(thing: str) -> str:
+    """The word a thing is called by: 'black rotary-dial telephone' -> 'telephone', 'bamboo shelf of clay jars' ->
+    'shelf'."""
+    head = re.split(r"\s+(?:of|with|for|on|in|by)\s+", thing.strip().lower())[0]
+    return (re.findall(r"[a-z]+", head) or [thing.lower()])[-1]
 
 
 def at_thing(sc: dict, here: list[str], names, plan: dict | None = None) -> list[str]:
@@ -713,12 +789,17 @@ def at_thing(sc: dict, here: list[str], names, plan: dict | None = None) -> list
             lm = near_prop(plan, p["x"], p["y"])
             if lm:
                 out.append(names(f"{_base(who)} stands right at the {lm['what']}, close enough to touch it; it is in the shot beside them"))
-    for p in (sc.get("staged") or {}).get("present") or []:
+    st = sc.get("staged") or {}
+    labels = {_base(str(q.get("who") or "")) for q in st.get("present") or [] if isinstance(q, dict)}
+    things = {str(m.get("what") or "") for m in (plan or {}).get("landmarks") or [] if isinstance(m, dict)} | \
+        {str(t.get("what") or "") for t in st.get("lying") or [] if isinstance(t, dict)}
+    for p in st.get("present") or []:
         thing, who = str(p.get("faces") or ""), str(p.get("who") or "")
-        if not thing or _base(who) not in people or _base(thing) in people or thing in ("north", "south", "east", "west"):
+        if not thing or _base(who) not in people or _base(thing) in people | labels or thing in ("north", "south", "east", "west"):
+            continue   # a person they look at is no thing they stand at (s100: "the thin neighbour woman")
+        if plan and thing not in things:
             continue
-        head = thing.split()[-1].lower()
-        if any(w in text for w in PARTS.get(head, (head,))):
+        if re.search(rf"\b{re.escape(noun(thing))}", text):   # the thing's own noun in the shot: "telephone", "kettle"
             out.append(names(f"{_base(who)} stands right at the {thing}, close enough to touch it; it is in the shot beside them"))
     return list(dict.fromkeys(out))
 
@@ -768,9 +849,10 @@ def clip_light(shots: list[str], when: str) -> str:
     if m:
         return f"Light in every shot, the same from the first frame to the last: {m.group(0)[6:]}."
     if re.search(r"\b(evening|dusk|sunset)\b", when or "", re.I):
-        return "Light in every shot, the same from the first frame to the last: dusk, the sky dimming, low warm light."
+        return "Light in every shot, the same from the first frame to the last: dusk, the sky dimming, low light."
     if re.search(r"\b(night|midnight)\b", when or "", re.I):
-        return "Light in every shot, the same from the first frame to the last: night, dark sky, warm lamplight."
+        return ("Light in every shot, the same from the first frame to the last: night, dark sky, lit only by the "
+                "lights the place itself has.")
     return ""
 
 
@@ -784,13 +866,15 @@ def one_light(shots: list[str], light: str) -> list[str]:
     return [re.sub(rf"\bit is (?:{other})\b", f"it is {m.group(1).lower()}", s, flags=re.I) for s in shots]
 
 
-def seconds_of(sc: dict, wav: Path | None, flow_narrates: bool = False) -> float:
-    """How long a scene lasts: its narrator line as voiced, else as Flow or the narrator will say it."""
+def seconds_of(sc: dict, wav: Path | None, flow_narrates: bool = False, sp: dict | None = None) -> float:
+    """How long a scene lasts: its narrator line as voiced, else as Flow or the narrator will say it, at the
+    channel's language's pace (speech())."""
     if wav and wav.is_file() and not sc.get("speakers") and not flow_narrates:
         return round(_wav_len(wav) + 0.3, 2)
-    words = len(_quote(spoken_vi(sc.get("narration") or "")).split())
-    rate = RATE_SPOKEN if sc.get("speakers") or flow_narrates else RATE_NARRATOR
-    return round(max(2.0, words / rate + (0.8 if sc.get("speakers") or flow_narrates else 0.4)), 2)
+    sp = sp or speech()
+    n = units(_quote(spoken(sc.get("narration") or "", sp["code"])), sp)
+    rate = sp["rate"] if sc.get("speakers") or flow_narrates else sp["rate"] * NARRATOR_PACE
+    return round(max(2.0, n / rate + (0.8 if sc.get("speakers") or flow_narrates else 0.4)), 2)
 
 
 def groups(sb: dict, cid: int, first: int, last: int, max_s: float, audio: Path, flow_narrates: bool = False,
@@ -799,6 +883,7 @@ def groups(sb: dict, cid: int, first: int, last: int, max_s: float, audio: Path,
     the director keeps still (`still`: nothing has to happen in it, owner 2026-12-11) is no clip: it breaks the run.
     `pinned`: scene groups (0-based) already made as clips; they stay exactly as they are, a still one too."""
     scenes = sb.get("scenes") or []
+    sp = speech(cid)
     pin = {i: g for g in pinned or [] for i in g}
     out: list[list[int]] = []
     cur: list[int] = []
@@ -814,7 +899,7 @@ def groups(sb: dict, cid: int, first: int, last: int, max_s: float, audio: Path,
                 out.append(list(pin[i]))
             place = None
             continue
-        d = seconds_of(sc, audio / f"{i:03d}.wav", flow_narrates)
+        d = seconds_of(sc, audio / f"{i:03d}.wav", flow_narrates, sp)
         p = (sc.get("setup") or "").split("|")[0]
         if cur and (p != place or t + d > max_s or len(cur) >= MAX_SHOTS):
             out.append(cur)
@@ -833,14 +918,14 @@ def stills(sb: dict, first: int, last: int, pinned: list[list[int]] | None = Non
     return [i for i in range(first - 1, last) if (sb.get("scenes") or [])[i].get("still") and i not in pin]
 
 
-def voice_of(who: dict | None, used: dict[str, str]) -> dict:
+def voice_of(who: dict | None, used: dict[str, str], accent: str = "") -> dict:
     """A Flow voice for a Character: a preset by timbre (each different from the others' while presets last) and the
     script's own words on how they speak."""
     timbre = str((who or {}).get("timbre") or "man")
     names = PRESETS.get(timbre) or PRESETS["man"]
     preset = next((n for n in names if n not in used.values()), names[0])
     how = str((who or {}).get("voice") or "").strip()
-    return {"preset": preset, "describe": f"Speaks northern Vietnamese (Hà Nội countryside accent). {how}".strip()}
+    return {"preset": preset, "describe": (f"Speaks {accent}. " if accent else "") + how}
 
 
 def assets(pid: int, series: str, stand_in: dict[str, str], spec: str | None = None) -> tuple[list[dict], list[str]]:
@@ -848,6 +933,7 @@ def assets(pid: int, series: str, stand_in: dict[str, str], spec: str | None = N
     sb = json.loads((config.DATA / "projects" / str(pid) / "storyboard.json").read_text(encoding="utf-8"))
     cid = _channel(pid, sb)
     items, missing = manifest(pid, series, spec, stand_in)
+    accent = speech(cid)["accent"]
     used: dict[str, str] = {}
     pool = {p["name"]: p for p in cutout_scene.extras(cid)}
     for it in items:
@@ -857,7 +943,7 @@ def assets(pid: int, series: str, stand_in: dict[str, str], spec: str | None = N
         if not who and it["who"] in pool:
             p = pool[it["who"]]
             who = {"timbre": ("old_" if p.get("age", 45) >= 60 else "") + ("woman" if p.get("woman") else "man")}
-        v = voice_of(who, {k: x for k, x in used.items() if _base(k) != _base(it["who"])})
+        v = voice_of(who, {k: x for k, x in used.items() if _base(k) != _base(it["who"])}, accent)
         # outfit variants share one voice (cast.voice_of): the second Cường takes the first one's preset
         same = next((x for k, x in used.items() if _base(k) == _base(it["who"])), None)
         it["voice"] = {**v, "preset": same} if same else v
@@ -874,6 +960,7 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
     last = last or len(scenes)
     audio = config.DATA / "projects" / str(pid) / "audio"
     stand_in = stand_ins(sb, cid)
+    sp = speech(cid)
     spec = f"{first}-{last}"
     items, missing = assets(pid, series, stand_in, spec)
     manifest_scenes = [it for it in items if it["type"] == "Scene"]
@@ -896,7 +983,7 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
     plates = {Path(it["image"]).stem: it["name"] for it in items if it["type"] == "Scene"}
     if flow_narrates and not any(it["type"] == "Voice" for it in items):
         items.append({"name": element_name(series, "voice", "narrator"), "type": "Voice", "who": "narrator",
-                      "voice": NARRATOR, "voice_name": element_name(series, "voice", "narrator")})
+                      "voice": narrator_voice(sp), "voice_name": element_name(series, "voice", "narrator")})
     (out / "assets.json").write_text(json.dumps({"stand_in": stand_in, "items": items, "missing": missing},
                                                 ensure_ascii=False, indent=1), encoding="utf-8")
     clips = []
@@ -928,7 +1015,7 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
         speaks, subject, seen_n = {}, {}, {}
         for i in idx:
             sc = scenes[i]
-            d = seconds_of(sc, audio / f"{i:03d}.wav", flow_narrates)
+            d = seconds_of(sc, audio / f"{i:03d}.wav", flow_narrates, sp)
             here = _present(sc, stand_in)
             framed = _in_frame(sc, stand_in)
             st = sc.get("staged") or {}
@@ -998,7 +1085,7 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                 face = "facing the camera" if who == on else "off to the side" if who in framed else "unseen, off screen"
                 if who not in framed and who not in voiced:
                     voiced.append(who)
-                say = f' {_ascii(who)} ({face}) says in Vietnamese{", " + deliv if deliv else ""}: "{spoken_vi(text)}"'
+                say = f' {_ascii(who)} ({face}) says in {sp["name"]}{", " + deliv if deliv else ""}: "{spoken(text, sp["code"])}"'
             elif flow_narrates and text:
                 narrated = True
                 tone = f", {sc['delivery']}" if sc.get("delivery") else ""
@@ -1006,10 +1093,11 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                 # in the picture as silent, and the voice as nobody's on screen
                 mute = ", ".join(_ascii(x) for x in framed)
                 say = ((f" {mute}: mouths stay closed the whole shot, no lip movement, silent"
-                        + (" (a person holding a telephone only listens)" if any(w in vp.lower() for w in ("phone", "receiver")) else "") + ";"
+                        + " (the narrator's words are nobody's in the picture: whoever holds or handles something only listens)"
+                        + ";"
                         if framed else "")
                        + f" Voice-over (V.O.) only, a disembodied narrator who is not in the picture and has no mouth on "
-                       f"screen, in the voice @{narrator}, says in Vietnamese{tone}: \"{spoken_vi(text)}\"")
+                       f"screen, in the voice @{narrator}, says in {sp['name']}{tone}: \"{spoken(text, sp['code'])}\"")
             else:   # the narrator (if any) is laid over later: everyone seen stays silent
                 mute = ", ".join(_ascii(x) for x in framed)
                 say = (f" {mute}: mouths stay closed the whole shot, silent." if mute and text else "") + " Nobody speaks in this shot."
@@ -1096,6 +1184,11 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                 "sides_of": [s for i in on_plate
                              for s in sides_of(scenes[i], plans.get(scenes[i].get("place") or ""), stand_in,
                                                [x for x in _in_frame(scenes[i], stand_in) if x in crowd or x in refd])],
+                # the props and dividers of the place, kept clear for the clip's own Characters (the stall's
+                # counter and telephone; whatever the plan of another place has)
+                "keep_clear": list(dict.fromkeys(
+                    str(m["what"]) for i in on_plate for m in (plans.get(scenes[i].get("place") or "") or {}).get("landmarks") or []
+                    if isinstance(m, dict) and m.get("what") and (is_prop(m) or any(m is d for d in dividers(plans.get(scenes[i].get("place") or "")))))),
                 # the plate is painted on the place picture, which is daytime: s162's clip opened in daylight
                 "light": clip_light(shots, when)}
             if write_crowd_spec(out / "crowd", key, spec, approved_crowds):
@@ -1110,12 +1203,18 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
             place_note = crowd_note(crowd_el, [_ascii(x) for x in crowd], [_ascii(x) for x in cast_seen if x in refd],
                                     place_note.replace(f"@{place_el} shows", "It shows") if place_note else "")
         prompt = " ".join(x for x in (
-            STYLE, f"@{place_el} is the place." if place_el and not place_note else place_note, f"Time: {when}; {_era(sb)}" if when else "", clip_light(shots, when), who_is, same_depth(" ".join(one_light(shots, clip_light(shots, when)))), LOCK,
+            STYLE, f"@{place_el} is the place." if place_el and not place_note else place_note, f"Time: {when}; {_era(sb)}" if when else _era(sb), clip_light(shots, when), who_is, same_depth(" ".join(one_light(shots, clip_light(shots, when)))), LOCK,
             (f"Only these {n} people appear: " + ", ".join(_ascii(x) for x in cast_seen) + "; no other people.") if n
-            else "No people appear.", FAULTS,
-            SOUND_NARRATED if narrated else SOUND_TALK if talk else SOUND_QUIET) if x)
+            else "No people appear.",
+            " ".join(dict.fromkeys(place_rules(plans.get(scenes[i].get("place") or "")) for i in idx)),
+            (SOUND_NARRATED if narrated else SOUND_TALK if talk else SOUND_QUIET).format(lang=sp["name"])) if x)
         seconds = min(max_s, max(4, int(t) + (1 if t - int(t) > 0.1 else 0)))
         head = [f"# duration: {seconds}", f"# seconds: {t:.2f}", f"# scenes: {idx[0] + 1}-{idx[-1] + 1}",
+                f"# language: {sp['code']}",
+                # the props each framed person stands at, for the prompt check (no word list of things there)
+                "# props: " + ", ".join(dict.fromkeys(m.group(1) for i in idx for x in at_thing(
+                    scenes[i], _in_frame(scenes[i], stand_in), lambda s: s, plans.get(scenes[i].get("place") or ""))
+                    for m in [re.search(r" stands right at the (.+?), close enough", x)] if m)),
                 f"# place: {crowd_el or place_el}", "# cast: " + ", ".join(element_name(series, "char", x) for x in refd),
                 "# described: " + ", ".join(_ascii(x) for x in cast_seen + voiced if x not in refd)]
         (out / "prompts" / f"{name}.txt").write_text("\n".join(head) + "\n" + prompt + "\n", encoding="utf-8")
@@ -1141,7 +1240,7 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
             if who in sheet and all(x["who"] != who for x in people):
                 people.append({"who": who, "name": _ascii(who), "char": element_name(series, "char", who),
                                "look": sheet[who].get("description") or "", "where": where_words(spot)})
-        still_list.append({"still": f"s{i + 1:03d}", "scene": i + 1, "seconds": seconds_of(sc, audio / f"{i:03d}.wav"),
+        still_list.append({"still": f"s{i + 1:03d}", "scene": i + 1, "seconds": seconds_of(sc, audio / f"{i:03d}.wav", sp=sp),
                            "wav": str(audio / f"{i:03d}.wav").replace("\\", "/"), "text": sc.get("narration") or "",
                            "place": place_el, "plate": plate_img.get(place_el, ""), "shot": sc.get("shot") or "",
                            "picture": sc.get("image_prompt") or "", "people": people,
