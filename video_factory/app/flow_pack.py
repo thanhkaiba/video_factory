@@ -237,13 +237,12 @@ def _in_frame(sc: dict, stand_in: dict[str, str]) -> list[str]:
     return one_each([dressed.get(w, w) if "(" not in w else w for w in seen])
 
 
-def sides_words(sc: dict, plan: dict | None, stand_in: dict[str, str], framed: list[str]) -> str:
+def sides_of(sc: dict, plan: dict | None, stand_in: dict[str, str], framed: list[str]) -> list[dict]:
     """Which side of a low dividing thing (a counter, a low wall, a fence: long, under 1.3 m) each person in the shot
-    stands on, from the place's floor plan. Tập 5's opening at the tea stall: the shots over Cuong's shoulder from
-    behind the counter never said the counter was between the camera and him, and Flow put Cuong, then Ba Suu, on
-    Ba Tu's side of it, with a second table and telephone for the customers (owner, 2026-12-12)."""
+    stands on, from the place's floor plan: [{"what", "near": [...], "far": [...]}] when the camera is on one side of
+    it ("near" is the camera's side), [{"what", "a": [...], "b": [...]}] when it looks along it."""
     if not plan or len(framed) < 2:
-        return ""
+        return []
     st = sc.get("staged") or {}
     cam = st.get("camera") or {}
     spot = {stand_in.get(q.get("who") or "", q.get("who") or ""): q for q in st.get("present") or [] if isinstance(q, dict)}
@@ -263,25 +262,55 @@ def sides_words(sc: dict, plan: dict | None, stand_in: dict[str, str], framed: l
                 continue
             v = float(q.get(across) or 0) - c0
             if abs(v) > half:
-                side.setdefault("+" if v > 0 else "-", []).append(_ascii(who))
+                side.setdefault("+" if v > 0 else "-", []).append(who)
         what = str(lm.get("what") or "counter")
         cv = float(cam[across]) - c0 if cam.get(across) is not None else 0.0
-        cam_side = ("+" if cv > 0 else "-") if abs(cv) > half else ""
-        if cam_side:
-            far = "-" if cam_side == "+" else "+"
-            if not side.get(far):
-                continue
-            if side.get(cam_side):
-                out.append(f"The {what} stands between them: {', '.join(side[cam_side])} on the camera's side of it, "
-                           f"{', '.join(side[far])} beyond it on the far side; nobody crosses it, and there is only one {what}.")
-            else:   # the camera looks across it at all of them (s011, s020 over Cuong's back from behind the counter)
-                out.append(f"The {what} runs across the near foreground between the camera and the people: "
-                           f"{', '.join(side[far])} all stand beyond it on the far side, nobody on the camera's side; "
-                           f"there is only one {what}.")
+        if abs(cv) > half:
+            near, far = ("+", "-") if cv > 0 else ("-", "+")
+            if side.get(far):
+                out.append({"what": what, "near": side.get(near, []), "far": side[far]})
         elif len(side) == 2:
-            out.append(f"The {what} stands between them: {', '.join(side['+'])} on one side of it, "
-                       f"{', '.join(side['-'])} on the other; nobody crosses it, and there is only one {what}.")
+            out.append({"what": what, "a": side["+"], "b": side["-"]})
+    return out
+
+
+def sides_words(sc: dict, plan: dict | None, stand_in: dict[str, str], framed: list[str]) -> str:
+    """sides_of() in words for Flow. Tập 5's opening at the tea stall: the shots over Cuong's shoulder from behind the
+    counter never said the counter was between the camera and him, and Flow put Cuong, then Ba Suu, on Ba Tu's side of
+    it, with a second table and telephone for the customers (owner, 2026-12-12)."""
+    out = []
+    for s in sides_of(sc, plan, stand_in, framed):
+        what = s["what"]
+        names = lambda xs: ", ".join(_ascii(x) for x in xs)
+        if "far" in s and s["near"]:
+            out.append(f"The {what} stands between them: {names(s['near'])} on the camera's side of it, "
+                       f"{names(s['far'])} beyond it on the far side; nobody crosses it, and there is only one {what}.")
+        elif "far" in s:   # the camera looks across it at all of them (s011, s020 over Cuong's back from behind the counter)
+            out.append(f"The {what} runs across the near foreground between the camera and the people: "
+                       f"{names(s['far'])} all stand beyond it on the far side, nobody on the camera's side; "
+                       f"there is only one {what}.")
+        else:
+            out.append(f"The {what} stands between them: {names(s['a'])} on one side of it, "
+                       f"{names(s['b'])} on the other; nobody crosses it, and there is only one {what}.")
     return " ".join(out)
+
+
+def same_place_before(scenes: list[dict], i: int, reach: int = 3) -> int | None:
+    """For an insert (a thing, nobody in it): the scene just before at the same place and time, whose place picture it
+    keeps. Tập 5 s003, the telephone right after Cuong shouted into it at the stall, took the place's "looking west"
+    picture and Flow drew it on a window ledge over open fields, nothing of the stall around it (owner, 2026-12-12)."""
+    sc = scenes[i]
+    st = sc.get("staged") or {}
+    if not (st.get("frame") == "insert" or sc.get("shot") == "object"):
+        return None
+    for j in range(i - 1, max(-1, i - 1 - reach), -1):
+        pj = scenes[j]
+        sj = pj.get("staged") or {}
+        if pj.get("place") != sc.get("place") or str(sj.get("time") or "") != str(st.get("time") or ""):
+            return None
+        if not (sj.get("frame") == "insert" or pj.get("shot") == "object"):
+            return j
+    return None
 
 
 def pick_refs(order: list[str], speaks: dict[str, int], subject: dict[str, int], framed: dict[str, int],
@@ -542,6 +571,7 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
     (out / "assets.json").write_text(json.dumps({"stand_in": stand_in, "items": items, "missing": missing},
                                                 ensure_ascii=False, indent=1), encoding="utf-8")
     clips = []
+    plans = (sb.get("sets") or {}).get("plans") or {}   # each place's floor plan: who stands on which side of what
     # the narrator is a saved Flow voice, picked from "@" like a Character (out/voices.json "narrator".name)
     vj = out / "voices.json"
     narrator = (json.loads(vj.read_text(encoding="utf-8")).get("narrator") or {}).get("name") if vj.exists() else None
@@ -586,6 +616,9 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                 if n not in cast_seen:
                     cast_seen.append(n)
             f = sets.scene_plate(cid, sc)
+            back = same_place_before(scenes, i)
+            if back is not None:
+                f = sets.scene_plate(cid, scenes[back]) or f
             if f and not place_el:
                 own = element_name(series, "scene", next((it["id"] for it in manifest_scenes if Path(it["image"]).stem == f.stem), ""))
                 if f.stem in plates:
@@ -673,7 +706,7 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
             if "Must show:" in notes:
                 vp = no_sides(vp)
             if not away and not (st.get("frame") == "insert" or sc.get("shot") == "object"):
-                sw = sides_words(sc, ((sb.get("sets") or {}).get("plans") or {}).get(sc.get("place") or ""), stand_in, framed)
+                sw = sides_words(sc, plans.get(sc.get("place") or ""), stand_in, framed)
                 if sw:
                     notes = (notes + " " + sw).strip()
             shots.append(f"Shot {len(shots) + 1} ({t:.1f}-{t + d:.1f}s): {'hard cut to ' if shots else ''}{cam}. {keep}{vp}"
@@ -716,10 +749,17 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                             "look": (sheet.get(x) or {}).get("description") or "", "where": spots.get(x, "")}
                            for x in crowd],
                 "leave_out": [_ascii(x) for x in refd if x in cast_seen],
+                # who stands on which side of the counter: s011's plate put a villager on Ba Tu's side of it
+                "sides": next((w for w in (sides_words(scenes[i], plans.get(scenes[i].get("place") or ""), stand_in,
+                                                       _in_frame(scenes[i], stand_in)) for i in idx) if w), ""),
                 # the plate is painted on the place picture, which is daytime: s162's clip opened in daylight
                 "light": clip_light(shots, when)}, ensure_ascii=False, indent=1), encoding="utf-8")
             if key not in approved_crowds:
                 crowd_el = ""
+        if crowd_el:   # painted people are not described again: s141's painted Ba Tu came out twice (owner, 2026-12-12)
+            words = [f"{_ascii(x)} is already painted in @{crowd_el}: draw {_ascii(x)} only there, exactly once, never a "
+                     f"second copy anywhere." if x in crowd else w for x, w in zip(cast_seen + voiced, words)]
+            who_is = " ".join(words)
         if crowd_el:   # the place with the crowd already in it, drawn from their sheets: the Characters join them
             place_note = crowd_note(crowd_el, [_ascii(x) for x in crowd], [_ascii(x) for x in cast_seen if x in refd],
                                     place_note.replace(f"@{place_el} shows", "It shows") if place_note else "")

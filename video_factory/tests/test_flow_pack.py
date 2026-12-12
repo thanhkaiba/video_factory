@@ -102,7 +102,7 @@ def test_a_characters_hair_is_said_in_every_clip():
          "Salt-and-pepper hair cropped short and bristly, always bareheaded. An old white shirt.")
     got = flow_pack.marks(d)
     assert got.startswith("grey hair cropped short and bristly") and "a thick black moustache" in got
-    assert "the same hair colour seen from behind; wears an old white shirt, the same clothes seen from behind" in got
+    assert "the same hair colour seen from behind, the hair on the head is grey, never black, only the moustache black; wears an old white shirt, the same clothes seen from behind" in got
     assert "square face" not in got
     assert flow_pack.marks("A 9-year-old boy in a red shirt.") == ""
 
@@ -236,3 +236,33 @@ def test_grey_hair_is_not_lost_to_a_black_moustache():
     got = flow_pack.marks("Heavy square face, a thick black moustache, salt-and-pepper hair cropped short and bristly.")
     assert "the hair on the head is grey, never black, only the moustache black" in got
     assert "never black" not in flow_pack.marks("Black hair parted to the side, a thick black moustache.")
+
+
+def test_the_clip_check_flags_what_the_owner_saw():
+    from app import flow_check
+    exp = {"people": ["Bà Tư", "Cường (áo trắng)", "Bà Sửu"], "light": "dusk", "insert": False,
+           "sides": [{"what": "counter", "near": ["Bà Tư"], "far": ["Cường (áo trắng)", "Bà Sửu"]}]}
+    seen = [{"frame": 0, "telephones": 2, "counters": 1, "light": "day", "place_ok": True, "people": [
+        {"who": "Ba Tu", "side": "camera", "hair": "covered", "clothes": "lilac"},
+        {"who": "Ba Tu", "side": "far", "hair": "covered", "clothes": "lilac"},
+        {"who": "Cuong", "side": "camera", "hair": "black", "clothes": "white shirt"},
+        {"who": "unknown", "side": "far", "hair": "black", "clothes": "maroon blouse"}]}]
+    got = " | ".join(flow_check.judge(exp, seen, {"cuong"}))
+    for bit in ("thừa 1 người lạ", "ba tu xuất hiện hai lần", "2 cái điện thoại", "ban ngày", "cuong tóc đen",
+                "cuong đứng sai phía counter"):
+        assert bit in got, bit
+    ok = [{"frame": 0, "telephones": 1, "counters": 1, "light": "dusk", "place_ok": True, "people": [
+        {"who": "Ba Tu", "side": "camera", "hair": "covered", "clothes": ""},
+        {"who": "Cuong", "side": "far", "hair": "grey", "clothes": ""}]}]
+    assert flow_check.judge(exp, ok, {"cuong"}) == []
+
+
+def test_an_insert_keeps_the_place_picture_of_the_shot_before():
+    # Tập 5 s003: the telephone right after Cuong shouted into it took another view and became a window ledge
+    def sc(shot, frame="", place="stall", time="day 1"):
+        return {"shot": shot, "place": place, "staged": {"frame": frame, "time": time}}
+    scenes = [sc("medium"), sc("close"), sc("object", "insert")]
+    assert flow_pack.same_place_before(scenes, 2) == 1
+    assert flow_pack.same_place_before(scenes, 1) is None                       # not an insert
+    assert flow_pack.same_place_before([sc("close", place="lane"), sc("object", "insert")], 1) is None
+    assert flow_pack.same_place_before([sc("close", time="night"), sc("object", "insert")], 1) is None
