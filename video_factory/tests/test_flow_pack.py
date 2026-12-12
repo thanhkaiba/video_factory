@@ -458,3 +458,9 @@ def test_a_stand_in_label_becomes_the_name_without_its_article():
     got = flow_pack.director(sc, {"village man in the queue": "Người làng 4", "middle-aged village man in the queue": "Người làng 2"},
                              ["Người làng 4"])
     assert "Nguoi lang 4 is large at the left edge" in got and "the Nguoi" not in got
+
+
+def test_stand_in_labels_in_the_movement_words_lose_their_article():
+    si = {"village man in the queue": "Người làng 4", "middle-aged village man in the queue": "Người làng 2"}
+    got = flow_pack.stand_ins_named("Ba Tu and the middle-aged village man in the queue stand still", si)
+    assert got == "Ba Tu and Nguoi lang 2 stand still"

@@ -858,14 +858,21 @@ def at_thing(sc: dict, here: list[str], names, plan: dict | None = None, stand_i
     return list(dict.fromkeys(out))
 
 
+def stand_ins_named(t: str, stand_in: dict[str, str]) -> str:
+    """Each stand-in label ("the village man in the queue") turned into its actor's name, without the article, longest
+    label first so a shorter one never lands inside a longer one (s004's movement read "the Nguoi lang 2")."""
+    for label, who in sorted(stand_in.items(), key=lambda kv: -len(kv[0])):
+        t = re.sub(rf"\b(?:[Tt]he|[Aa]n?) {re.escape(label)}", _ascii(who), t).replace(label, _ascii(who))
+    return t
+
+
 def director(sc: dict, stand_in: dict[str, str], here: list[str], framed: list[str] | None = None,
              plan: dict | None = None) -> str:
     """What the director asked of a shot beyond its camera and movement, in the shot's own words: the checks that must
     hold (where each person stands, what they hold - the 'tests' the pictures were judged by), each face's acting and
     the sound effect at its moment. Owner 2026-12-11: "Nhớ đảm bảo các cảnh đủ ý đạo diễn"."""
     def names(t: str) -> str:
-        for label, who in sorted(stand_in.items(), key=lambda kv: -len(kv[0])):   # "the village man ..." -> the name, no "the"
-            t = re.sub(rf"\b(?:[Tt]he|[Aa]n?) {re.escape(label)}", _ascii(who), t).replace(label, _ascii(who))
+        t = stand_ins_named(t, stand_in)
         for n in here:
             t = t.replace(_base(n), _ascii(n))
         return _ascii(t) if t.isascii() else t
@@ -1109,8 +1116,7 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
             if over and sc.get("shot") in ("close", "medium") and over in here and st.get("frame", "over_shoulder") == "over_shoulder":
                 cam += f", seen past {_ascii(over)}'s shoulder in the near foreground"
             vp = sc.get("video_prompt") or ""
-            for label, x in stand_in.items():
-                vp = vp.replace(label, _ascii(x))
+            vp = stand_ins_named(vp, stand_in)
             for n in here + ([on] if away else []):
                 vp = vp.replace(_base(n), _ascii(n))
             if not on:   # a wide shot names no subject: the one doing its movement is the first person its sentence names
