@@ -36,7 +36,7 @@ from .jobs import BlobStore, Engine, JobError, JobStore
 from .selfdestruct import Destroyer, IdleWatch, from_env
 from .settings import Settings
 
-COMFY_FEATURES = {"images", "clips", "music", "lipsync"}
+COMFY_FEATURES = {"images", "clips", "music", "lipsync", "h3"}
 # what of ComfyUI's API goes through (its websocket and its web page do not)
 COMFY_PATHS = ("prompt", "history", "view", "upload/image", "upload/mask", "system_stats", "object_info", "queue", "free",
                "interrupt", "models", "embeddings")

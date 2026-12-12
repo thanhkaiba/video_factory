@@ -5,6 +5,7 @@ engine's own Python, on its own (`python -I fetch.py <engine> <dest> <json optio
   mmaudio  MMAudio's checkpoints into <dest>/weights, <dest>/ext_weights, its CLIP into <dest>/hf
            (what mmaudio_worker.py fetches at its first run, done here on the CPU so a video never waits)
   whisper  faster-whisper models into <dest> (download_root, as vietsub_worker.py reads them)
+  <other>  with {"repo": ..., "files": [...]}: those files of the repo, at the same paths under <dest>
 """
 import json
 import os
@@ -42,11 +43,20 @@ def whisper(dest: Path, opt: dict) -> None:
         WhisperModel(name, device="cpu", compute_type="int8", download_root=str(dest))
 
 
+def files(dest: Path, opt: dict) -> None:
+    """Single files of one Hugging Face repo into the same folders under <dest> (ComfyUI's models/): repos such as
+    Comfy-Org/MiniMax-H3 hold every precision of a model, far too much to take whole."""
+    from huggingface_hub import hf_hub_download
+
+    for f in opt["files"]:
+        hf_hub_download(opt["repo"], f, local_dir=str(dest))
+
+
 def main() -> None:
     name, dest = sys.argv[1], Path(sys.argv[2])
     opt = json.loads(sys.argv[3]) if len(sys.argv) > 3 else {}
     dest.mkdir(parents=True, exist_ok=True)
-    {"voxcpm": voxcpm, "mmaudio": mmaudio, "whisper": whisper}[name](dest, opt)
+    {"voxcpm": voxcpm, "mmaudio": mmaudio, "whisper": whisper}.get(name, files if opt.get("files") else None)(dest, opt)
     print(f"fetched {name} into {dest}", flush=True)
 
 

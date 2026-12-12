@@ -175,3 +175,26 @@ def test_the_picture_model_comes_from_the_rental():
 
     assert Settings.from_env({"VF_GPU_TOKEN": "x" * 30}).image_model == "flux3"
     assert Settings.from_env({"VF_GPU_TOKEN": "x" * 30, "VF_IMAGE_MODEL": "qwen21"}).image_model == "qwen21"
+
+
+def test_h3_comes_as_single_files_from_hugging_face_only_when_named(monkeypatch, tmp_path):
+    """Owner 2026-12-12: H3 on a rented card. Its repo holds every precision (~300 GB), so only the named files come,
+    into ComfyUI's own folders, and only for a batch that asks for h3 (never with "all")."""
+    import sys as _sys
+    from pathlib import Path
+    from vf_gpu import fetch, settings
+    m = pull.load_manifest(Path(__file__).resolve().parent.parent / "models.yaml")
+    assert "h3" not in settings._features("all") and settings._features("h3") == {"h3"}
+    _, engines = pull.plan(m, {"h3"})
+    (name, e), = engines
+    assert name == "h3" and e["dest"] == "/opt/ComfyUI/models" and "bf16" in e["check"]
+    assert not any("int8" in f and "diffusion_models" in f for f in e["hf"]["files"])
+    got = []
+    hub = type(_sys)("huggingface_hub")
+    hub.hf_hub_download = lambda repo, f, local_dir: got.append((repo, f, local_dir))
+    monkeypatch.setitem(_sys.modules, "huggingface_hub", hub)
+    monkeypatch.setattr(_sys, "argv", ["fetch.py", "h3", str(tmp_path), __import__("json").dumps(e["hf"])])
+    fetch.main()
+    assert [f for _, f, _ in got] == e["hf"]["files"] and {r for r, _, _ in got} == {"Comfy-Org/MiniMax-H3"}
+    assert all(d == str(tmp_path) for _, _, d in got)
+    assert [n for n, _ in pull.plan(m, settings._features("all"))[1]] == ["voxcpm", "mmaudio", "whisper"]

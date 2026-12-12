@@ -75,3 +75,20 @@ engines:
     check: ""
     hf: {fetch: whisper, models: [large-v3]}
     python: /opt/venvs/whisper/bin/python
+  # MiniMax H3 image-to-video at its best open quality (owner 2026-12-12: the stills made into gentle clips on a rented
+  # card): the pruned bf16 model (not int8: Sage/convrot morphing), the int8 32B text encoder, fp16 video VAE; the 8-step
+  # turbo LoRA only as a fallback when time runs short. Not in R2: straight from Hugging Face (~72 GB), so a 96 GB card.
+  h3:
+    features: [h3]
+    prefix: engines/h3/
+    dest: /opt/ComfyUI/models
+    check: diffusion_models/minimax_h3_fl2va_pruned_bf16.safetensors
+    hf:
+      repo: Comfy-Org/MiniMax-H3
+      files:
+        - diffusion_models/minimax_h3_fl2va_pruned_bf16.safetensors
+        - text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors
+        - vae/minimax_h3_video_vae_fp16.safetensors
+        - vae/minimax_h3_audio_vae_fp32.safetensors
+        - loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors
+    python: /opt/venvs/server/bin/python

@@ -55,7 +55,7 @@ tail -n 3 "$LOGS/pull.log" || true
 
 # --- ComfyUI, on this machine only --------------------------------------------------------------------------------
 case ",$VF_FEATURES,${VF_LATER_FEATURES:-}," in
-  *,images,*|*,clips,*|*,music,*|*,lipsync,*)
+  *,images,*|*,clips,*|*,music,*|*,lipsync,*|*,h3,*)
     stage comfyui
     (
       cd /opt/ComfyUI

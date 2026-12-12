@@ -7,7 +7,8 @@ from pathlib import Path
 
 ALL_FEATURES = ("images", "clips", "music", "tts", "sfx", "align")
 # ...and the ones only pulled when the app names them (not part of "all"): lipsync = InfiniteTalk speaking clips (~21 GB)
-KNOWN_FEATURES = (*ALL_FEATURES, "lipsync")
+# h3 = MiniMax H3 image-to-video (~70 GB from Hugging Face): the stills made into gentle clips, a talking shot redrawn to its sound
+KNOWN_FEATURES = (*ALL_FEATURES, "lipsync", "h3")
 HERE = Path(__file__).resolve().parent
 
 
