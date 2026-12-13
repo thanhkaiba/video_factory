@@ -515,11 +515,8 @@ def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: st
         sb["_todo"] = [x for x in sb["_todo"] if x != name]
         save_storyboard(vid, sb)
 
-    # a script reviewed under the channel's minimum score (the minimum was set later, or the fixes did not get in) owes its review again
-    need = script.min_score(cfg)
-    if (need and cfg.get("ai_review", True) and "review" not in (sb.get("_todo") or [])
-            and 0 < int((sb.get("review") or {}).get("score") or 0) < need and not v["meta"].get("script_approved")):
-        sb["_todo"] = ["review", *(sb.get("_todo") or [])]
+    # (a script reviewed under the channel's minimum score is no longer sent round for another review: one review, its
+    # fixes, done - owner 2026-12-13)
 
     # a script whose direction never came out (the art director's answer was cut off, so the step was skipped: no fixed
     # looks, no acting for the voice, no sounds) owes it again, while its other script steps are still open
@@ -1041,39 +1038,79 @@ def review_and_restage(ch: dict, sb: dict, log) -> None:
             return
 
 
-def _sets_prep(ch: dict, sb: dict, log) -> dict:
+def _sets_prep(ch: dict, sb: dict, log, vid: int | None = None) -> dict:
     """The director's part of the sets (each character's marks, the places with their camera positions, the objects),
-    worked out in the background on a copy of the storyboard; _sets_take puts it in."""
+    worked out in the background on a copy of the storyboard; _sets_take puts it in. Each finished step (and each
+    staged part) is kept in the project's sets_work.json: a run stopped midway (cancel, restart) goes on from there
+    instead of asking the director everything again (2026-12-13: Tập 6 lost two hours of calls to one restart)."""
     import copy
 
     box: dict = {}
     work = copy.deepcopy(sb)
     box["before"] = [{k_: copy.deepcopy(sc.get(k_)) for k_ in SET_FIELDS} for sc in work["scenes"]]
+    ck = project_dir(vid) / "sets_work.json" if vid else None
+    key_ = sets.key(sb)
+    done: list[str] = []
+    if ck and ck.exists():
+        try:
+            saved = json.loads(ck.read_text(encoding="utf-8"))
+            if saved.get("key") == key_:
+                work, done = saved["work"], list(saved.get("done") or [])
+                box.update({k_: saved[k_] for k_ in ("looks", "library") if k_ in saved})
+                log(f"Tiếp tục phần đạo diễn từ chỗ đã dừng (đã xong: {', '.join(done) or 'chưa bước nào'}).")
+        except Exception as e:  # noqa: BLE001 - a broken file: the work starts over
+            log(f"Không đọc được phần đạo diễn đã lưu ({str(e)[:80]}); làm lại từ đầu.")
+
+    def keep(step: str | None = None) -> None:
+        if step:
+            done.append(step)
+        if ck:
+            tmp = ck.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"key": key_, "work": work, "done": done, **{k_: box[k_] for k_ in ("looks", "library") if k_ in box}},
+                                      ensure_ascii=False), encoding="utf-8")
+            tmp.replace(ck)
+
+    def once(step: str, fn) -> None:
+        if step not in done:
+            fn()
+            keep(step)
+
+    def marks() -> None:
+        names = [x for x in sets.cast_in(work) if cast.find(ch["id"], x)]
+        old = {c["name"]: c.get("look", "") for c in cast.load(ch["id"])}
+        changed = sets.give_marks(ch, work, names, log)
+        box["looks"] = {x: (old.get(x, ""), (cast.find(ch["id"], x) or {}).get("look", "")) for x in changed}
+        box["library"] = {x: (cast.find(ch["id"], x) or {}).get("look", "") for x in names}
+
+    def stage() -> None:
+        try:   # the floor plan of each main place and every scene staged on it (the blocking is computed)
+            sets.stage(ch, work, log, aspect=(lambda w_, h_: w_ / h_)(*images.size_for(ch["config"].get("format") or "16:9")),
+                       progress=lambda _p: keep())
+        except llm.QuotaError:
+            raise
+        except Exception as e:  # noqa: BLE001 - the director's own blocking stands
+            log(f"Chưa dàn được cảnh trên sơ đồ mặt bằng ({str(e)[:160]}); vẽ theo dàn cảnh của đạo diễn.")
+
+    def reword() -> None:
+        try:   # last: the words of every staged scene written from its computed blocking (words and boxes say one thing)
+            sets.reword(ch, work, log)
+        except llm.QuotaError:
+            raise
+        except Exception as e:  # noqa: BLE001 - the director's words stand
+            log(f"Chưa viết lại được lời tả theo bố cục ({str(e)[:160]}); vẽ theo lời tả của đạo diễn.")
 
     def run() -> None:
         try:
-            names = [x for x in sets.cast_in(work) if cast.find(ch["id"], x)]
-            old = {c["name"]: c.get("look", "") for c in cast.load(ch["id"])}
-            changed = sets.give_marks(ch, work, names, log)
-            box["looks"] = {x: (old.get(x, ""), (cast.find(ch["id"], x) or {}).get("look", "")) for x in changed}
-            box["library"] = {x: (cast.find(ch["id"], x) or {}).get("look", "") for x in names}
-            sets.plan(ch, work, log)
-            _variants(ch, work, log)
-            try:   # the floor plan of each main place and every scene staged on it (the blocking is computed)
-                sets.stage(ch, work, log, aspect=(lambda w_, h_: w_ / h_)(*images.size_for(ch["config"].get("format") or "16:9")))
-            except llm.QuotaError:
-                raise
-            except Exception as e:  # noqa: BLE001 - the director's own blocking stands
-                log(f"Chưa dàn được cảnh trên sơ đồ mặt bằng ({str(e)[:160]}); vẽ theo dàn cảnh của đạo diễn.")
-            review_and_restage(ch, work, log)
-            try:   # last: the words of every staged scene written from its computed blocking (words and boxes say one thing)
-                sets.reword(ch, work, log)
-            except llm.QuotaError:
-                raise
-            except Exception as e:  # noqa: BLE001 - the director's words stand
-                log(f"Chưa viết lại được lời tả theo bố cục ({str(e)[:160]}); vẽ theo lời tả của đạo diễn.")
+            once("marks", marks)
+            once("plan", lambda: sets.plan(ch, work, log))
+            once("variants", lambda: _variants(ch, work, log))
+            once("stage", stage)
+            once("review", lambda: review_and_restage(ch, work, log))
+            once("reword", reword)
             box["sets"] = work["sets"]
             box["fields"] = [{k_: sc.get(k_) for k_ in SET_FIELDS} for sc in work["scenes"]]
+            if ck:
+                ck.unlink(missing_ok=True)
         except llm.QuotaError as e:
             box["quota"] = e
         except Exception as e:  # noqa: BLE001
@@ -1146,7 +1183,7 @@ def _sets_ready(ch: dict, sb: dict, vid: int, log) -> bool:
     n = len(sb.get("scenes") or [])
     if not _sets_wanted(ch, cfg, sb, vid, n) or sb.get("sets_key") == sets.key(sb):
         return False
-    return _sets_take(_sets_prep(ch, sb, log), sb, vid, log)
+    return _sets_take(_sets_prep(ch, sb, log, vid), sb, vid, log)
 
 
 def _sets_take(box: dict, sb: dict, vid: int, log) -> bool:
@@ -3256,7 +3293,7 @@ def run_pipeline(vid: int) -> None:
     # are read, so the rented machine never waits for it
     prep = None
     if not stepwise and _sets_wanted(ch, cfg, sb, vid, n) and sb.get("sets_key") != sets.key(sb):
-        prep = _sets_prep(ch, sb, log)
+        prep = _sets_prep(ch, sb, log, vid)
     new_sets = sum(1 for x in sets.cast_in(sb) if cast.find(ch.get("id"), x) and not (cast.find(ch.get("id"), x) or {}).get("sheet_ok"))
     if _sets_wanted(ch, cfg, sb, vid, n) and new_sets and not gates.done(vid, "cast"):
         gates.expect(vid, "cast", 120 + PICTURE_S * len(sets.VIEWS) * new_sets)
@@ -3400,7 +3437,7 @@ def run_pipeline(vid: int) -> None:
             steps.before(vid, "frame", cfg, log)
             stage("frame", 0.30)
             if sb.get("sets_key") != sets.key(sb):
-                frame_off = not _sets_take(_sets_prep(ch, sb, log), sb, vid, log)
+                frame_off = not _sets_take(_sets_prep(ch, sb, log, vid), sb, vid, log)
             if not frame_off:
                 _board_gate(vid, ch, sb, log)   # the owner reads the storyboard: the result of this step
         steps.before(vid, "images", cfg, log)
@@ -3439,7 +3476,7 @@ def run_pipeline(vid: int) -> None:
     rig3d = rig.on(cfg) and use_sets   # every scene a clip made on its 3D: one picture each, no second camera position
     if use_sets:
         if prep is None and sb.get("sets_key") != sets.key(sb):
-            prep = _sets_prep(ch, sb, log)
+            prep = _sets_prep(ch, sb, log, vid)
         if prep is not None and not _sets_take(prep, sb, vid, log):
             use_sets = False
     if use_sets:

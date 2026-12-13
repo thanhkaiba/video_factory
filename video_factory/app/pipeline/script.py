@@ -976,55 +976,22 @@ def _step(log, text: str) -> None:
 
 
 def review_loop(ch: dict, sb: dict, topic: str, log=print, research_text: str = "") -> None:
-    """Review, let the writer fix, review again, up to the configured number of rounds. Result is kept in sb["review"].
-    A channel with a minimum score gets at least four rounds, and a script still under it raises LowScore."""
+    """One review, and the writer fixes what it found: done. Result is kept in sb["review"].
+    (Owner, 2026-12-13: "review ở đâu là sửa luôn cái nào thấy lỗi là done, đừng đẩy qua đẩy lại", "tốn token quá" -
+    a channel with a minimum score went through four reviews of the whole script, each followed by a rewrite, and a
+    script under the minimum stopped the video.) The score is recorded; it no longer sends the script round again."""
     need = min_score(ch["config"])
-    rounds = max(1, int(config.get("review_rounds") or 1), 4 if need else 1)
-    result, before, best = None, None, None
-    last = sb.get("review") or {}
-    if need and last.get("passed") is False and last.get("issues"):
-        # tried again after it stopped under the minimum: the last round's notes are worked in first, not thrown away
-        todo = [i for i in last["issues"] if i["severity"] != "low"] or last["issues"]
-        todo = last["issues"]
-        _step(log, f"Kịch bản: sửa theo {len(todo)} góp ý lần trước ({last.get('score')}/10)")
-        changed = revise(ch, sb, todo, small_too=True)
-        log(f"Sửa theo {len(todo)} góp ý của lượt duyệt trước: {changed} cảnh.")
-        before = last["issues"]
-    for n in range(1, rounds + 1):
-        log(f"AI duyệt kịch bản, lượt {n} ({llm.describe('reviewer')})...")
-        _step(log, f"Kịch bản lần {n}/{rounds}: AI đang chấm" + (f" (cần {need}/10)" if need else ""))
-        result = review(ch, sb, topic, research_text, before)
-        todo = [i for i in result["issues"] if i["severity"] != "low"]
-        ok = result["score"] >= need
-        log(f"Điểm {result['score']}/10{f' (kênh cần từ {need})' if need else ''}: {result['summary'][:200]}")
-        if need and not ok:
-            # the best version so far is kept: a revision scored lower goes back to it, and its notes are worked in again
-            if best and result["score"] < best[0]:
-                sb.clear()
-                sb.update(json.loads(best[1]))
-                result = best[2]
-                todo = [i for i in result["issues"] if i["severity"] != "low"] or result["issues"]
-                log(f"Bản sửa thấp điểm hơn: quay về bản {best[0]}/10 và sửa lại theo góp ý của bản đó.")
-            else:
-                best = (result["score"], json.dumps(sb, ensure_ascii=False), result)
-        before = result["issues"]
-        if ok and (result["verdict"] == "approve" or not todo):
-            break
-        if not ok:
-            todo = todo or result["issues"]   # under the minimum with only small notes: those are what is left to fix
-            if n == rounds or not todo:
-                sb["review"] = {**result, "rounds": n, "by": llm.describe("reviewer"), "min_score": need, "passed": False}
-                weak = "; ".join(i["problem"][:160] for i in result["issues"][:3])
-                raise LowScore(f"Kịch bản mới đạt {result['score']}/10 sau {n} lượt duyệt, kênh đặt tối thiểu {need}/10: video dừng ở đây, "
-                               f"chưa đọc giọng và chưa vẽ ảnh. {('Còn yếu: ' + weak + '. ') if weak else ''}"
-                               "Bấm Thử lại để AI sửa và duyệt thêm, hoặc tạo video với chủ đề khác.")
-        if not ok:
-            todo = result["issues"]   # under the minimum: the small notes count in the score too, so they are fixed as well
-        _step(log, f"Kịch bản lần {n}/{rounds}: đang sửa theo {len(todo)} góp ý ({result['score']}/10)")
-        changed = revise(ch, sb, todo, small_too=not ok)
-        log(f"Đã sửa {changed} cảnh theo {len(todo)} góp ý.")
+    log(f"AI duyệt kịch bản ({llm.describe('reviewer')})...")
+    _step(log, "Kịch bản: AI đang chấm")
+    result = review(ch, sb, topic, research_text, None)
+    todo = result["issues"] if need and result["score"] < need else [i for i in result["issues"] if i["severity"] != "low"]
+    log(f"Điểm {result['score']}/10: {result['summary'][:200]}")
+    if todo:
+        _step(log, f"Kịch bản: đang sửa theo {len(todo)} góp ý ({result['score']}/10)")
+        changed = revise(ch, sb, todo, small_too=bool(need and result["score"] < need))
+        log(f"Đã sửa {changed} cảnh theo {len(todo)} góp ý. Xong bước duyệt.")
         result["revised"] = True
-    sb["review"] = {**result, "rounds": n, "by": llm.describe("reviewer"), **({"min_score": need, "passed": True} if need else {})}
+    sb["review"] = {**result, "rounds": 1, "by": llm.describe("reviewer"), **({"min_score": need, "passed": True} if need else {})}
 
 
 def suggest_topics(ch: dict, count: int, existing: list[str]) -> list[dict]:

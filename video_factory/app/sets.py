@@ -944,14 +944,7 @@ def _plans_ask(ch: dict, sb: dict, log, site: dict | None = None) -> dict:
     out = _parse_plans(got, places)
     same = close_angles(out)
     if same:   # checked on the plan before anything is drawn (a duplicate plate costs GPU time and misleads every scene)
-        log(f"Sơ đồ có {len(same)} cặp góc máy gần như trùng nhau: đạo diễn đặt lại máy.")
-        again = _parse_plans(script._ask(
-            script._system(ch),
-            "YOUR FIRST FLOOR PLANS HAD ANGLES THAT SEE THE SAME VIEW: " + "; ".join(same) + "\n\nYou are the director and production "
-            f"designer. Draw the FLOOR PLAN of each main place again. {PLAN_RULES}{mapped}\n\nThe places:\n" + "\n".join(rows),
-            PLANS_SCHEMA, max_tokens=50000, role="director"), places)
-        if len(close_angles(again)) < len(same):
-            out = again
+        log(f"Sơ đồ có {len(same)} cặp góc máy gần như trùng nhau (giữ nguyên, không vẽ lại sơ đồ).")   # no second ask (owner 2026-12-13: fix where found, no back-and-forth, tokens)
     for name, plan in out.items():   # roofs the pillars stand under, bamboo as clumps (floorplan.tidy)
         fixed = floorplan.tidy(plan)
         if fixed:
@@ -1738,12 +1731,15 @@ def _autofix(sb: dict, plans: dict, staged: dict[int, dict], aspect: float) -> t
     return staged, notes
 
 
-def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9, notes: dict[int, str] | None = None, keep_plans: bool = False) -> int:
+def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9, notes: dict[int, str] | None = None, keep_plans: bool = False,
+          progress=None) -> int:
     """The floor plans and the staging of every scene in them: the director says where people are once, who moves and
     which angle and frame each shot uses; the blocking is computed (floorplan.frame). Returns the staged scenes.
     `notes`: the review's changes to the staging of some scenes (review's `restage`): the map and the plans made
     before are kept, every scene is staged again with those notes. keep_plans: the map and plans made before are kept
-    (a staging that failed is run again without drawing the places anew)."""
+    (a staging that failed is run again without drawing the places anew). progress(dict): called after each part with
+    what is staged so far; kept in sets["stage_progress"], a run stopped midway goes on from the next part (2026-12-13:
+    a restart threw away an hour of Tập 6's staging and began it again)."""
     from .pipeline import script
 
     from . import rig
@@ -1756,9 +1752,11 @@ def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9, notes: dict[int, str]
     else:
         sb.pop("cutout", None)
     notes = notes or {}
-    if (notes or keep_plans) and sets.get("plans"):
+    resume = sets.get("stage_progress") if sets.get("plans") and not notes else None
+    if (notes or keep_plans or resume) and sets.get("plans"):
         site, plans = sets.get("site") or {}, sets["plans"]
         log(f"Đạo diễn dàn lại theo {len(notes)} góp ý của review (giữ sơ đồ khu nhà và sơ đồ từng nơi)." if notes
+            else f"Dàn cảnh tiếp từ chỗ đã dừng ({len(resume['staged'])} cảnh đã dàn, giữ sơ đồ)." if resume
             else "Đạo diễn dàn lại cảnh trên sơ đồ khu nhà và sơ đồ từng nơi đã có.")
     else:
         try:   # the map of the places first: every plan and every shot agrees on what lies beyond each fence and door
@@ -1819,6 +1817,9 @@ def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9, notes: dict[int, str]
     # note on scene 19 sent all 184 scenes through the director again, an hour of calls for one change)
     prior = {int(k): v for k, v in (sets.get("staged_raw") or {}).items()} if notes else {}
     redo = {i // STAGE_PART for i in notes}
+    if resume:   # the parts a stopped run finished
+        prior = {int(k): v for k, v in (resume.get("staged") or {}).items()}
+        extras.update(resume.get("extras") or {})
     log(f"Đạo diễn dàn cảnh trên sơ đồ mặt bằng: {len(scenes)} cảnh, từng phần {STAGE_PART} cảnh nối tiếp nhau.")
 
     def row(i: int) -> str:
@@ -1831,7 +1832,7 @@ def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9, notes: dict[int, str]
         b = min(len(scenes), a + STAGE_PART) - 1
         if prior and a // STAGE_PART not in redo and any(i in prior for i in range(a, b + 1)):
             staged.update({i: prior[i] for i in range(a, b + 1) if i in prior})
-            log(f"Giữ nguyên cảnh {a + 1}-{b + 1} (review không góp ý phần này).")
+            log(f"Giữ nguyên cảnh {a + 1}-{b + 1} đã dàn.")
             continue
 
         def ask(note: str = "", a: int = a, b: int = b) -> list[dict]:
@@ -1872,6 +1873,9 @@ def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9, notes: dict[int, str]
             log(f"Cảnh {a + 1}-{b + 1}: {len(bad)} chỗ chưa hợp lý trên sơ đồ, code sửa ở bước cuối.")
         staged.update({int(x["index"]): x for x in got})
         log(f"Đạo diễn dàn xong cảnh {a + 1}-{b + 1} / {len(scenes)} trên sơ đồ.")
+        sets["stage_progress"] = {"staged": {str(i): x for i, x in staged.items()}, "extras": dict(extras)}
+        if progress:
+            progress(sets["stage_progress"])
     filled = fill_unstaged(sb, plans, staged)   # every scene of a planned place is staged
     if filled:
         log(f"Code dàn thêm {len(filled)} cảnh đạo diễn bỏ sót trong các địa điểm có sơ đồ.")
@@ -1883,6 +1887,7 @@ def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9, notes: dict[int, str]
     # computed result instead, the code's own changes (a medium turned square on) came back as the director's choice
     sets["staged_raw"] = {str(i): x for i, x in staged.items()}
     sets["extras"] = extras
+    sets.pop("stage_progress", None)
     n = sum(1 for sc in scenes if sc.get("staged"))
     breaks = staged_breaks(scenes, staged)
     log(f"Dàn cảnh trên sơ đồ: {n}/{len(scenes)} cảnh tính từ vị trí máy quay" + (f"; còn {len(issues)} chỗ: {'; '.join(issues[:3])}" if issues else "")
@@ -2142,7 +2147,7 @@ def reword(ch: dict, sb: dict, log, only: set[int] | None = None) -> int:
     """The words of every staged scene written again FROM its computed blocking, so words and boxes say one thing: the
     people in view by name only (their looks are in the box rows), what each does, the things, the light; positive
     words only. Kept as `staged_prompt` (the director's `image_prompt` stays for every other use) with the blocking it
-    was written for; words that do not fit (words_off) are asked again once, then left out. Returns how many were kept."""
+    was written for; words that do not fit (words_off) are left out (no second ask). Returns how many were kept."""
     from concurrent.futures import ThreadPoolExecutor
 
     from .pipeline import script
@@ -2181,10 +2186,6 @@ def reword(ch: dict, sb: dict, log, only: set[int] | None = None) -> int:
         got = ask(part_)
         bad = {i: words_off(scenes[i], t, names) for i, t in got.items() if words_off(scenes[i], t, names)}
         bad.update({i: ["no description given"] for i in part_ if len(got.get(i, "")) < 30})
-        if bad:
-            again = ask(sorted(bad), "YOUR DESCRIPTIONS OF THESE SCENES HAD THESE PROBLEMS - write them again: "
-                        + "; ".join(f"scene {i}: {', '.join(m)}" for i, m in sorted(bad.items())) + "\n\n")
-            got.update({i: t for i, t in again.items() if len(t) >= 30})
         return {i: t for i, t in got.items() if len(t) >= 30 and not words_off(scenes[i], t, names)}
 
     log(f"Viết lại lời tả ảnh theo đúng bố cục đã tính: {len(todo)} cảnh.")
@@ -2278,10 +2279,7 @@ def _plan_parts(ask, scenes: list[dict], by, swap_note: str, log) -> dict:
                                       if a <= int(x.split()[1].rstrip(":")) <= b]
         br = inside(got)
         if br:
-            log(f"Cảnh {a + 1}-{b + 1}: nhân vật đổi bên khung hình ở {len(br)} chỗ (sai trục 180°): dàn lại phần này.")
-            again = part(swap_note.format("; ".join(br[:12])))
-            if len(inside(again)) < len(br):
-                got = again
+            log(f"Cảnh {a + 1}-{b + 1}: nhân vật đổi bên khung hình ở {len(br)} chỗ (sai trục 180°), giữ nguyên.")   # no second ask (owner 2026-12-13: fix where found, no back-and-forth, tokens)
         out["shots"] += got["shots"]
         out["fixes"] += got["fixes"]
         log(f"Đạo diễn dàn xong cảnh {a + 1}-{b + 1} / {n}.")
@@ -2339,11 +2337,7 @@ def plan(ch: dict, sb: dict, log) -> dict:
         out = ask()
         breaks = side_breaks(scenes, by(out))
         if breaks:
-            log(f"Đạo diễn để nhân vật đổi bên khung hình ở {len(breaks)} chỗ (sai quy tắc trục 180°): lập lại kế hoạch.")
-            again = ask(swap_note.format("; ".join(breaks[:12])))
-            left = side_breaks(scenes, by(again))
-            if len(left) < len(breaks):
-                out, breaks = again, left
+            pass   # no second ask (owner 2026-12-13: fix where found, no back-and-forth, tokens)
     else:
         out = _plan_parts(ask, scenes, by, swap_note, log)
         breaks = side_breaks(scenes, by(out))
