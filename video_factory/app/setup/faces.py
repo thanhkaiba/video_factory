@@ -87,8 +87,9 @@ def plan(fresh: bool = False) -> dict:
 
 def pending(pl: dict | None = None) -> bool:
     """Is this machine not yet on its recommended configuration? Never with "GPU thuê": every model runs on the rented
-    machine, nothing is drawn here, so nothing is recommended, downloaded or asked for (no image API key either)."""
-    if config.rented():
+    machine, nothing is drawn here, so nothing is recommended, downloaded or asked for (no image API key either). Nor
+    when other machines draw (comfy_helpers: the 4090 and 5070 draw for the 1660), for the same reason."""
+    if config.rented() or str(config.get("comfy_helpers") or "").strip():
         return False
     pl = pl or plan()
     return bool(pl["changes"] or pl["missing"] or pl["api_needed"] or (pl["face_key"] and not config.get(KEY + "_done")))
