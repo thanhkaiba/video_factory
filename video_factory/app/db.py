@@ -134,7 +134,7 @@ CHANNEL_DEFAULTS = {
     "flow_style_place": "",  # and a new place from (else an approved place picture)
     "asr_model": "",  # content_type "audiostory": the Whisper model that hears the story ("" = medium)
     "audiostory_model": "eleven_flash_v2_5",  # the ElevenLabs model that reads it (Flash: half the credits of v4)
-    "audiostory_speed": 0.88,  # and how fast (ElevenLabs speed, 0.7-1.2): slow, for falling asleep
+    "audiostory_speed": 0.9,  # and how fast (ElevenLabs speed, 0.7-1.2): slow, for falling asleep
     "shorts_count": 1,  # how many Shorts each long video gets (1-5), each from another stretch the AI picks
     "face_provider": "",  # "" = off | an image provider that accepts reference pictures: keeps each character's face the same
     "character_voices": True,  # quoted lines are read as their speaker (own engine voice, or the narrator shifted in pitch)

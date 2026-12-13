@@ -15,9 +15,9 @@ def _part(folder: Path, k: int, text: str, secs: float) -> None:
     n = len(text)
     st = [secs * i / n for i in range(n)]
     en = [secs * (i + 1) / n for i in range(n)]
-    (folder / f"{k:02d}.json").write_text(json.dumps({"text": text, "alignment": {
+    (folder / f"{k:03d}.json").write_text(json.dumps({"text": text, "alignment": {
         "characters": list(text), "character_start_times_seconds": st, "character_end_times_seconds": en}}, ensure_ascii=False), encoding="utf-8")
-    with wave.open(str(folder / f"{k:02d}.wav"), "wb") as w:
+    with wave.open(str(folder / f"{k:03d}.wav"), "wb") as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000)
         w.writeframes(b"\0\0" * int(24000 * secs))
 
@@ -32,7 +32,7 @@ class AudioStory(unittest.TestCase):
     def test_sentences_follow_the_voice_across_parts(self):
         _part(self.dir, 0, 'Mười hai giờ đêm. "Anh dùng gì ạ?" Hạ Vũ hỏi.', 6.0)
         _part(self.dir, 1, "Tuyết rơi.\n\nTrời sáng.", 4.0)
-        with mock.patch.object(AS, "_seconds", side_effect=lambda p: 6.0 if p.name == "00.wav" else 4.0):
+        with mock.patch.object(AS, "_seconds", side_effect=lambda p: 6.0 if p.name == "000.wav" else 4.0):
             subs, total, wavs = AS.sentences(self.dir)
         self.assertEqual([s[2] for s in subs], ["Mười hai giờ đêm.", "Anh dùng gì ạ?", "Hạ Vũ hỏi.", "Tuyết rơi.", "Trời sáng."])
         self.assertAlmostEqual(subs[0][0], 0.0)
@@ -41,11 +41,13 @@ class AudioStory(unittest.TestCase):
         self.assertAlmostEqual(total, 10.0 + 2 * AS.GAP)
         self.assertEqual(len(wavs), 2)
 
-    def test_parts_never_split_a_paragraph_and_stay_short(self):
-        paras = ["a" * 500, "b" * 500, "c" * 500, "d" * 100]
-        parts = AS.parts_of(paras)
-        self.assertEqual(parts, [["a" * 500, "b" * 500], ["c" * 500, "d" * 100]])
-        self.assertEqual(AS.parts_of(["x" * 2000]), [["x" * 2000]])   # one long paragraph is still read whole
+    def test_parts_are_short_whole_sentences_of_one_paragraph(self):
+        s1, s2, s3 = "Câu một " + "a" * 150 + ".", "Câu hai " + "b" * 150 + ".", "Ngắn."
+        parts = AS.parts_of([f"{s1} {s2} {s3}", "Đoạn mới."])
+        self.assertEqual(parts, [(s1, AS.BREATH), (f"{s2} {s3}", AS.GAP), ("Đoạn mới.", AS.GAP)])
+        self.assertTrue(all(len(t) <= AS.PART_CHARS for t, _ in parts))
+        long = "x" * 400 + "."
+        self.assertEqual(AS.parts_of([long]), [(long, AS.GAP)])   # a sentence longer than a part is still read whole
 
     def test_subtitles_stay_until_the_next_line_unless_a_long_pause(self):
         out = self.dir / "s.ass"

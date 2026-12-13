@@ -29,8 +29,11 @@ from pathlib import Path
 from .. import config, llm
 
 W, H, FPS, LOOP = 1920, 1080, 25, 20
-GAP = 0.7                      # seconds between two parts of the reading
-PART_CHARS = 1200              # characters read in one ElevenLabs request
+GAP = 0.7                      # seconds between two paragraphs of the reading
+BREATH = 0.3                   # and between two parts of one paragraph
+# characters read in one ElevenLabs request: short, whole sentences (the owner, 2026-12-13: long requests made Flash
+# slip on the tones - "tuyết" read "tuyệt", "mất" read "mật" - while a sentence on its own came out right)
+PART_CHARS = 250
 DEFAULT_VOICE = "650OdfTU3yEYxJJsEO0f"   # "Minh An - Warm & Soothing Storyteller" (Voice Library), close to the source's voice
 DEFAULT_MODEL = "eleven_flash_v2_5"
 # where things are on the channel's picture, as fractions of it (its window panes, the lamp's flame): the repainted
@@ -204,14 +207,23 @@ def credits_left(key: str) -> int:
     return int(s.get("character_limit") or 0) - int(s.get("character_count") or 0)
 
 
-def parts_of(paras: list[str]) -> list[list[str]]:
-    out, cur = [], []
+def parts_of(paras: list[str]) -> list[tuple[str, float]]:
+    """(text, pause after it) of each request: whole sentences of one paragraph, at most PART_CHARS together (a longer
+    sentence alone), the paragraph's last part followed by the longer pause."""
+    out: list[tuple[str, float]] = []
     for p in paras:
-        if cur and sum(len(x) for x in cur) + len(p) > PART_CHARS:
-            out.append(cur)
-            cur = []
-        cur.append(p)
-    return out + ([cur] if cur else [])
+        cur = ""
+        for m in SENTENCE.finditer(p):
+            sent = m.group().strip()
+            if not sent:
+                continue
+            if cur and len(cur) + 1 + len(sent) > PART_CHARS:
+                out.append((cur, BREATH))
+                cur = ""
+            cur = f"{cur} {sent}".strip()
+        if cur:
+            out.append((cur, GAP))
+    return out
 
 
 def voice(paras: list[str], cfg: dict, folder: Path, log=print, tick=lambda f: None) -> list[Path]:
@@ -221,9 +233,9 @@ def voice(paras: list[str], cfg: dict, folder: Path, log=print, tick=lambda f: N
     vid = str(cfg.get("tts_voice") or DEFAULT_VOICE)
     parts = parts_of(paras)
     folder.mkdir(parents=True, exist_ok=True)
-    todo = [k for k in range(len(parts)) if not (folder / f"{k:02d}.json").exists()]
+    todo = [k for k in range(len(parts)) if not (folder / f"{k:03d}.json").exists()]
     if todo:
-        need = sum(len("\n\n".join(parts[k])) for k in todo)
+        need = sum(len(parts[k][0]) for k in todo)
         # measured on the owner's plan (2026-12-13, from the balance before and after): Flash about 0.17 credit a
         # character, v4 more; a margin over that, so a story is never refused while the credits would do
         need = int(need * (0.25 if "flash" in model or "turbo" in model else 1.0))
@@ -232,12 +244,9 @@ def voice(paras: list[str], cfg: dict, folder: Path, log=print, tick=lambda f: N
             raise AudioStoryError(f"ElevenLabs còn {left} credit, cần khoảng {need} để đọc truyện này.")
         log(f"Đọc {len(todo)} phần bằng ElevenLabs ({model}), còn {left} credit, cần khoảng {need}.")
     for n, k in enumerate(todo):
-        text = "\n\n".join(parts[k])
+        text, pause = parts[k]
         body = {"text": text, "model_id": model, "language_code": cfg.get("language") or "vi",
-                "voice_settings": {"stability": 0.6, "similarity_boost": 0.8, "style": 0.0, "use_speaker_boost": True,
-                                   "speed": float(cfg.get("audiostory_speed") or 0.88)},
-                "previous_text": "\n\n".join(parts[k - 1])[-300:] if k else None,
-                "next_text": "\n\n".join(parts[k + 1])[:300] if k + 1 < len(parts) else None}
+                "voice_settings": {"stability": 0.6, "similarity_boost": 0.8, "speed": float(cfg.get("audiostory_speed") or 0.9)}}
         req = urllib.request.Request(f"https://api.elevenlabs.io/v1/text-to-speech/{vid}/with-timestamps?output_format=pcm_24000",
                                      json.dumps(body, ensure_ascii=False).encode("utf-8"), {"xi-api-key": key, "Content-Type": "application/json"})
         try:
@@ -245,11 +254,11 @@ def voice(paras: list[str], cfg: dict, folder: Path, log=print, tick=lambda f: N
         except urllib.error.HTTPError as e:
             raise AudioStoryError(f"ElevenLabs từ chối phần {k + 1}: {e.read()[:300].decode('utf-8', 'replace')}") from e
         pcm = base64.b64decode(d["audio_base64"])
-        subprocess.run([config.find_tool("ffmpeg"), "-v", "error", "-y", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", "-", str(folder / f"{k:02d}.wav")],
+        subprocess.run([config.find_tool("ffmpeg"), "-v", "error", "-y", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", "-", str(folder / f"{k:03d}.wav")],
                        input=pcm, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        (folder / f"{k:02d}.json").write_text(json.dumps({"text": text, "alignment": d.get("alignment")}, ensure_ascii=False), encoding="utf-8")
+        (folder / f"{k:03d}.json").write_text(json.dumps({"text": text, "pause": pause, "alignment": d.get("alignment")}, ensure_ascii=False), encoding="utf-8")
         tick((n + 1) / len(todo))
-    return [folder / f"{k:02d}.wav" for k in range(len(parts))]
+    return [folder / f"{k:03d}.wav" for k in range(len(parts))]
 
 
 # ------------------------------------------------------------------------------------------------ 5. the video
@@ -262,10 +271,11 @@ def _seconds(p: Path) -> float:
 SENTENCE = re.compile(r'[^.?!…\n]+[.?!…]*["”]?')
 
 
-def sentences(folder: Path) -> tuple[list[list], float, list[Path]]:
-    """[[start, end, sentence]] over the whole reading, its length (parts joined with GAP) and the parts' files."""
+def sentences(folder: Path) -> tuple[list[list], float, list[tuple[Path, float]]]:
+    """[[start, end, sentence]] over the whole reading, its length (each part followed by its pause) and the parts'
+    (file, pause after it)."""
     subs, t0, wavs = [], 0.0, []
-    for p in sorted(folder.glob("[0-9][0-9].json")):
+    for p in sorted(folder.glob("[0-9][0-9]*.json")):
         d = json.loads(p.read_text(encoding="utf-8"))
         al = d.get("alignment") or {}
         chars, st, en = al.get("characters") or [], al.get("character_start_times_seconds") or [], al.get("character_end_times_seconds") or []
@@ -279,8 +289,9 @@ def sentences(folder: Path) -> tuple[list[list], float, list[Path]]:
             b = m.end() - 1
             subs.append([round(t0 + st[a], 3), round(t0 + en[b], 3), s])
         wav = p.with_suffix(".wav")
-        wavs.append(wav)
-        t0 += _seconds(wav) + GAP
+        pause = float(d.get("pause", GAP))
+        wavs.append((wav, pause))
+        t0 += _seconds(wav) + pause
     return subs, t0, wavs
 
 
@@ -348,10 +359,12 @@ def render(proj: Path, log=print) -> float:
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     subs, total, wavs = sentences(proj / "voice")
     total += 2.5
-    gap = proj / "_gap.wav"
-    subprocess.run([ff, "-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", str(GAP), str(gap)], check=True, creationflags=flags)
+    gaps = {}
+    for pause in sorted({p for _, p in wavs}):
+        gaps[pause] = proj / f"_gap{int(pause * 1000)}.wav"
+        subprocess.run([ff, "-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", str(pause), str(gaps[pause])], check=True, creationflags=flags)
     lst = proj / "_concat.txt"
-    lst.write_text("".join(f"file '{w.as_posix()}'\nfile '{gap.as_posix()}'\n" for w in wavs), encoding="utf-8")
+    lst.write_text("".join(f"file '{w.as_posix()}'\nfile '{gaps[p].as_posix()}'\n" for w, p in wavs), encoding="utf-8")
     subprocess.run([ff, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-af", "apad=pad_dur=2.5,loudnorm=I=-20:TP=-2:LRA=9",
                     "-ar", "48000", "-ac", "2", str(proj / "narration.wav")], check=True, creationflags=flags)
     (proj / "subs.json").write_text(json.dumps(subs, ensure_ascii=False), encoding="utf-8")
@@ -369,7 +382,7 @@ def render(proj: Path, log=print) -> float:
     subprocess.run([ff, "-v", "error", "-y", "-stream_loop", "-1", "-i", "loop.mp4", "-i", "narration.wav", "-vf", fade,
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", "-r", str(FPS), *common, "teaser_src.mp4"],
                    check=True, cwd=str(proj), creationflags=flags)
-    for f in (gap, lst):
+    for f in (*gaps.values(), lst):
         f.unlink(missing_ok=True)
     return total
 
