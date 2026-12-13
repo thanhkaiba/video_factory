@@ -46,9 +46,9 @@ def source(root: Path, rel: str) -> Path:
     return f
 
 
-def _target(root: Path, f: Path, w: int) -> Path:
+def _target(root: Path, f: Path, w: int, cache: Path | None = None) -> Path:
     rel = f.relative_to(root.resolve()).as_posix().replace("/", "__")
-    return root / "_thumbs" / f"{rel}.w{w}.webp"
+    return (cache or root / "_thumbs") / f"{rel}.w{w}.webp"
 
 
 def _frame(clip: Path, out: Path) -> None:
@@ -64,12 +64,13 @@ def _frame(clip: Path, out: Path) -> None:
     raise RuntimeError("Không lấy được khung hình của clip.")
 
 
-def thumb(root: Path, rel: str, w=480) -> Path:
-    """The thumbnail of root/rel at width(w), made now when it is missing or older than its picture."""
+def thumb(root: Path, rel: str, w=480, cache: Path | None = None) -> Path:
+    """The thumbnail of root/rel at width(w), made now when it is missing or older than its picture. cache: where the
+    thumbnails are kept, when not in root/_thumbs (a folder the app does not own, like a Flow episode's)."""
     from PIL import Image
 
     f, w = source(root, rel), width(w)
-    out = _target(root, f, w)
+    out = _target(root, f, w, cache)
     mt = f.stat().st_mtime
     with _lock:
         if out.exists() and abs(out.stat().st_mtime - mt) < 0.001:

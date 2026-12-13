@@ -19,10 +19,13 @@ class ClipCause(unittest.TestCase):
     def test_check_rejects_a_thing_moving_by_itself_even_when_asked(self):
         self.assertIn("EVEN WHEN the intended motion asks for it", inspect.getsource(script._check_clip))   # the prompt, under check_clip's time limit
 
-    def test_owner_flag_during_the_clip_step_is_learned(self):
+    def test_owner_flag_during_the_clip_step_is_learned_only_when_asked(self):
+        # a flag becomes a rule for the channel's later clips only when the owner ticked "Học thành luật chung" (its
+        # mark carries learn: true); every flag learned channel-wide turned scene-only words into rules (2026-12-12)
         src = inspect.getsource(jobs)
         at = src.index("def take_flags")
-        self.assertIn('clip_rules[:] = learn.add_owner_faults(ch, [n_ for n_ in mine.values() if n_], "clip")', src[at:at + 2500])
+        self.assertIn('clip_rules[:] = learn.add_owner_faults(ch, [n_ for j, n_ in mine.items() if n_ and j in taught], "clip")', src[at:at + 3000])
+        self.assertIn('if mk.get("learn")', src[at:at + 3000])
 
     def test_clip_faults_kept_apart_from_picture_faults(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(learn.config, "DATA", Path(d)):

@@ -44,7 +44,7 @@
   function render(el, vid, step) {
     clearInterval(S?.timer);
     S = { vid, step: TABS.some(([k]) => k === step) ? step : "final", data: null, cur: -1, filter: localStorage.getItem("vf-sc-filter") || "all", el, timer: null, sig: "" };
-    el.innerHTML = `<section class="sc" aria-label="Duyệt từng cảnh"><div class="sc-top card"><div class="sc-title"><h2 id="sc-h">Duyệt từng cảnh</h2><a class="btn small" href="#/home" id="sc-video">Trang video</a></div>
+    el.innerHTML = `<section class="sc" aria-label="Duyệt từng cảnh"><div class="sc-top card"><div class="sc-title"><h2 id="sc-h">Duyệt từng cảnh</h2><span class="row"><a class="btn small" href="#/duyet/${vid}" title="Từng ảnh, từng clip một: vuốt trái duyệt, vuốt phải báo lỗi">Duyệt nhanh</a><a class="btn small" href="#/home" id="sc-video">Trang video</a></span></div>
       <nav class="sc-tabs" aria-label="Bước">${TABS.map(([k, t]) => `<a href="#/review/${vid}?step=${k}" ${k === S.step ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav>
       <div id="sc-gate"></div>
       <div class="sc-filters seg" role="group" aria-label="Lọc cảnh">${FILTERS.map(([k, t]) => `<button type="button" data-f="${k}" aria-pressed="${S.filter === k}">${t} <span class="sc-n" data-n="${k}"></span></button>`).join("")}</div></div>

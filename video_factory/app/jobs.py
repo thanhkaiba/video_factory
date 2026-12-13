@@ -1409,18 +1409,23 @@ def _pictures_gate(vid: int, ch: dict, sb: dict, log, idle=None) -> None:
     for i, sc in enumerate(scenes):
         audio, img = scene_files(vid, i)
         if img.exists():
-            items.append({"id": str(i), "title": f"Cảnh {i + 1}" + (f" · {', '.join(sc.get('cast') or [])}" if sc.get("cast") else ""),
+            # the id carries the picture's version: a picture drawn again after a note is asked about again
+            items.append({"id": gates.item_id(i, img), "title": f"Cảnh {i + 1}" + (f" · {', '.join(sc.get('cast') or [])}" if sc.get("cast") else ""),
                           "text": sc.get("narration", ""), "kinds": ["image"],
                           "pics": [{"url": f"/files/{vid}/images/{img.name}?t={int(img.stat().st_mtime)}", "label": ""}]})
 
     def fix(notes: dict[str, str]) -> str:
-        pics, voices = {}, {}
+        pics, voices, teach = {}, {}, set()
+        taught = gates.learnable(vid, "pictures")
         for k_, t in notes.items():
-            i_, _, kind = k_.partition("/")
+            i_, _, kind = gates.base_of(k_).partition("/")
             if i_.isdigit() and int(i_) < len(scenes):
                 (voices if kind == "voice" else pics)[int(i_)] = t
+                if kind != "voice" and k_ in taught:
+                    teach.add(int(i_))
         for i, t in pics.items():
-            scenes[i]["owner_fix"] = {"image": t}
+            scenes[i]["owner_fix"] = {"image": t, **({"learn": True} if i in teach else {})}
+            keep_version(scene_files(vid, i)[1], "chu-kenh-bao-sua")   # the "before" of the review pages' before/after
             scene_files(vid, i)[1].unlink(missing_ok=True)
             alt_file(vid, i).unlink(missing_ok=True)
             clip_file(vid, i).unlink(missing_ok=True)
@@ -1436,7 +1441,7 @@ def _pictures_gate(vid: int, ch: dict, sb: dict, log, idle=None) -> None:
                 scene_files(vid, i)[0].unlink(missing_ok=True)
                 scenes[i].pop("paced", None)
                 scenes[i].pop("emoted", None)
-        learn.add_owner_faults(ch, list(pics.values()))
+        learn.add_owner_faults(ch, [t for i, t in pics.items() if i in teach])   # only what the owner asked to learn
         save_storyboard(vid, sb)
         return ", ".join([*(f"ảnh cảnh {i + 1}" for i in sorted(pics)), *(f"giọng cảnh {i + 1}" for i in sorted(voices))])
 
@@ -3352,7 +3357,8 @@ def run_pipeline(vid: int) -> None:
         if n_.get("image") is not None:
             ledger.reset(i)   # the owner asked for it again: its tries start over
             scenes[i]["image_fault"] = str(n_.get("image") or "").strip() or "the owner found it wrong and asked for it again"
-    learn.add_owner_faults(ch, [str(n_.get("image") or "") for n_ in owner.values() if n_.get("image")])
+    # a note becomes a rule for the channel's later pictures only when the owner asked for it ("Học thành luật chung")
+    learn.add_owner_faults(ch, [str(n_.get("image") or "") for n_ in owner.values() if n_.get("image") and n_.get("learn")])
     sb["_owner_faults"] = learn.owner_faults(ch)
     sb["_channel"] = ch["id"]   # (where the picture check's lost arguments are kept: learn.lessons)
     sb["_looks"] = {c["name"]: c.get("look", "") for c in cast.load(ch["id"])}   # for the check of each picture's sides
@@ -3855,7 +3861,10 @@ def run_pipeline(vid: int) -> None:
                     raise
                 except Exception as e:  # noqa: BLE001 - made again from the same motion: still a new try
                     log(f"Chưa viết lại được chuyển động theo góp ý ({e}).")
-            clip_rules[:] = learn.add_owner_faults(ch, [n_ for n_ in mine.values() if n_], "clip")   # the next checks, and the channel's later ones, look for it
+            # the next checks, and the channel's later ones, look for it: only when the owner asked to learn it
+            from . import scenereview
+            taught = {j for st_ in ("clips", "final") for j, mk in scenereview.redo(vid, st_).items() if mk.get("learn")}
+            clip_rules[:] = learn.add_owner_faults(ch, [n_ for j, n_ in mine.items() if n_ and j in taught], "clip")
             for j, n_ in list(mine.items()):
                 if n_:
                     scenes[j]["clip_fault"] = n_
@@ -3882,11 +3891,13 @@ def run_pipeline(vid: int) -> None:
         clip_gate = gates.on(cfg) and not gates.done(vid, "clips")   # the owner's fourth stop: the first two clips
 
         def clips_gate(shown: list[int]) -> None:
-            items = [{"id": str(j), "title": f"Cảnh {j + 1}", "text": scenes[j].get("narration", ""),
+            items = [{"id": gates.item_id(j, clip_file(vid, j)), "title": f"Cảnh {j + 1}", "text": scenes[j].get("narration", ""),
                       "video": f"/files/{vid}/motion/{clip_file(vid, j).name}?t={int(clip_file(vid, j).stat().st_mtime)}"} for j in shown]
 
             def fix(notes: dict[str, str]) -> str:
-                got = {int(k_): t for k_, t in notes.items() if k_.isdigit() and int(k_) < len(scenes)}
+                taught = gates.learnable(vid, "clips")
+                got = {int(gates.base_of(k_)): t for k_, t in notes.items() if gates.base_of(k_).isdigit() and int(gates.base_of(k_)) < len(scenes)}
+                teach = [t for k_, t in notes.items() if k_ in taught]
                 if script.has_key():
                     try:
                         script.apply_owner_fixes(ch, sb, {j: {"clip": t} for j, t in got.items()}, log)
@@ -3897,7 +3908,7 @@ def run_pipeline(vid: int) -> None:
                 for j, t in got.items():
                     scenes[j]["clip_fault"] = t
                     clip_file(vid, j).unlink(missing_ok=True)
-                learn.add_owner_faults(ch, list(got.values()), "clip")
+                learn.add_owner_faults(ch, teach, "clip")   # only what the owner asked to learn
                 save_storyboard(vid, sb)
                 return "làm lại clip " + ", ".join(f"cảnh {j + 1}" for j in sorted(got))
 
@@ -4192,7 +4203,8 @@ def _take_marks(vid: int, sb: dict, log) -> int:
                 sound = True
             if {"image", "clip"} & what:
                 sc["owner_fix"] = {**(sc.get("owner_fix") if isinstance(sc.get("owner_fix"), dict) else {}),
-                                   **{k: note for k in ("image", "clip") if k in what}}
+                                   **{k: note for k in ("image", "clip") if k in what},
+                                   **({"learn": True} if mk.get("learn") else {})}
             done.setdefault(step, []).append(i)
     if not done:
         return 0
