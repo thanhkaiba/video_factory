@@ -64,7 +64,7 @@ def words_for(p: dict, has_picture: bool) -> str:
 
 
 def board(out: Path, names: list[str]) -> None:
-    from PIL import Image, ImageDraw
+    from PIL import Image, ImageDraw, ImageFont
 
     files = [(n, out / f"{slug(n)}.png") for n in names if (out / f"{slug(n)}.png").exists()]
     if not files:
@@ -73,12 +73,16 @@ def board(out: Path, names: list[str]) -> None:
     rows = (len(files) + cols - 1) // cols
     sheet = Image.new("RGB", (W * cols, (H + 30) * rows), "white")
     d = ImageDraw.Draw(sheet)
+    try:   # a font with Vietnamese letters (the default drew "Bà Sửu" as boxes)
+        font = ImageFont.truetype("C:/Windows/Fonts/arial.ttf", 18)
+    except OSError:
+        font = None
     for k, (n, f) in enumerate(files):
         im = Image.open(f).convert("RGB")
         im.thumbnail((W - 10, H - 10))
         x, y = (k % cols) * W, (k // cols) * (H + 30)
         sheet.paste(im, (x + (W - im.width) // 2, y + 5))
-        d.text((x + 8, y + H + 6), n, fill="black")
+        d.text((x + 8, y + H + 4), n, fill="black", font=font)
     sheet.save(out / "board.jpg", quality=90)
 
 
