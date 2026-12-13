@@ -558,6 +558,15 @@ def tidy(plan: dict) -> list[str]:
 
 
 
+_OVERHEAD = re.compile(r"\b(?:canopy|crown|foliage|leaves|branches|roof|eaves?|awning|overhang|pergola|trellis)\b")
+
+
+def overhead(m: dict) -> bool:
+    """A thing over people's heads, not on the ground where they stand: up in the air (lift 1.5 m or more), or a
+    tree's leaves or a roof by its name even when the plan put it at the floor."""
+    return lift(m) >= 1.5 or bool(_OVERHEAD.search(str(m.get("what") or "").lower()))
+
+
 def check(plan: dict, people: list[dict]) -> list[str]:
     """What is impossible in a plan: someone outside the place, inside a tall landmark's footprint, two people on the
     same spot."""
@@ -567,6 +576,8 @@ def check(plan: dict, people: list[dict]) -> list[str]:
         if not (-1 <= p["x"] <= size + 1 and -1 <= p["y"] <= size + 1):
             out.append(f"{p['who']} at ({p['x']:.1f}, {p['y']:.1f}) is outside the place ({size:.0f} m)")
         for m in plan.get("landmarks") or []:
+            if overhead(m):   # a tree's leaves, a roof, an awning: one stands under them (Tập 6: 63 false "inside the banyan canopy" a run)
+                continue
             if float(m.get("h") or 0) > 1.0 and abs(p["x"] - float(m["x"])) < float(m.get("w") or 0) / 2 - .1 \
                     and abs(p["y"] - float(m["y"])) < float(m.get("d") or 0) / 2 - .1:
                 out.append(f"{p['who']} stands inside {m['what']}")

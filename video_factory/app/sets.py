@@ -1814,7 +1814,11 @@ def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9, notes: dict[int, str]
     staged: dict[int, dict] = {}
     # an unnamed person (a guest, a neighbour) keeps one look: drawn from a bare 'villager' each time, the stout guest
     # came and went and the thin guest was drawn as Thảo (Tập 4 scenes 9-16)
-    extras: dict[str, str] = {}
+    extras: dict[str, str] = dict(sets.get("extras") or {}) if notes else {}
+    # the review's notes restage only the parts they are about; every other part keeps the staging it had (Tập 6: one
+    # note on scene 19 sent all 184 scenes through the director again, an hour of calls for one change)
+    prior = {int(k): v for k, v in (sets.get("staged_raw") or {}).items()} if notes else {}
+    redo = {i // STAGE_PART for i in notes}
     log(f"Đạo diễn dàn cảnh trên sơ đồ mặt bằng: {len(scenes)} cảnh, từng phần {STAGE_PART} cảnh nối tiếp nhau.")
 
     def row(i: int) -> str:
@@ -1825,6 +1829,10 @@ def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9, notes: dict[int, str]
 
     for a in range(0, len(scenes), STAGE_PART):
         b = min(len(scenes), a + STAGE_PART) - 1
+        if prior and a // STAGE_PART not in redo and any(i in prior for i in range(a, b + 1)):
+            staged.update({i: prior[i] for i in range(a, b + 1) if i in prior})
+            log(f"Giữ nguyên cảnh {a + 1}-{b + 1} (review không góp ý phần này).")
+            continue
 
         def ask(note: str = "", a: int = a, b: int = b) -> list[dict]:
             done = {i: x for i, x in staged.items() if i < a}

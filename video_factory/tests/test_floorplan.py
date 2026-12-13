@@ -67,6 +67,12 @@ class FloorPlanTest(unittest.TestCase):
         self.assertTrue(any("inside the house" in m for m in msgs))
         self.assertTrue(any("same spot" in m for m in msgs))
 
+    def test_one_stands_under_a_canopy_not_in_a_trunk(self):
+        plan = {"size": 30, "landmarks": [{"what": "banyan canopy", "x": 10, "y": 10, "w": 12, "d": 12, "h": 6, "z": 0},
+                                          {"what": "banyan trunk", "x": 10, "y": 10, "w": 2, "d": 2, "h": 4}]}
+        msgs = floorplan.check(plan, [{"who": "Khoát", "x": 13, "y": 11, "pose": "stand"}, {"who": "Sửu", "x": 10.2, "y": 10.1, "pose": "stand"}])
+        self.assertEqual(msgs, ["Sửu stands inside banyan trunk"])
+
 
 class StagingTest(unittest.TestCase):
     """The staging runs through the scenes: people stay where they were put, a flashback keeps its own staging, a
@@ -143,6 +149,25 @@ class StagingTest(unittest.TestCase):
         ids = [a["id"] for a in self.sb["sets"]["places"][0]["angles"]]
         self.assertTrue(all(k in ids for k in new))   # its picture is drawn with the place's others
         self.assertIn("yard", cams[new[0]]["view"])
+
+    def test_a_review_note_restages_only_its_part(self):
+        """Tập 6: one note on one scene sent all 184 scenes through the director again. Now only the part (STAGE_PART
+        scenes) holding the noted scene is asked; the others keep the staging they had."""
+        from unittest import mock
+        for c in self.plans["yard"]["cams"].values():
+            c.setdefault("view", "the yard")
+        self.sb["sets"].update(plans=self.plans, site={}, staged_raw={str(k): v for k, v in self.staged.items()})
+        asked = []
+
+        def fake_ask(system, content, schema, **k):
+            rows = [int(line.split(":")[0]) for line in content.split("The scenes to stage:\n")[1].splitlines() if line[:1].isdigit()]
+            asked.append(rows)
+            return {"scenes": [{**self.staged.get(i, self.staged[4]), "index": i} for i in rows], "extras": []}
+
+        with mock.patch.object(self.sets, "STAGE_PART", 2), mock.patch("app.pipeline.script._ask", side_effect=fake_ask), \
+                mock.patch("app.pipeline.script._system", return_value=""), mock.patch("app.cast.load", return_value=[]):
+            self.sets.stage({"id": 1, "config": {}}, self.sb, lambda m: None, notes={4: "closer on Bà Nhung"})
+        self.assertEqual(asked, [[4]])   # parts 0-1 and 2-3 kept, only scene 4's part asked again
 
     def test_review_keeps_a_computed_blocking(self):
         from unittest import mock
