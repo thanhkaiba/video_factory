@@ -58,6 +58,8 @@ Tài liệu này cho phiên làm việc sau nắm được luồng làm phim kê
   - `fx`: hiệu ứng trên dòng Hiệu ứng: `fade_in`, `fade_out`, `dip` (qua đen), `flash` (chớp trắng), `text` (chữ giữa khung).
   - `tracks`: mỗi dòng có `lock` (khoá: không sửa được) và `hide` (ẩn hoặc tắt tiếng: không xuất). Ẩn dòng Video thì cảnh dùng ảnh.
   - Mỗi cảnh có thêm `cut_in`: cắt đầu clip (kéo mép trái khối cảnh).
+  - Mỗi cảnh có `layers` (dưới lên trên): `["clip"]`, `["picture"]`, hoặc cả hai (`["picture","clip"]` video trên ảnh, `["clip","picture"]` ảnh trên video). Chưa đặt thì có clip dùng clip, không thì dùng ảnh (`T.layers`). Cảnh nằm ở dòng của thứ nó hiện; thứ có mà không dùng là khung mờ "không dùng". Lớp trên có `top` {x, y, scale, opacity}.
+  - `motion`: ảnh tĩnh chuyển động kiểu gì (`push_in` mặc định, `push_out`, `pan_left`, `pan_right`, `tilt_up`, `tilt_down`, `still`; `tlrender.MOTIONS`).
   - Mỗi bước sửa lưu bản trước vào `timeline/history/undo` (giữ 200 bước), nên hoàn tác và làm lại được.
   - `finish`: logo (x, y, h theo tỉ lệ khung hình, độ rõ), phụ đề (hiện, in cứng, cỡ, vị trí), màu cả phim, độ to lời -16 LUFS, độ to cả phim -14;
   - `publish`: tiêu đề, mô tả, tag, chế độ, id YouTube và Facebook;
@@ -72,6 +74,9 @@ Tài liệu này cho phiên làm việc sau nắm được luồng làm phim kê
 - Lượt mã hoá cuối: màu, lớp chồng (Chồng 1 rồi Chồng 2), hiệu ứng, phụ đề, logo.
 - Dòng bị ẩn không được xuất. Cắt đầu (`cut_in`) được tính cho cả hình, tiếng clip, lời và phụ đề (`T.visible_lines`).
 - Màu (eq/colorbalance), logo (overlay) và phụ đề in cứng (ASS, font Be Vietnam Pro) được làm trong một lượt mã hoá cuối.
+- Phụ đề: mỗi câu được chia thành đoạn ngắn tối đa `finish.subs.chars` ký tự (42), ngắt ở dấu câu nếu được; lời thoại màu `finish.subs.talk` (vàng), lời dẫn trắng.
+- Cảnh hai lớp: cắt lớp dưới và lớp trên riêng, rồi đè lớp trên theo `top`; tiếng lấy từ lớp là clip.
+- `tlrender.short(vid, a, b, mode, x, hook)`: Short 1080x1920 của đoạn a–b. `crop` cắt dọc quanh `x`, `fit` giữ cả khung trên nền mờ; phụ đề to, câu ngắn; câu mở 3 giây đầu; logo giữa trên. Ra `out/short.mp4` + `short.srt`.
 - Ra kèm `video.srt` và `video.fcpxml`, mở được bằng DaVinci (File > Import > Timeline) hoặc Premiere.
 - `export(vid, start=a, end=b)` xuất thử đúng một đoạn. Lưu ý độ to của đoạn thử được đo trên riêng đoạn đó.
 - Đã kiểm chứng trên Tập 5: dài 622.8 s, -14.3 LUFS, 684 dòng phụ đề, trùng với bản ghép tay; mất 7 phút trên máy 1660.
@@ -113,9 +118,13 @@ Mở từ trang video của app, nút "🎞 Timeline".
 | Màu cả ảnh | Sáng, tương phản, đậm màu, ấm/lạnh | tức thì |
 | Sửa bằng lời qua Flow | `edit_image.py`, Nano Banana, 0 credit. Có tô vùng thì chỉ lấy kết quả trong vùng đó (phần còn lại giữ điểm ảnh gốc, mặt không bị đổi). Không tô thì lấy cả ảnh, đưa về cỡ ảnh và xoá dấu sao góc phải dưới | ~1 phút |
 
+**Nhịp:** cảnh dài hơn `finish.pace_max` (6 s) có vạch cam trên dòng và chip "cảnh dài" để lọc.
+
+**Tiếng trên trang:** mỗi câu được chuẩn hoá độ to như bản xuất (việc nền "Chuẩn bị tiếng", lưu ở `timeline/lines`, bản xuất dùng lại). Nhạc và tiếng động theo đúng `gain`, hạ dần khi có lời như bản xuất. Riêng bước loudnorm cuối cả phim thì trang không làm được: muốn nghe đúng hẳn thì "Xuất thử". Dạng sóng hiện trên dòng Lời, Tiếng động, Nhạc (`/wave`, vẽ một lần).
+
 **Hai bảng kéo ra:**
 - "Hoàn thiện": logo, phụ đề, màu cả phim, độ to, chữ đăng bài. Âm lượng nhạc và tiếng động chỉnh ở từng khối.
-- "Đăng": tải video, srt, fcpxml; đăng YouTube (riêng tư mặc định) hoặc Facebook Page; đăng thủ công bằng cách copy tiêu đề, mô tả, tag.
+- "Đăng": thumbnail (khung hình tại đầu phát hoặc ảnh tải lên, tối đa 3 dòng chữ qua `pipeline/thumbnail.compose`; "Đặt lên YouTube" cho video đã đăng), chèn chương vào mô tả (`T.chapters`: từ `chapter` của cảnh, YouTube cần ≥3 chương, mỗi chương ≥10 s), hẹn giờ công khai (`publish_at`), tải video, srt, fcpxml; đăng YouTube (riêng tư mặc định) hoặc Facebook Page; đăng thủ công bằng cách copy tiêu đề, mô tả, tag.
 
 **Việc nặng** (xuất, Flow, đăng) chạy nền, trang tự hỏi tiến độ.
 - Việc Flow giữ **khoá Flow**: mỗi lúc chỉ một Playwright trên Chrome Flow.
@@ -157,6 +166,7 @@ Mở từ trang video của app, nút "🎞 Timeline".
 ## Chưa làm / việc tiếp
 
 - Nút "vẽ ảnh mới trên Flow từ prompt": Flow chỉ có lối sửa ảnh có sẵn (`edit_image.py`). Muốn vẽ từ đầu thì dùng ảnh nơi chốn hoặc phác hoạ làm ảnh gốc (`flowtools/episodes/tap5/still_pictures.py` làm như vậy), cần đưa thành công cụ chung.
+- Đăng bị chặn khi bản xuất cũ hơn timeline (`out/video.sig`) hoặc video đã đăng mà chưa xác nhận đăng lại.
 - Tiếng động tự tìm theo kịch bản (`sfx.find` / MMAudio cho cả tập) chưa nối vào timeline; mới có thêm từng cái bằng tay hoặc bằng prompt.
 - Độ dài file được nhớ ở `data/timeline_lengths.json`, nên lần mở trang đầu sau khi khởi động không phải dò lại hơn 100 clip (trước đó mất 30–50 giây).
 - Đăng Facebook cần kết nối Page của kênh trong Thiết lập (Meta app id/secret hoặc token).

@@ -132,7 +132,7 @@ def test_api_serves_only_its_files():
     bad = c.get(f"/api/timeline/{VID}/file", params={"p": str(TMP / "projects" / str(VID) / "storyboard.json")})
     assert bad.status_code == 403, "a file the timeline does not name is never served"
     r = c.post(f"/api/timeline/{VID}/shot/c002/upload", data={"kind": "picture"}, files={"file": ("x.jpg", open(TMP / "p.png", "rb"), "image/jpeg")})
-    assert r.status_code == 200 and r.json()["shots"][1]["media"] == "picture"
+    assert r.status_code == 200 and "picture" in r.json()["shots"][1]["layers"] and r.json()["shots"][1]["top_play"]
     assert c.get(f"/api/timeline/{VID}/thumb/c002").status_code == 200
 
 
@@ -187,9 +187,41 @@ def test_editing_rows():
     assert abs(after["sau"] - (before["sau"] - 0.5)) < 0.05 and after["truoc"] == before["truoc"], (before, after)
 
 
+def test_layers_subs_short():
+    """A shot showing a picture over its clip, short coloured cues, chapters, still motions, a Short, a waveform."""
+    T.edit(VID, "track", {"track": "vid", "hide": False})
+    T.edit(VID, "track", {"track": "music", "hide": False})
+    d = T.get(VID)
+    s = d["shots"][-1]
+    clip = TMP / "c.mp4"
+    _ff("-f", "lavfi", "-i", "testsrc=s=640x360:r=24:d=4", "-f", "lavfi", "-i", "sine=frequency=500:duration=4", "-shortest", "-pix_fmt", "yuv420p", str(clip))
+    T.add_version(VID, s["id"], "clip", clip, "upload")
+    T.add_version(VID, s["id"], "picture", TMP / "p.png", "upload")
+    assert T.layers(T.shot(T.get(VID), s["id"])) == ["clip"], "a shot with a clip shows its clip"
+    T.edit(VID, "layers", {"sid": s["id"], "layers": ["clip", "picture"], "top": {"scale": 0.3}})
+    d = T.get(VID)
+    assert T.layers(T.shot(d, s["id"])) == ["clip", "picture"] and T.top(T.shot(d, s["id"]), d)[2]["scale"] == 0.3
+    T.edit(VID, "motion", {"sid": d["shots"][0]["id"], "motion": "pan_left"})
+    assert tlrender._chunks("Một hai ba bốn, năm sáu bảy tám chín mười mười một mười hai.", 30)[0] == "Một hai ba bốn,"
+    assert all(len(c) <= 38 for c in tlrender._chunks("chữ " * 40, 30))
+    r = tlrender.export(VID, log=lambda m: None)
+    assert abs(r["seconds"] - T.layout(T.get(VID))) < 0.15
+    sh = tlrender.short(VID, 0.0, 3.0, "fit", 0.5, "Câu mở", log=lambda m: None)
+    w, h = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height", "-of", "csv=p=0", sh["file"]],
+                          capture_output=True, text=True).stdout.strip().split(",")[:2]
+    assert (int(w), int(h)) == (1080, 1920) and abs(sh["seconds"] - 3.0) < 0.2
+    assert tlrender.waveform(TMP / "tone.wav", TMP / "w").exists()
+    d = T.get(VID)
+    for i, x in enumerate(d["shots"]):
+        x["chapter"] = ["Một", "Hai", "Ba"][min(i, 2)]
+    assert T.chapters(d) == [] or T.chapters(d)[0][0] == 0.0, "chapters shorter than 10 s are not offered"
+    txt = T.with_chapters("Mô tả\n0:00 Cũ\n1:00 Cũ hơn", [(0.0, "A"), (75.0, "B"), (130.0, "C")])
+    assert txt == "Mô tả\n\n0:00 A\n1:15 B\n2:10 C", txt
+
+
 if __name__ == "__main__":
     try:
-        for f in (test_build_from_script, test_versions_and_verdicts, test_picture_tools, test_export_and_preview, test_editing_rows, test_api_serves_only_its_files):
+        for f in (test_build_from_script, test_versions_and_verdicts, test_picture_tools, test_export_and_preview, test_editing_rows, test_layers_subs_short, test_api_serves_only_its_files):
             f()
             print("PASS", f.__name__)
     finally:

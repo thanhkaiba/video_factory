@@ -37,6 +37,18 @@ def _url(vid: int, f: str) -> str:
     return f"/api/timeline/{vid}/file?p={urllib.parse.quote(str(Path(f)))}"
 
 
+def _play(vid: int, s0: dict, kind: str, m) -> list[dict]:
+    """What the player plays for one layer of a shot, from the head of its media (the trim is applied by the page)."""
+    cut = float(s0.get("cut_in") or 0)
+    if kind == "clip":
+        return [{"src": _url(vid, p.get("file") or p.get("image")), "image": bool(p.get("image")), "dur": p["dur"], "gain": p.get("gain", 1.0),
+                 "asrc": _url(vid, p["asrc"]) if p.get("asrc") else "", "ass": p.get("ass") or 0} for p in (m.get("parts") or [])] \
+            or [{"src": _url(vid, m["file"]), "image": False, "dur": T.src_len(s0) or cut + float(s0["dur"]), "gain": (s0.get("sound") or {}).get("gain", 1.0), "asrc": "", "ass": 0}]
+    if kind in ("picture", "sketch"):
+        return [{"src": _url(vid, m), "image": True, "dur": cut + float(s0["dur"])}]
+    return []
+
+
 def _view(vid: int, doc: dict) -> dict:
     """The timeline as the page needs it: start times, each shot's media for the player (the Video row hidden: the
     picture), its picture and clip rows apart, its lines after its trim, every item's file address and length."""
@@ -54,15 +66,15 @@ def _view(vid: int, doc: dict) -> dict:
         s["pic_thumb"] = f"/api/timeline/{vid}/thumb/{s['id']}?kind=picture&k={k}"
         s["clip_thumb"] = f"/api/timeline/{vid}/thumb/{s['id']}?kind=clip&k={k}"
         s["src_len"] = T.src_len(s0)
-        cut = float(s0.get("cut_in") or 0)
-        if kind == "clip":
-            s["play"] = [{"src": _url(vid, p.get("file") or p.get("image")), "image": bool(p.get("image")), "dur": p["dur"], "gain": p.get("gain", 1.0),
-                          "asrc": _url(vid, p["asrc"]) if p.get("asrc") else "", "ass": p.get("ass") or 0} for p in (m.get("parts") or [])] \
-                or [{"src": _url(vid, m["file"]), "image": False, "dur": T.src_len(s0) or cut + s["dur"], "gain": (s.get("sound") or {}).get("gain", 1.0), "asrc": "", "ass": 0}]
-        elif kind in ("picture", "sketch") and not doc["tracks"]["pic"]["hide"]:
-            s["play"] = [{"src": _url(vid, m), "image": True, "dur": cut + s["dur"]}]
-        else:
-            s["play"] = []
+        s["play"] = _play(vid, s0, kind, m)
+        s["layers"] = T.layers(s0, doc)
+        s["layers_set"] = s0.get("layers")
+        up = T.top(s0, doc)
+        s["top"] = dict(T.TOP, **(s0.get("top") or {}))
+        s["top_kind"] = up[0] if up else ""
+        s["top_play"] = _play(vid, s0, up[0], up[1]) if up else []
+        s["motion"] = s0.get("motion") or "push_in"
+        s["long"] = float(s0["dur"]) > float(doc["finish"].get("pace_max") or 6)
         if s.get("sketch"):
             s["sketch_url"] = _url(vid, s["sketch"])
         for kk in ("picture", "clip"):
@@ -73,20 +85,39 @@ def _view(vid: int, doc: dict) -> dict:
         for l in s["lines"] + s["all_lines"]:
             l["url"] = _url(vid, l["wav"]) if l.get("wav") else ""
     heard = tlrender.lines_heard(doc)
-    out["voice"] = [{"at": l["at"], "url": _url(vid, l["wav"]), "dur": l["dur"], "skip": l["skip"], "shot": l["shot"],
-                     "narr": any(x.get("narr") and x.get("wav") == l["wav"] for x in T.shot(doc, l["shot"])["lines"])} for l in heard]
+    line_d, lufs = T.work(vid) / "lines", float(doc["finish"].get("narr_lufs") or -16)
+    out["voice"], missing = [], 0
+    for l in heard:   # the levelled line when it is made (it sounds as in the export), else the recording itself
+        lv = tlrender.levelled(l["wav"], line_d, lufs)
+        missing += lv is None
+        out["voice"].append({"at": l["at"], "url": _url(vid, str(lv or l["wav"])), "dur": l["dur"], "skip": l["skip"], "shot": l["shot"], "levelled": bool(lv), "full": T.seconds(l["wav"]),
+                             "narr": any(x.get("narr") and x.get("wav") == l["wav"] for x in T.shot(doc, l["shot"])["lines"])})
+    if missing and not any(x["kind"] == "voices" and x["state"] == "running" for x in tltasks.running(vid)):
+        def level_all(log, tick, heard=heard):
+            line_d.mkdir(exist_ok=True)
+            for i, l in enumerate(heard):
+                tlrender._line(l["wav"], line_d, lufs)
+                tick((i + 1) / len(heard))
+            return {"lines": len(heard)}
+        tltasks.start("voices", vid, level_all)
+    out["voices_ready"] = not missing
+    out["cues"] = tlrender.subtitles(doc)
+    out["chapters"] = T.chapters(doc)
+    th = (doc.get("publish") or {}).get("thumbnail")
+    out["publish"]["thumbnail_url"] = _url(vid, th) if th and Path(th).exists() else ""
     out["total"] = total
     out["summary"] = T.summary(doc)
     for e in out["audio"]:
         e["url"] = _url(vid, e["file"])
         e["len"] = T.audio_len(e)
+        e["full"] = T.seconds(e["file"])
     for o in out["overlays"]:
         o["url"] = _url(vid, o["file"])
     mark = tlrender.badge(doc) if doc["finish"]["watermark"].get("on") else None
     out["finish"]["watermark"]["url"] = _url(vid, str(mark)) if mark else ""
     exp = T.work(vid) / "out"
     out["exports"] = {kk: (_url(vid, str(exp / f)) if (exp / f).exists() else "") for kk, f in
-                      (("video", "video.mp4"), ("srt", "video.srt"), ("fcpxml", "video.fcpxml"), ("preview", "preview.mp4"))}
+                      (("video", "video.mp4"), ("srt", "video.srt"), ("fcpxml", "video.fcpxml"), ("preview", "preview.mp4"), ("short", "short.mp4"))}
     sig = exp / "video.sig"
     out["export_fresh"] = bool(out["exports"]["video"]) and sig.exists() and sig.read_text(encoding="utf-8").strip() == tlrender.cut_sig(doc)
     out["tasks"] = tltasks.running(vid)
@@ -388,7 +419,9 @@ def publish(vid: int, body: dict):
             cfg = dict(ch.get("config") or {}, privacy=body.get("privacy") or pub.get("privacy") or "private")
             cfg.setdefault("language", "vi")
             srt = T.work(vid) / "out" / "video.srt"
-            yid = youtube.upload(v["channel_id"], out, pub["title"], pub["description"], pub["tags"], cfg, None, None, srt if srt.exists() else None, log=log, tick=tick)
+            th = Path(pub["thumbnail"]) if pub.get("thumbnail") and Path(pub["thumbnail"]).exists() else None
+            when = body.get("publish_at") or None   # RFC 3339 (UTC): the video stays private until then
+            yid = youtube.upload(v["channel_id"], out, pub["title"], pub["description"], pub["tags"], cfg, when, th, srt if srt.exists() else None, log=log, tick=tick)
             d = T.get(vid); d["publish"]["youtube_id"] = yid; T.save(vid, d)
             log(f"Đã đăng: https://youtu.be/{yid}")
             return {"youtube_id": yid, "url": f"https://youtu.be/{yid}"}
@@ -567,3 +600,95 @@ def generate(vid: int, body: dict):
         return {"file": str(f)}
 
     return tltasks.start(f"make_{what}", vid, run)
+
+
+@router.post("/api/timeline/{vid}/short")
+def make_short(vid: int, body: dict):
+    """A 9:16 Short of the stretch start..end (crop around x, or the whole picture over a blur), with a hook line."""
+    from .pipeline import tlrender
+
+    a, b = float(body.get("start") or 0), float(body.get("end") or 0)
+    if b - a < 3:
+        raise HTTPException(400, "Đặt điểm I và O (dài ít nhất 3 giây) cho đoạn làm Short")
+    if b - a > 180:
+        raise HTTPException(400, "Short dài tối đa 3 phút")
+    return tltasks.start("short", vid, lambda log, tick: tlrender.short(vid, a, b, body.get("mode") or "crop", float(body.get("x", 0.5)),
+                                                                        str(body.get("hook") or "")[:80], log, tick))
+
+
+@router.get("/api/timeline/{vid}/wave")
+def wave(vid: int, p: str):
+    """The waveform picture of a sound on the timeline (drawn once)."""
+    from . import tllibrary
+    from .pipeline import tlrender
+
+    doc = _doc(vid)
+    f = Path(p)
+    if not f.is_file() or not (str(f) in T.files_of(doc) or tllibrary.allowed(doc, f)):
+        raise HTTPException(403, "Không phải file của timeline")
+    return FileResponse(tlrender.waveform(f, T.work(vid) / "thumbs" / "wave"), headers={"Cache-Control": "max-age=86400"})
+
+
+@router.post("/api/timeline/{vid}/thumbnail")
+async def thumbnail(vid: int, at: float = Form(-1.0), lines: str = Form("[]"), highlight: str = Form(""), layout: str = Form(""),
+                    file: UploadFile | None = File(None)):
+    """The video's thumbnail: a frame of the video (at, seconds) or a picture from the computer, with up to three lines
+    of big text (app.pipeline.thumbnail.compose, the same maker the app's own thumbnails use). Every one is kept."""
+    from .pipeline import thumbnail as TH, tlrender
+
+    doc = _doc(vid)
+    d = T.work(vid) / "thumbnail"
+    d.mkdir(exist_ok=True)
+    n = len(list(d.glob("thumb_*.jpg"))) + 1
+    if file is not None and file.filename:
+        bg = d / f"bg_{n:02d}{Path(file.filename).suffix.lower() or '.png'}"
+        with bg.open("wb") as f:
+            shutil.copyfileobj(file.file, f)
+    elif at >= 0:
+        try:
+            bg = tlrender.thumb_frame(doc, at, d / f"bg_{n:02d}")
+        except (ValueError, RuntimeError) as e:
+            raise HTTPException(400, str(e)) from e
+    else:
+        raise HTTPException(400, "Chọn khung hình hoặc tải ảnh lên")
+    out = d / f"thumb_{n:02d}.jpg"
+    try:
+        words = [str(x) for x in json.loads(lines or "[]")][:3]
+    except ValueError:
+        words = []
+    TH.compose(bg, out, words, highlight, "vi", "16:9", layout=layout)
+    doc = T.get(vid)
+    doc["publish"]["thumbnail"] = str(out)
+    T.save(vid, doc)
+    return _view(vid, T.get(vid))
+
+
+@router.post("/api/timeline/{vid}/thumbnail/youtube")
+def thumbnail_youtube(vid: int):
+    """The chosen thumbnail onto the video already on YouTube."""
+    from . import db
+    from .pipeline import youtube
+
+    doc = _doc(vid)
+    th, yid = doc["publish"].get("thumbnail"), doc["publish"].get("youtube_id")
+    if not th or not Path(th).exists() or not yid:
+        raise HTTPException(400, "Cần có thumbnail và video đã đăng YouTube")
+    v = db.get_video(vid)
+
+    def run(log, tick):
+        youtube.set_thumbnail(v["channel_id"], yid, Path(th))
+        log("Đã đặt thumbnail lên YouTube")
+        return {"youtube_id": yid}
+
+    return tltasks.start("yt_thumbnail", vid, run)
+
+
+@router.post("/api/timeline/{vid}/chapters")
+def put_chapters(vid: int):
+    """The video's chapters written into its description (an older list replaced)."""
+    doc = _doc(vid)
+    ch = T.chapters(doc)
+    if not ch:
+        raise HTTPException(400, "Chưa đủ chương cho YouTube: cần từ 3 chương, mỗi chương từ 10 giây")
+    T.set_finish(vid, {"publish": {"description": T.with_chapters(doc["publish"].get("description") or "", ch)}})
+    return _view(vid, T.get(vid))

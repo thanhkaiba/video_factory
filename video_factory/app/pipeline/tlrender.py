@@ -68,13 +68,11 @@ def _write(f: Path, a: np.ndarray) -> None:
         w.writeframes((np.clip(a, -1, 1) * 32767).astype(np.int16).tobytes())
 
 
-def _parts(s: dict, doc: dict) -> list[dict]:
-    """What a shot is cut from, after its trim: the stretch of its clip's parts (or the clip whole) from `cut_in` for
-    `dur` seconds (`skip` into each), else its picture, else its sketch, else black. A hidden row gives way to the one
-    under it; a clip shorter than the shot holds its last frame."""
-    kind, m = T.media(s, doc)
-    if kind in ("picture", "sketch") and ((doc.get("tracks") or {}).get("pic") or {}).get("hide"):
-        kind = "none"
+def _parts(s: dict, doc: dict, layer: tuple | None = None) -> list[dict]:
+    """What a shot (its bottom layer, or `layer`: (kind, media)) is cut from, after its trim: the stretch of its
+    clip's parts (or the clip whole) from `cut_in` for `dur` seconds (`skip` into each), or its picture (or sketch),
+    or black. A clip shorter than the shot holds its last frame."""
+    kind, m = layer or T.media(s, doc)
     dur, cut = float(s["dur"]), float(s.get("cut_in") or 0)
     if kind == "clip":
         src = [dict(p) for p in m["parts"]] if m.get("parts") else \
@@ -94,32 +92,80 @@ def _parts(s: dict, doc: dict) -> list[dict]:
             out[-1]["dur"] = round(out[-1]["dur"] + left, 3)
         return out or [{"black": True, "dur": dur}]
     if kind in ("picture", "sketch"):
-        return [{"image": m, "dur": dur}]
+        return [{"image": m, "dur": dur, "motion": s.get("motion") or "push_in"}]
     return [{"black": True, "dur": dur}]
 
 
+# how a still picture moves over its shot (owner, 2026-12-13: stills choose their motion): zoom from -> to, and where
+# the window travels (x, y: 0 left/top .. 1 right/bottom, from -> to)
+MOTIONS = {"push_in": ((1.0, 1.08), (0.5, 0.5), (0.5, 0.5)), "push_out": ((1.08, 1.0), (0.5, 0.5), (0.5, 0.5)),
+           "pan_left": ((1.08, 1.08), (1.0, 0.0), (0.5, 0.5)), "pan_right": ((1.08, 1.08), (0.0, 1.0), (0.5, 0.5)),
+           "tilt_up": ((1.08, 1.08), (0.5, 0.5), (1.0, 0.0)), "tilt_down": ((1.08, 1.08), (0.5, 0.5), (0.0, 1.0)),
+           "still": ((1.0, 1.0), (0.5, 0.5), (0.5, 0.5))}
+
+
+def _zoompan(motion: str, n: int, W: int, H: int, fps: int) -> str:
+    (z0, z1), (x0, x1), (y0, y1) = MOTIONS.get(motion) or MOTIONS["push_in"]
+    k = f"(on/{max(1, n - 1)})"
+    z = f"({z0}+({z1 - z0})*{k})"
+    return (f"zoompan=z='{z}':x='(iw-iw/zoom)*({x0}+({x1 - x0})*{k})':y='(ih-ih/zoom)*({y0}+({y1 - y0})*{k})'"
+            f":d={n}:s={W}x{H}:fps={fps}")
+
+
 def _seg(s: dict, doc: dict, d: Path, W: int, H: int, fps: int) -> Path:
-    """One shot cut to its whole frames, W x H at fps, with its own sound (silence for a picture). Kept by key: a shot
-    whose inputs did not change is not cut again."""
-    parts = _parts(s, doc)
-    own = (s.get("sound") or {}).get("own", True)
-    key = _sig([p.get("file") or p.get("image") or "" for p in parts], [p.get("asrc") or "" for p in parts], parts, own, W, H, fps, 3)
+    """One shot cut to its whole frames, W x H at fps, with its own sound (silence for a picture); a shot of two
+    layers gets its upper one laid over, where and as big as the owner placed it, the sound from the clip. Kept by
+    key: a shot whose inputs did not change is not cut again."""
+    up = T.top(s, doc)
+    base = _cut(s, doc, d, W, H, fps, None, "" if not up else "b")
+    if not up:
+        return base
+    kind, m, place = up
+    upper = _cut(s, doc, d, W, H, fps, (kind, m), "t")
+    key = _sig(base.name, upper.name, place)
     dst = d / f"{s['id']}_{key}.mp4"
     if dst.exists():
         return dst
-    for old in d.glob(f"{s['id']}_*.mp4"):
-        old.unlink(missing_ok=True)
+    _drop_old(d, s["id"])
+    w = max(2, round(W * float(place["scale"]) / 2) * 2)
+    audio = "1:a" if kind == "clip" else "0:a"
+    n = max(1, round(float(s["dur"]) * fps))
+    _ff(["-i", str(base), "-i", str(upper), "-filter_complex",
+         f"[1:v]scale={w}:-2,format=rgba,colorchannelmixer=aa={float(place['opacity']):.2f}[u];"
+         f"[0:v][u]overlay=x={round(W * float(place['x']))}:y={round(H * float(place['y']))},format=yuv420p[v]",
+         "-map", "[v]", "-map", audio, "-frames:v", str(n), "-c:v", "libx264", "-crf", "17", "-preset", "medium", "-c:a", "aac", "-b:a", "192k",
+         "-ar", str(SR), str(dst)])
+    return dst
+
+
+def _drop_old(d: Path, name: str) -> None:
+    """An earlier cut of this shot (or layer) goes; another shot's (s003_2 next to s003) or layer's never does."""
+    for old in d.glob(f"{name}_*.mp4"):
+        if all(c in "0123456789abcdef" for c in old.stem[len(name) + 1:]):
+            old.unlink(missing_ok=True)
+
+
+def _cut(s: dict, doc: dict, d: Path, W: int, H: int, fps: int, layer: tuple | None, tag: str) -> Path:
+    """One layer of a shot cut to its whole frames (tag: "" a one-layer shot, "b" / "t" the bottom / top of two)."""
+    parts = _parts(s, doc, layer)
+    own = (s.get("sound") or {}).get("own", True)
+    key = _sig([p.get("file") or p.get("image") or "" for p in parts], [p.get("asrc") or "" for p in parts], parts, own, W, H, fps, 4)
+    name = f"{s['id']}{'_' + tag if tag else ''}"
+    dst = d / f"{name}_{key}.mp4"
+    if dst.exists():
+        return dst
+    _drop_old(d, name)
     tmp = []
     big = f"{W * 2}:{H * 2}"
     for j, p in enumerate(parts):
-        t = d / f"_tmp_{s['id']}_{j}.mp4"
+        t = d / f"_tmp_{name}_{j}.mp4"
         n = max(1, round(float(p["dur"]) * fps))
         enc = ["-frames:v", str(n), "-t", f"{n / fps:.4f}", "-c:v", "libx264", "-crf", "17", "-preset", "medium", "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), str(t)]
         if p.get("black"):
             _ff(["-f", "lavfi", "-i", f"color=c=black:s={W}x{H}:r={fps}", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v", "-map", "1:a", "-pix_fmt", "yuv420p", *enc])
         elif p.get("image"):   # a slow push-in, 1.0 -> 1.06, centred
             _ff(["-loop", "1", "-i", str(p["image"]), "-f", "lavfi", "-t", f"{n / fps:.4f}", "-i", "anullsrc=r=48000:cl=stereo", "-filter_complex",
-                 f"[0]scale={big}:force_original_aspect_ratio=increase,crop={big},zoompan=z='1+0.06*on/{n}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={n}:s={W}x{H}:fps={fps},setsar=1,format=yuv420p[v]",
+                 f"[0]scale={big}:force_original_aspect_ratio=increase,crop={big},{_zoompan(p.get('motion') or 'push_in', n, W, H, fps)},setsar=1,format=yuv420p[v]",
                  "-map", "[v]", "-map", "1:a", *enc])
         else:
             gain = float(p.get("gain", 1.0)) if own else 0.0
@@ -136,7 +182,7 @@ def _seg(s: dict, doc: dict, d: Path, W: int, H: int, fps: int) -> Path:
     if len(tmp) == 1:
         tmp[0].replace(dst)
     else:
-        lst = d / f"_tmp_{s['id']}.txt"
+        lst = d / f"_tmp_{name}.txt"
         lst.write_text("".join(f"file '{t.as_posix()}'\n" for t in tmp), encoding="utf-8")
         _ff(["-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(dst)])
         for t in tmp:
@@ -149,6 +195,15 @@ def _has_audio(f: Path) -> bool:
     r = subprocess.run([config.find_tool("ffprobe") or "ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", str(f)],
                        capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     return bool(r.stdout.strip())
+
+
+def levelled(wav: str, d: Path, lufs: float) -> Path | None:
+    """The levelled copy of a line if it was made already (the page plays it, so it sounds as the export will)."""
+    src = Path(wav)
+    if not src.is_file():
+        return None
+    dst = d / f"{src.stem}_{_sig(src, lufs)}.wav"
+    return dst if dst.exists() else None
 
 
 def _line(wav: str, d: Path, lufs: float) -> Path | None:
@@ -171,8 +226,7 @@ def lines_heard(doc: dict) -> list[dict]:
         return []
     out = []
     for s in doc["shots"]:
-        kind, _ = T.media(s, doc)
-        speaks = kind == "clip" and (s.get("sound") or {}).get("own", True)
+        speaks = "clip" in T.layers(s, doc) and (s.get("sound") or {}).get("own", True)
         for l in T.visible_lines(s):
             if l.get("wav") and (l.get("narr") or not speaks):
                 out.append({"wav": l["wav"], "at": s["start"] + float(l["at"]), "skip": l["skip"], "dur": l["dur"], "shot": s["id"]})
@@ -186,7 +240,9 @@ def _ass(doc: dict, subs: list[tuple], f: Path, W: int, H: int) -> None:
     def ts(t: float) -> str:
         cs = int(round(t * 100)); h, cs = divmod(cs, 360000); m, cs = divmod(cs, 6000); s, cs = divmod(cs, 100)
         return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
-    rows = "".join(f"Dialogue: 0,{ts(a)},{ts(b)},Main,,0,0,0,,{t.replace(chr(10), ' ')}\n" for a, b, t in subs)
+    rows = "".join(f"Dialogue: 0,{ts(a)},{ts(b)},{'Main' if n else 'Talk'},,0,0,0,,{t.replace(chr(10), ' ')}\n" for a, b, t, n in subs)
+    c = (st.get("talk") or "#FFD75E").lstrip("#")
+    talk = f"&H00{c[4:6]}{c[2:4]}{c[0:2]}".upper()   # ASS colours are blue, green, red
     f.write_text(f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
@@ -196,6 +252,7 @@ WrapStyle: 0
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Main,Be Vietnam Pro,{size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,{max(2, size // 14)},1,2,{W // 20},{W // 20},{margin},1
+Style: Talk,Be Vietnam Pro,{size},{talk},{talk},&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,{max(2, size // 14)},1,2,{W // 20},{W // 20},{margin},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -207,14 +264,46 @@ def _srt_time(sec: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
-def subtitles(doc: dict, t0: float = 0.0, t1: float | None = None) -> list[tuple[float, float, str]]:
-    """(start, end, text) of every line, each ending where the next begins at the latest."""
+def _chunks(text: str, limit: int) -> list[str]:
+    """A line cut into cues of at most `limit` characters, at a sentence or comma where it can, else between words."""
+    text = " ".join((text or "").split())
+    if len(text) <= limit:
+        return [text] if text else []
+    out, cur = [], ""
+    for w in text.split(" "):
+        if cur and len(cur) + 1 + len(w) > limit:
+            out.append(cur); cur = w
+        else:
+            cur = f"{cur} {w}" if cur else w
+        if cur.endswith((".", "!", "?", ",", ";", ":", "…")) and len(cur) >= limit * 0.45:
+            out.append(cur); cur = ""
+    if cur:
+        if out and len(cur) < 12 and len(out[-1]) + 1 + len(cur) <= limit + 8:
+            out[-1] += " " + cur
+        else:
+            out.append(cur)
+    return out
+
+
+def subtitles(doc: dict, t0: float = 0.0, t1: float | None = None) -> list[tuple[float, float, str, bool]]:
+    """(start, end, text, narration?) of every cue: each line cut into short cues (finish.subs.chars, ~42: two short
+    lines at most), each cue's time shared by its characters, each line ending where the next begins at the latest."""
     T.layout(doc)
-    rows = sorted((s["start"] + float(l["at"]), s["start"] + float(l["at"]) + float(l["dur"] or 0), l["text"])
-                  for s in doc["shots"] for l in T.visible_lines(s) if l.get("text"))
-    rows = [(a, min(b, rows[i + 1][0]) if i + 1 < len(rows) else b, t) for i, (a, b, t) in enumerate(rows)]
+    limit = int(doc["finish"]["subs"].get("chars") or 42)
+    lines = sorted((s["start"] + float(l["at"]), s["start"] + float(l["at"]) + float(l["dur"] or 0), l["text"], bool(l.get("narr")))
+                   for s in doc["shots"] for l in T.visible_lines(s) if l.get("text"))
+    lines = [(a, min(b, lines[i + 1][0]) if i + 1 < len(lines) else b, t, n) for i, (a, b, t, n) in enumerate(lines)]
+    rows = []
+    for a, b, t, n in lines:
+        parts = _chunks(t, limit)
+        total = sum(len(x) for x in parts) or 1
+        x = a
+        for c in parts:
+            y = x + (b - a) * len(c) / total
+            rows.append((round(x, 3), round(y, 3), c, n))
+            x = y
     if t1 is not None:
-        rows = [(max(a, t0) - t0, min(b, t1) - t0, t) for a, b, t in rows if b > t0 and a < t1]
+        rows = [(max(a, t0) - t0, min(b, t1) - t0, t, n) for a, b, t, n in rows if b > t0 and a < t1]
     return rows
 
 
@@ -315,7 +404,9 @@ def cut_sig(doc: dict) -> str:
     return hashlib.sha1(json.dumps([shots, keep], sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()[:16]
 
 
-def export(vid: int, log=print, tick=lambda f: None, start: float | None = None, end: float | None = None) -> dict:
+def export(vid: int, log=print, tick=lambda f: None, start: float | None = None, end: float | None = None, plain: bool = False) -> dict:
+    """The video (or the stretch start..end: a preview) as the timeline has it. plain: without burned subtitles and
+    logo (the Short is made from it and gets its own, placed for a tall frame)."""
     doc = T.get(vid)
     total = T.layout(doc)
     W, H = doc.get("size") or T.SIZE
@@ -332,7 +423,7 @@ def export(vid: int, log=print, tick=lambda f: None, start: float | None = None,
         shots = [s for s in shots if s["start"] < end and s["start"] + s["dur"] > start]
     t0 = shots[0]["start"]
     span = sum(max(1, round(float(s["dur"]) * fps)) / fps for s in shots)
-    name = "preview" if preview else "video"
+    name = ("plain" if plain else "preview") if preview else "video"
     log(f"Cắt {len(shots)} cảnh...")
     segs = []
     for i, s in enumerate(shots):
@@ -372,7 +463,7 @@ def export(vid: int, log=print, tick=lambda f: None, start: float | None = None,
     tick(0.75)
     subs = subtitles(doc, t0, t0 + span)
     talk = np.zeros(n, np.float32)   # where someone speaks: music and effects that ask for it are lowered there
-    for a0, b0, _ in subs:
+    for a0, b0, _, _ in subs:
         talk[int(a0 * SR):int(b0 * SR)] = 1
     k = int(0.4 * SR)
     talk = np.clip(np.convolve(talk, np.ones(k, np.float32) / k, mode="same"), 0, 1)
@@ -412,11 +503,11 @@ def export(vid: int, log=print, tick=lambda f: None, start: float | None = None,
         else:
             graph.append(f"{st[1]}[l{q}]")
             graph.append(f"{cur}[l{q}]overlay=eof_action=pass:enable='{st[2]}'[f{q}]"); cur = f"[f{q}]"
-    if doc["finish"]["subs"].get("on") and doc["finish"]["subs"].get("burn"):
+    if doc["finish"]["subs"].get("on") and doc["finish"]["subs"].get("burn") and not plain:
         _ass(doc, subs, out_d / "_subs.ass", W, H)
         fonts = (config.DATA / "fonts").as_posix().replace(":", r"\:")
         graph.append(f"{cur}ass=_subs.ass:fontsdir='{fonts}'[s0]"); cur = "[s0]"
-    mark = badge(doc)
+    mark = None if plain else badge(doc)
     if mark:
         wm = doc["finish"]["watermark"]
         shutil.copyfile(mark, out_d / "_badge.png")
@@ -437,7 +528,7 @@ def export(vid: int, log=print, tick=lambda f: None, start: float | None = None,
     out = out_d / f"{name}.mp4"
     if preview:
         return {"file": str(out), "start": start, "end": end}
-    (out_d / "video.srt").write_text("".join(f"{i + 1}\n{_srt_time(a)} --> {_srt_time(b)}\n{t}\n\n" for i, (a, b, t) in enumerate(subs)), encoding="utf-8")
+    (out_d / "video.srt").write_text("".join(f"{i + 1}\n{_srt_time(a)} --> {_srt_time(b)}\n{t}\n\n" for i, (a, b, t, _) in enumerate(subs)), encoding="utf-8")
     fcpxml(doc, shots, segs, out_d / "video.fcpxml", lufs, line_d)
     for f in out_d.glob("_video*"):
         f.unlink(missing_ok=True)
@@ -485,3 +576,85 @@ def fcpxml(doc: dict, shots: list[dict], segs: list[Path], f: Path, lufs: float,
                  f'<library><event name="Video {doc["video"]}"><project name="video_{doc["video"]}">'
                  f'<sequence format="r1" duration="{span}/{fps}s" tcStart="0s" tcFormat="NDF" audioLayout="stereo" audioRate="48k"><spine>'
                  + "".join(clips) + "</spine></sequence></project></event></library>\n</fcpxml>\n", encoding="utf-8")
+
+
+def short(vid: int, start: float, end: float, mode: str = "crop", x: float = 0.5, hook: str = "", log=print, tick=lambda f: None) -> dict:
+    """A YouTube Short from the stretch start..end: 1080x1920, the picture cropped to the tall frame around `x` (0 left
+    .. 1 right) or (mode "fit") whole in the middle over a blurred copy of itself; subtitles larger, in short cues, in
+    the lower third; `hook` written at the top for the first 3 s; the channel's logo at the top. Same sound as the
+    video. Written to out/short.mp4 (+ short.srt)."""
+    doc = T.get(vid)
+    log("Xuất đoạn gốc...")
+    base = Path(export(vid, log, lambda f: tick(0.8 * f), start, end, plain=True)["file"])
+    out_d = T.work(vid) / "out"
+    W, H = 1080, 1920
+    d2 = json.loads(json.dumps(doc))
+    d2["finish"]["subs"].update(chars=26, size=0.034, y=0.76)
+    T.layout(d2)
+    t0 = start
+    subs = subtitles(d2, t0, end)
+    if mode == "fit":
+        g = (f"[0:v]split[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=30:2,eq=brightness=-0.12[bg];"
+             f"[b]scale={W}:-2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[c0]")
+    else:
+        g = f"[0:v]scale=-2:{H},crop={W}:{H}:x='(iw-{W})*{min(1.0, max(0.0, x)):.3f}':y=0[c0]"
+    cur, graph, inputs = "[c0]", [g], ["-i", base.name]
+    if doc["finish"]["subs"].get("on"):
+        _ass(d2, subs, out_d / "_short.ass", W, H)
+        fonts = (config.DATA / "fonts").as_posix().replace(":", r"\:")
+        graph.append(f"{cur}ass=_short.ass:fontsdir='{fonts}'[s0]"); cur = "[s0]"
+    if hook.strip():
+        font = config.DATA / "fonts" / "BeVietnamPro-Bold.ttf"
+        (out_d / "_hook.txt").write_text(hook.strip(), encoding="utf-8")
+        fnt = ""
+        if font.exists():
+            shutil.copyfile(font, out_d / "_font.ttf"); fnt = "fontfile=_font.ttf:"
+        graph.append(f"{cur}drawtext={fnt}textfile=_hook.txt:fontcolor=white:fontsize=78:box=1:boxcolor=black@0.55:boxborderw=24:"
+                     f"x=(w-tw)/2:y=h*0.12:enable='lt(t,3)'[h0]"); cur = "[h0]"
+    mark = badge(doc)
+    if mark:
+        shutil.copyfile(mark, out_d / "_badge.png")
+        inputs += ["-loop", "1", "-i", "_badge.png"]
+        graph.append(f"[1:v]scale=-1:{round(H * 0.06)},format=rgba,colorchannelmixer=aa={float(doc['finish']['watermark']['opacity']):.2f}[wm]")
+        graph.append(f"{cur}[wm]overlay=(W-w)/2:{round(H * 0.035)}:shortest=1[b0]"); cur = "[b0]"
+    graph.append(f"{cur}null[v]")
+    log("Dựng khung dọc 9:16...")
+    _ff([*inputs, "-filter_complex", ";".join(graph), "-map", "[v]", "-map", "0:a", *render._venc(18), "-c:a", "copy",
+         "-t", f"{end - start:.3f}", "-movflags", "+faststart", "short.mp4"], cwd=out_d)
+    (out_d / "short.srt").write_text("".join(f"{i + 1}\n{_srt_time(a)} --> {_srt_time(b)}\n{t}\n\n" for i, (a, b, t, _) in enumerate(subs)), encoding="utf-8")
+    tick(1.0)
+    f = out_d / "short.mp4"
+    log(f"Xong Short: {T.seconds(f):.1f} s")
+    return {"file": str(f), "srt": str(out_d / "short.srt"), "seconds": T.seconds(f)}
+
+
+def waveform(f: Path, d: Path, w: int = 1600) -> Path:
+    """A picture of a sound's waveform (the whole file), drawn once and kept until the file changes."""
+    d.mkdir(parents=True, exist_ok=True)
+    dst = d / f"{Path(f).stem[:40]}_{_sig(f, w)}.png"
+    if not dst.exists():
+        _ff(["-i", str(f), "-filter_complex", f"aformat=channel_layouts=mono,showwavespic=s={w}x80:colors=#ffffffb0:scale=sqrt", "-frames:v", "1", str(dst)])
+    return dst
+
+
+def thumb_frame(doc: dict, at: float, dst: Path) -> Path:
+    """The picture the video shows at `at` seconds (a clip's frame, or the shot's picture), for a thumbnail."""
+    T.layout(doc)
+    i = max(0, max((k for k, s in enumerate(doc["shots"]) if s["start"] <= at), default=0))
+    s = doc["shots"][i]
+    kind, m = T.media(s, doc)
+    if kind in ("picture", "sketch"):
+        shutil.copyfile(m, dst.with_suffix(Path(m).suffix))
+        return dst.with_suffix(Path(m).suffix)
+    if kind != "clip":
+        raise ValueError("Cảnh này chưa có hình")
+    off = at - s["start"]
+    for p in _parts(s, doc):
+        if off < float(p["dur"]) or p is _parts(s, doc)[-1]:
+            src = p.get("file") or p.get("image")
+            if p.get("image"):
+                shutil.copyfile(src, dst.with_suffix(Path(src).suffix)); return dst.with_suffix(Path(src).suffix)
+            _ff(["-ss", f"{float(p.get('skip') or 0) + max(0.0, off):.3f}", "-i", str(src), "-frames:v", "1", "-q:v", "2", str(dst.with_suffix(".png"))])
+            return dst.with_suffix(".png")
+        off -= float(p["dur"])
+    raise ValueError("Không lấy được khung hình")

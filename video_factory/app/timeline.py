@@ -32,9 +32,10 @@ _lock = threading.RLock()
 
 FINISH = {   # what the export puts over the pictures and under them; the preview on the page draws the same
     "watermark": {"on": True, "file": "", "x": 0.022, "y": 0.035, "h": 0.15, "opacity": 0.94},
-    "subs": {"on": True, "burn": False, "size": 0.052, "y": 0.92},
+    "subs": {"on": True, "burn": False, "size": 0.052, "y": 0.92, "chars": 42, "talk": "#FFD75E"},   # chars: a cue's longest; talk: dialogue colour
     "color": {"bright": 0.0, "contrast": 1.0, "sat": 1.0, "warm": 0.0},
     "narr_lufs": -16.0, "loud": -14.0,
+    "pace_max": 6.0,   # a shot longer than this many seconds is marked on the timeline (the reference channel cuts every ~3 s)
 }
 
 
@@ -311,18 +312,58 @@ def current(s: dict, kind: str) -> dict | None:
     return v[i] if 0 <= i < len(v) else None
 
 
-def media(s: dict, doc: dict | None = None) -> tuple[str, dict | str | None]:
-    """What the viewer sees in a shot: its clip (unless the Video row is hidden), else its picture, else its sketch,
-    else nothing."""
-    c = current(s, "clip")
-    if c and not (doc and (doc.get("tracks") or {}).get("vid", {}).get("hide")):
-        return "clip", c
+TOP = {"x": 0.55, "y": 0.05, "scale": 0.4, "opacity": 1.0}   # where the upper layer of a two-layer shot starts
+
+
+def _picture_file(s: dict) -> tuple[str, str] | None:
     p = current(s, "picture")
     if p:
         return "picture", p["file"]
     if s.get("sketch") and Path(s["sketch"]).exists():
         return "sketch", s["sketch"]
-    return "none", None
+    return None
+
+
+def layers(s: dict, doc: dict | None = None) -> list[str]:
+    """What a shot shows, bottom to top: "clip" and/or "picture" (the picture row holds the sketch until a picture is
+    drawn). The owner's choice (`s["layers"]`: one of them, or both, one over the other); unset: the clip, else the
+    picture (owner, 2026-12-13: a shot made of a clip sits on the Video row, one made of a picture on the Ảnh row, one
+    made of both on both). A hidden row drops its layer; a shot left with nothing shows the other one."""
+    has = {"clip": bool(current(s, "clip")), "picture": bool(_picture_file(s))}
+    want = s.get("layers")
+    if want is None:
+        want = ["clip"] if has["clip"] else ["picture"]
+    out = [k for k in want if has.get(k)]
+    if doc:
+        tr = doc.get("tracks") or {}
+        hidden = {"clip": (tr.get("vid") or {}).get("hide"), "picture": (tr.get("pic") or {}).get("hide")}
+        kept = [k for k in out if not hidden[k]]
+        if not kept and out:
+            kept = [k for k in ("picture", "clip") if has[k] and not hidden[k]][:1]
+        out = kept
+    return out
+
+
+def media(s: dict, doc: dict | None = None) -> tuple[str, dict | str | None]:
+    """The shot's bottom layer: ("clip", version) or ("picture" | "sketch", file), or ("none", None)."""
+    L = layers(s, doc)
+    if not L:
+        return "none", None
+    if L[0] == "clip":
+        return "clip", current(s, "clip")
+    return _picture_file(s)
+
+
+def top(s: dict, doc: dict | None = None) -> tuple[str, dict | str, dict] | None:
+    """The shot's upper layer, when it shows two: (kind, media, place {x, y, scale, opacity} in parts of the frame)."""
+    L = layers(s, doc)
+    if len(L) < 2:
+        return None
+    place = dict(TOP, **(s.get("top") or {}))
+    if L[1] == "clip":
+        return "clip", current(s, "clip"), place
+    k, f = _picture_file(s)
+    return k, f, place
 
 
 def files_of(doc: dict) -> set[str]:
@@ -381,6 +422,8 @@ def add_version(vid: int, sid: str, kind: str, src: Path, made_by: str, note: st
             s["ok"]["clip"] = ""   # the clip shows the old picture: approved again only once it is filmed anew
         if kind == "clip":
             s["clip"]["stale"] = False
+            if "clip" not in (s.get("layers") or ["clip"]):   # the owner brought a clip for this shot: it is shown
+                s.pop("layers", None)
             if made_by == "upload":
                 s["sound"]["own"] = True
         save(vid, doc)
@@ -424,7 +467,7 @@ def set_finish(vid: int, what: dict) -> dict:
             elif k in FINISH and isinstance(v, (int, float)):
                 doc["finish"][k] = float(v)
         for k, v in (what.get("publish") or {}).items():
-            if k in ("title", "description", "privacy") and isinstance(v, str):
+            if k in ("title", "description", "privacy", "publish_at") and isinstance(v, str):
                 doc["publish"][k] = v
             if k == "tags" and isinstance(v, list):
                 doc["publish"]["tags"] = [str(t) for t in v][:40]
@@ -432,12 +475,48 @@ def set_finish(vid: int, what: dict) -> dict:
         return doc
 
 
+def chapters(doc: dict) -> list[tuple[float, str]]:
+    """The video's chapters for YouTube's description: where each script chapter starts. YouTube shows them only when
+    the first is at 0:00, there are three or more and each lasts 10 s or more: otherwise none."""
+    layout(doc)
+    out: list[tuple[float, str]] = []
+    for s in doc["shots"]:
+        name = (s.get("chapter") or "").strip()
+        if name and (not out or out[-1][1] != name):
+            out.append((s["start"], name))
+    if not out:
+        return []
+    out[0] = (0.0, out[0][1])
+    ends = [b for b, _ in out[1:]] + [layout(doc)]
+    if len(out) < 3 or any(e - a < 10 for (a, _), e in zip(out, ends)):
+        return []
+    return out
+
+
+def with_chapters(desc: str, ch: list[tuple[float, str]]) -> str:
+    """The description with its chapter list put in (an earlier one, a block of "m:ss name" lines, replaced)."""
+    def stamp(t: float) -> str:
+        t = int(t)
+        return f"{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}" if t >= 3600 else f"{t // 60}:{t % 60:02d}"
+    block = "\n".join(f"{stamp(a)} {n}" for a, n in ch)
+    lines = (desc or "").split("\n")
+    keep = [l for l in lines if not re.match(r"^\s*\d{1,2}:\d{2}(:\d{2})?\s+\S", l)]
+    while keep and not keep[-1].strip():
+        keep.pop()
+    return ("\n".join(keep) + "\n\n" if keep else "") + block
+
+
+def judged(s: dict) -> str:
+    """What the owner's verdict on a shot is about: its clip when the shot shows one, else its picture."""
+    return "clip" if "clip" in layers(s) else "picture"
+
+
 def summary(doc: dict) -> dict:
     """How far the video is: shots with a picture, a clip, the owner's ok, stale clips."""
     n = len(doc["shots"])
     pic = sum(1 for s in doc["shots"] if current(s, "picture") or current(s, "clip"))
     clip = sum(1 for s in doc["shots"] if current(s, "clip"))
-    ok = sum(1 for s in doc["shots"] if (s.get("ok") or {}).get("clip" if current(s, "clip") else "picture") == "ok")
+    ok = sum(1 for s in doc["shots"] if (s.get("ok") or {}).get(judged(s)) == "ok")
     bad = sum(1 for s in doc["shots"] if "bad" in (s.get("ok") or {}).values())
     stale = sum(1 for s in doc["shots"] if (s.get("clip") or {}).get("stale"))
     return {"shots": n, "with_picture": pic, "with_clip": clip, "ok": ok, "bad": bad, "stale": stale}
@@ -455,8 +534,8 @@ FX_KINDS = ("fade_in", "fade_out", "dip", "flash", "text")
 def src_len(s: dict) -> float | None:
     """How long the shot's media runs before trimming: a clip's length (its parts together), None for a still picture
     (it lasts as long as it is asked to)."""
-    kind, m = media(s)
-    if kind != "clip":
+    m = current(s, "clip")
+    if not m or "clip" not in layers(s):
         return None
     if m.get("parts"):
         return sum(float(p["dur"]) for p in m["parts"])
@@ -511,7 +590,7 @@ def edit(vid: int, op: str, a: dict) -> dict:
         elif op.startswith("ov_"):
             e0 = next((x for x in doc["overlays"] if x["id"] == a.get("id")), None)
             row = f"ov{(e0 or {}).get('lane', 1)}"
-        elif op in ("trim", "split", "dup", "delete", "move"):
+        elif op in ("trim", "split", "dup", "delete", "move", "layers", "motion"):
             row = "pic" if tr["pic"]["lock"] else "vid"
         if row and tr.get(row, {}).get("lock"):
             raise ValueError("Dòng này đang khoá: mở khoá để sửa")
@@ -522,6 +601,32 @@ def edit(vid: int, op: str, a: dict) -> dict:
             for f in ("lock", "hide"):
                 if f in a:
                     tr[k][f] = bool(a[f])
+        elif op == "motion":
+            s = next((x for x in shots if x["id"] == a.get("sid")), None)
+            if s is None:
+                raise KeyError(a.get("sid"))
+            from .pipeline.tlrender import MOTIONS
+
+            if a.get("motion") not in MOTIONS:
+                raise ValueError("Không có kiểu chuyển động này")
+            s["motion"] = a["motion"]
+        elif op == "layers":
+            s = next((x for x in shots if x["id"] == a.get("sid")), None)
+            if s is None:
+                raise KeyError(a.get("sid"))
+            if "layers" in a:
+                L = [k for k in dict.fromkeys(a["layers"] or []) if k in ("clip", "picture")]
+                if not L:
+                    raise ValueError("Cảnh phải hiện ít nhất ảnh hoặc video")
+                s["layers"] = L
+            if isinstance(a.get("top"), dict):
+                t0 = dict(TOP, **(s.get("top") or {}))
+                for k in ("x", "y", "scale", "opacity"):
+                    if k in a["top"]:
+                        t0[k] = round(float(a["top"][k]), 4)
+                t0["scale"] = min(2.0, max(0.05, t0["scale"]))
+                t0["opacity"] = min(1.0, max(0.0, t0["opacity"]))
+                s["top"] = t0
         elif op in ("trim", "split", "dup", "delete", "move"):
             i = next((k for k, x in enumerate(shots) if x["id"] == a.get("sid")), None)
             if i is None:

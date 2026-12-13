@@ -112,7 +112,7 @@ a.dl { color: var(--acc); }
 .it-pic { background-color: #4b4b4b; } .it-pic.sketch { background-color: #3a3a3a; outline: 1px dashed #777; outline-offset: -2px; }
 .it-vid { background-color: #2f5d8a; } .it-vid.stale { box-shadow: inset 0 -4px 0 var(--warn); }
 .it-ov { background-color: #7a4fa0; } .it-fx { background-color: #a0563f; line-height: 18px; } .it-sfx { background-color: #9a6b2f; line-height: 20px; } .it-music { background-color: #3c7f58; line-height: 24px; }
-.it-voice { background-color: #3f6fa8; cursor: default; } .it-voice.char { background-color: #8a5fb0; }
+.it-voice { background-color: #3f6fa8; cursor: pointer; } .it-voice.char { background-color: #8a5fb0; }
 .item .tag { position: absolute; left: 4px; top: 1px; background: #000a; padding: 0 3px; border-radius: 3px; }
 .item .st { position: absolute; right: 4px; top: 1px; font-size: 10px; padding: 0 4px; border-radius: 3px; }
 .gap { position: absolute; top: 3px; bottom: 3px; border: 1px dashed #555; border-radius: 4px; }
@@ -147,3 +147,10 @@ a.dl { color: var(--acc); }
 .screen.big { position: fixed; inset: 0; z-index: 50; border-radius: 0; }
 .fresh { padding: 6px 8px; border-radius: 6px; margin: 6px 0; font-size: 13px; }
 .fresh.no { background: #5a3a1a; } .fresh.yes { background: #1f4a2c; }
+/* a shot's rows by what it shows (2026-12-13): what it has but does not show is a faint outline */
+.ghost { position: absolute; top: 6px; bottom: 6px; border: 1px dashed #666; border-radius: 4px; color: #888; font-size: 10px; padding: 2px 4px; cursor: pointer; overflow: hidden; white-space: nowrap; }
+.ghost:hover { border-color: var(--acc); color: var(--acc); }
+.item.long { box-shadow: inset 0 3px 0 #e07a2c; }
+.item.long.stale { box-shadow: inset 0 3px 0 #e07a2c, inset 0 -4px 0 var(--warn); }
+.layer.top { outline-style: dotted; }
+.it-sfx, .it-music, .it-voice { background-blend-mode: normal; }
