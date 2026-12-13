@@ -68,7 +68,46 @@ def test_reel_three_steps():
         config.save_settings({"fb_graph_url": ""})
 
 
+def test_pages_from_granular_scopes():
+    """me/accounts empty (Login for Business, a Page in a business portfolio): the Pages come from debug_token's
+    granular scopes and each one's token from its id."""
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from app import config
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            if self.path.startswith("/me/accounts"):
+                out = {"data": []}
+            elif self.path.startswith("/debug_token"):
+                out = {"data": {"granular_scopes": [{"scope": "pages_show_list", "target_ids": ["548"]},
+                                                     {"scope": "pages_manage_posts", "target_ids": ["548"]}, {"scope": "public_profile"}]}}
+            elif self.path.startswith("/548"):
+                out = {"id": "548", "name": "Rơm Vàng", "access_token": "PT"}
+            else:
+                out = {}
+            raw = json.dumps(out).encode()
+            self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(raw)))
+            self.end_headers(); self.wfile.write(raw)
+
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        config.save_settings({"fb_graph_url": f"http://127.0.0.1:{srv.server_port}", "fb_app_id": "1", "fb_app_secret": "s"})
+        assert facebook._pages("UT") == [{"id": "548", "name": "Rơm Vàng", "token": "PT"}]
+    finally:
+        srv.shutdown()
+        config.save_settings({"fb_graph_url": "", "fb_app_id": "", "fb_app_secret": ""})
+
+
 if __name__ == "__main__":
+    test_pages_from_granular_scopes()
+    print("PASS test_pages_from_granular_scopes")
     test_ads_scopes_only_when_boosting()
     print("PASS test_ads_scopes_only_when_boosting")
     test_reel_three_steps()

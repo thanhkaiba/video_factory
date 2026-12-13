@@ -200,7 +200,31 @@ def _long_lived(user_token: str) -> tuple[str, float]:
 
 def _pages(user_token: str) -> list[dict]:
     got = call("GET", "me/accounts", {"fields": "id,name,access_token,tasks", "limit": 100}, user_token)
-    return [{"id": p["id"], "name": p.get("name", ""), "token": p.get("access_token", "")} for p in got.get("data") or [] if p.get("access_token")]
+    pages = [{"id": p["id"], "name": p.get("name", ""), "token": p.get("access_token", "")} for p in got.get("data") or [] if p.get("access_token")]
+    return pages or _granted_pages(user_token)
+
+
+def _granted_pages(user_token: str) -> list[dict]:
+    """The Pages picked in a Facebook Login for Business: me/accounts can come back empty there (a Page held by a
+    business portfolio, 2026-12-13), while the token's granular scopes still name the Pages it was given (target_ids);
+    each one's own token is then asked for by its id."""
+    app_id, secret = str(config.get("fb_app_id") or "").strip(), str(config.get("fb_app_secret") or "").strip()
+    if not app_id or not secret:
+        return []
+    info = call("GET", "debug_token", {"input_token": user_token}, f"{app_id}|{secret}").get("data") or {}
+    ids: list[str] = []
+    for g in info.get("granular_scopes") or []:
+        if str(g.get("scope", "")).startswith("pages_"):
+            ids += [str(t) for t in g.get("target_ids") or [] if str(t) not in ids]
+    out = []
+    for pid in ids:
+        try:
+            p = call("GET", pid, {"fields": "id,name,access_token"}, user_token)
+        except FacebookError:
+            continue
+        if p.get("access_token"):
+            out.append({"id": str(p["id"]), "name": p.get("name", ""), "token": p["access_token"]})
+    return out
 
 
 def finish_auth(state: str, code: str) -> dict:
