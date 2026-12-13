@@ -339,6 +339,19 @@ def _system(ch: dict) -> str:
             "and plain verbs carry it: the cracked rim of the bowl, not 'an old sad thing'; cut adverbs and any "
             "sentence the story survives without."
         )
+        # the viewer is never lost, and the episode is closed, not cut off (owner 2026-12-13 after Tập 5: "người dẫn nên
+        # giải thích ngay đầu 1 chút", the sold cow was vague, "kết hụt, không có outro")
+        parts.append(
+            "SET-UP, FACTS AND CLOSE. (1) The opening narration tells a new viewer, in two to four plain sentences, when "
+            "and where this is (month and year, the village), who the people are to each other and what is about to "
+            "happen or is wanted ('Tháng Chạp năm 1991, ở làng Rơm, nhà ông Cường đang chờ nhà trai bên kia sông gọi về "
+            "định ngày ăn hỏi cho cái Hạnh. Nhưng...'), ending on the 'but' that starts the trouble - a striking moment may "
+            "come first, but the set-up follows within the first twenty seconds. (2) Every fact the story turns on (what "
+            "was sold and why, who owes whom, who is marrying whom, what was promised) is said plainly once, by the "
+            "narrator or a character, at the moment it starts to matter - never left for the viewer to guess from a "
+            "picture or a half line. (3) After the last story beat and the question to the viewers, the narrator closes "
+            f"the episode in one or two short scenes: thanks the listeners for listening and invites them to subscribe to "
+            f"{ch.get('name') or 'the channel'} to follow the next episodes - warm and brief, in the channel's own voice.")
         if cfg.get("dialogue_drama"):   # "say what she did with her hands" above is the clip's job here, not the narrator's
             parts.append("On this channel the advice to show rather than explain is done by the PICTURE and the characters' "
                          "own lines: a gesture or an expression goes into a scene's `image_prompt`, never into the narrator's words.")
@@ -761,7 +774,10 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "", before: list
               "scene after the opening that a character's own line could carry, with the fix 'give it to that character as "
               "a quoted line'. " if cfg.get("dialogue_drama") else "is every line of dialogue attributed so one narrator can read it. ")
            + "Then read it as a story doctor and flag, with the scene number and a concrete rewrite: a want that "
-           "is not clear in the opening; attempts that succeed too easily or fail by bad luck instead of by what the "
+           "is not clear in the opening; an opening that does not tell a new viewer, within twenty seconds, when and where it "
+           "is, who the people are to each other and what is wanted; a fact the story turns on (what was sold and why, who "
+           "owes whom, who marries whom) left vague or never said plainly; an episode that ends without the narrator "
+           "thanking the listeners and inviting them to subscribe to the channel for the next episodes; attempts that succeed too easily or fail by bad luck instead of by what the "
            "character did, or a second setback no worse than the first; a rescue by coincidence; no real either/or at "
            "the high point, or a high point where the main character does not choose and act; a planted detail that "
            "never pays off or a payoff nothing set up; feelings announced instead of shown; dialogue that only passes "
