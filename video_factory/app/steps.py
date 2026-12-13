@@ -774,7 +774,7 @@ def view(vid: int, with_options: bool = True) -> dict:
     me = peers.card_name()
     out = {"video": vid, "stepwise": stepwise(meta), "auto": dict(meta.get("steps_auto") or {"on": False, "machines": {}}),
            "status": v.get("status"), "steps": [], "waiting": None}
-    if cfg.get("content_type") == "vietsub":
+    if cfg.get("content_type") in ("vietsub", "audiostory"):
         out["stepwise"] = False
     for step in ORDER:
         st = (meta.get("steps") or {}).get(step) or {}

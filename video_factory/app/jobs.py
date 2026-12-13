@@ -889,6 +889,84 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
         publish(vid)
 
 
+def _run_audiostory(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
+    """A story read in another language (an mp3 and the link of its post) -> the same story told in the channel's
+    language over a calm picture, published with its Short when the channel says so (app/pipeline/audiostory.py)."""
+    from .pipeline import audiostory as AS
+
+    cfg = ch["config"]
+    meta = dict(db.get_video(vid)["meta"])
+    source = dict(meta.get("source") or {})
+    audio = proj / "source.mp3"
+    if not audio.exists():
+        raise RuntimeError("Video này chưa có file âm thanh của truyện (source.mp3). Tạo lại ở trang Video của kênh.")
+    progress = lambda lo, hi: (lambda n: (_check(vid), db.update_video(vid, progress=lo + (hi - lo) * min(100, n) / 100)))  # noqa: E731
+    lang_name = languages.get(cfg.get("language") or "vi")["name"]
+
+    # 1. speech -> text
+    stage("transcribe", 0.02)
+    seg_file = proj / "source_subs.json"
+    if not seg_file.exists():
+        model = cfg.get("asr_model") or "medium"
+        log(f"Nghe file âm thanh ({AS._seconds(audio) / 60:.1f} phút, Whisper {model})...")
+        segs = AS.transcribe(audio, cfg.get("source_lang") or "zh", proj, model, progress(0.02, 0.3))
+        seg_file.write_text(json.dumps(segs, ensure_ascii=False), encoding="utf-8")
+        log(f"Nghe được {len(segs)} đoạn, {sum(len(s['text']) for s in segs)} chữ.")
+    segs = json.loads(seg_file.read_text(encoding="utf-8"))
+
+    # 2. the story in the channel's language, and its packaging
+    stage("translate", 0.3)
+    story_file = proj / "story.json"
+    if not story_file.exists():
+        log(f"AI dịch truyện sang {lang_name} ({llm.describe('writer')})...")
+        story_file.write_text(json.dumps({"paragraphs": AS.translate(segs, ch, lang_name, log)}, ensure_ascii=False, indent=1), encoding="utf-8")
+    paras = json.loads(story_file.read_text(encoding="utf-8"))["paragraphs"]
+    sb = load_storyboard(vid)
+    if not sb:
+        pack = AS.write_meta(paras, source, ch, lang_name)
+        sb = {**pack, "audiostory": True, "scenes": [], "story": paras}
+        save_storyboard(vid, sb)
+        tags_line = " ".join("#" + x.lstrip("#").replace(" ", "") for x in pack.get("hashtags", []) if x.strip())
+        desc = "\n\n".join(x for x in (pack.get("description", ""), tags_line) if x)
+        meta = {**db.get_video(vid)["meta"], "description": meta.get("description") or desc, "tags": meta.get("tags") or pack.get("tags", []), "publish_now": True}
+        db.update_video(vid, title=v["title"] or pack["title"], topic=pack.get("story_title") or v["topic"], meta=meta)
+        log(f"Tiêu đề: {pack['title']}")
+
+    # 3. this story's picture
+    stage("images", 0.4)
+    bg = proj / "background.png"
+    if not bg.exists():
+        log("Vẽ nền cho truyện này trên Flow (miễn phí)...")
+        AS.background(ch["id"], cfg, sb.get("scene") or "", bg, log)
+
+    # 4. the voice
+    stage("voice", 0.45)
+    AS.voice(paras, cfg, proj / "voice", log, lambda f: (_check(vid), db.update_video(vid, progress=0.45 + 0.25 * f)))
+
+    # 5. the video, its words, the Short's clean copy and the thumbnail
+    stage("render", 0.7)
+    gpu_done(vid)
+    with _render_lock:
+        _check(vid)
+        total = AS.render(proj, log)
+        problems = _final_check(vid, proj / "final.mp4", total, cfg, log)
+    if not (proj / "thumbnail.jpg").exists():
+        AS.thumbnail(bg, sb.get("thumbnail_lines") or [sb.get("story_title") or ""], proj / "thumbnail.jpg")
+    _check(vid)
+    meta = dict(db.get_video(vid)["meta"])
+    meta.update(duration=round(total, 1), scenes=len(json.loads((proj / "subs.json").read_text(encoding="utf-8"))))
+    if problems:
+        _held_for_check(vid, meta, problems, log)
+        return
+    db.update_video(vid, status="review", stage="", progress=1.0, meta=meta)
+    db.notify(vid, "done", f"Đã dựng xong truyện: {db.get_video(vid)['title']}")
+    if cfg.get("auto_publish") and ch["yt_connected"]:
+        log("Kênh tự đăng: tải lên YouTube công khai, rồi cắt và đăng Short.")
+        publish(vid)
+    else:
+        log("Xong. Video đang chờ bạn duyệt.")
+
+
 def _final_check(vid: int, path: Path, expected: float, cfg: dict, log) -> list[str]:
     """The finished file looked at once more (black picture, long silence, level, cut short). Empty = fine or switched off."""
     if cfg.get("video_check") is False or not path.exists():
@@ -3133,6 +3211,8 @@ def run_pipeline(vid: int) -> None:
 
     if cfg.get("content_type") == "vietsub":
         return _run_vietsub(vid, v, ch, proj, log, stage)
+    if cfg.get("content_type") == "audiostory":
+        return _run_audiostory(vid, v, ch, proj, log, stage)
 
     # the stops before each step (app/steps.py): a video that has begun nothing yet stops before its steps from now on;
     # one begun before the stops existed runs as it always did. A step the owner let run (or auto mode) runs on the
@@ -4973,7 +5053,8 @@ def cut_teaser(vid: int) -> dict:
     ch = db.get_channel(v["channel_id"])
     cfg = ch["config"]
     proj = project_dir(vid)
-    src = proj / "final.mp4"
+    clean = proj / "teaser_src.mp4"   # the long video without its words (an audio story): the Short writes its own
+    src = clean if clean.exists() else proj / "final.mp4"
     secs = max(20, min(59, int(cfg.get("shorts_seconds") or 50)))
     title = (v["title"] or "")[:80]
     cta = languages.text(cfg.get("language") or "vi", "teaser_cta")
@@ -4988,7 +5069,7 @@ def cut_teaser(vid: int) -> dict:
     # words at its edges stay whole)
     # the lines said in it, large and lit word by word, in the band under the picture; the long video's own small
     # subtitles at the bottom of its picture are cut off so the words are not shown twice
-    burned = cfg.get("subtitle_enabled", True)
+    burned = cfg.get("subtitle_enabled", True) and src.name == "final.mp4"
     events = []
     if (proj / "subs.json").exists():
         events = [tuple(e) for e in json.loads((proj / "subs.json").read_text(encoding="utf-8"))]
@@ -4999,7 +5080,7 @@ def cut_teaser(vid: int) -> dict:
     db.log(vid, f"Cắt Shorts {length:.0f} giây " + (f"từ phút {int(t0 // 60)}:{int(t0 % 60):02d} (AI chọn: {why})" if t0 > 0.5 else "từ đầu tập") + (f", hook: \"{hook}\"" if hook else "") + "...")
     run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{t0:.2f}", "-t", f"{length:.2f}", "-i", str(src), "-filter_complex", vf, "-map", "[v]", "-map", "0:a?",
          "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "teaser.mp4"], cwd=proj, timeout=900)
-    info = {"headline": headline, "t0": round(t0, 2), "length": round(length, 2), "at": time.time(), "of": src.stat().st_mtime}
+    info = {"headline": headline, "t0": round(t0, 2), "length": round(length, 2), "at": time.time(), "of": (proj / "final.mp4").stat().st_mtime}
     db.update_video(vid, meta={**db.get_video(vid)["meta"], "teaser_cut": info})
     return info
 

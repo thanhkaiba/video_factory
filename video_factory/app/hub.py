@@ -140,6 +140,9 @@ def problems(cfg: dict, c: dict | None = None) -> list[dict]:
     if cfg.get("content_type") == "vietsub":  # a foreign video with subtitles: no voice, pictures or music are made
         if not c["vietsub"]:
             out.append(_p("Sub video: chưa cài yt-dlp + faster-whisper", "vietsub"))
+    elif cfg.get("content_type") == "audiostory":  # an audio story: Whisper (the vietsub engine) and ElevenLabs only
+        if not c["vietsub"]:
+            out.append(_p("Truyện audio: chưa cài faster-whisper (bộ Sub video)", "vietsub"))
     else:
         _media_problems(cfg, c, out)
     with llm.channel(cfg):

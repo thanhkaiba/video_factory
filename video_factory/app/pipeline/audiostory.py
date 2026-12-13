@@ -1,0 +1,396 @@
+"""Audio-story channels (Đèn Dầu Kể Chuyện, 2026-12-13): a story someone reads in another language (an mp3, with the
+link of the original post) told again in the channel's language over a calm picture.
+
+The owner gives the mp3 and the link; everything else is the app's (owner: "tôi import mp3 và link video douyin gốc là
+được, hệ thống có AI tự sinh nền và dịch truyện, whisper dịch audio"):
+
+    source.mp3 -> speech recognition (faster-whisper, the vietsub engine) -> the AI translates the WHOLE story as
+    prose to be read aloud (mishearings mended from the context, names kept), with its title, description and the
+    words for a picture -> a background for this story (the channel's picture repainted on Flow, free) -> the voice
+    (ElevenLabs, with the time of every character) -> a 20 s seamless loop (snow behind the window, the lamp's glow
+    breathing) under the narration, each sentence written on the dark half -> final.mp4 (+ teaser_src.mp4, the same
+    without words, for the Short), subs.json, thumbnail.jpg.
+
+Publishing and the Short are the app's own steps (jobs.publish, short_step): the channel sets auto_publish.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import math
+import random
+import re
+import shutil
+import subprocess
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from .. import config, llm
+
+W, H, FPS, LOOP = 1920, 1080, 25, 20
+GAP = 0.7                      # seconds between two parts of the reading
+PART_CHARS = 1200              # characters read in one ElevenLabs request
+DEFAULT_VOICE = "650OdfTU3yEYxJJsEO0f"   # "Minh An - Warm & Soothing Storyteller" (Voice Library), close to the source's voice
+DEFAULT_MODEL = "eleven_flash_v2_5"
+# where things are on the channel's picture, as fractions of it (its window panes, the lamp's flame): the repainted
+# background keeps the same layout, so the snow and the glow fall in the same places
+PANES = [(0.066, 0.0, 0.190, 0.296), (0.206, 0.0, 0.310, 0.318), (0.068, 0.348, 0.194, 0.783), (0.211, 0.362, 0.322, 0.766)]
+FLAME = (0.136, 0.701)
+TEXT_BOX = (1000, 150)          # the subtitles' left and right margins: they sit on the dark right half
+
+
+class AudioStoryError(RuntimeError):
+    pass
+
+
+def brand_dir(cid: int) -> Path:
+    return config.DATA / "channels" / str(cid)
+
+
+def base_picture(cid: int) -> Path | None:
+    """The channel's own picture every story's background is repainted from."""
+    for name in ("background.png", "background.jpg", "banner_clean.png", "banner.jpg"):
+        p = brand_dir(cid) / name
+        if p.exists():
+            return p
+    return None
+
+
+# ------------------------------------------------------------------------------------------------ 1. speech -> text
+def transcribe(audio: Path, lang: str, work: Path, model: str, tick=lambda n: None) -> list[dict]:
+    """[{start, end, text}] of the story in its own language (the vietsub engine; it falls back to the CPU itself)."""
+    from . import vietsub
+    from ..proc import run
+
+    wav = work / "speech.wav"
+    run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(audio), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)])
+    try:
+        got = vietsub._worker({"mode": "transcribe", "audio": str(wav), "lang": lang or "", "model": model, "models": ""}, work, tick)
+    finally:
+        wav.unlink(missing_ok=True)
+    segs = [s for s in got.get("segments") or [] if str(s.get("text") or "").strip()]
+    if not segs:
+        raise AudioStoryError("Không nghe được lời nào trong file âm thanh.")
+    return segs
+
+
+# ------------------------------------------------------------------------------------------------ 2. the translation
+STORY_SCHEMA = {
+    "type": "object",
+    "properties": {"paragraphs": {"type": "array", "items": {"type": "string"}}},
+    "required": ["paragraphs"], "additionalProperties": False,
+}
+META_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "story_title": {"type": "string"}, "title": {"type": "string"}, "description": {"type": "string"},
+        "tags": {"type": "array", "items": {"type": "string"}}, "hashtags": {"type": "array", "items": {"type": "string"}},
+        "thumbnail_lines": {"type": "array", "items": {"type": "string"}}, "scene": {"type": "string"},
+    },
+    "required": ["story_title", "title", "description", "tags", "hashtags", "thumbnail_lines", "scene"], "additionalProperties": False,
+}
+
+
+def _blocks(segments: list[dict], size: int = 2600) -> list[str]:
+    out, cur = [], ""
+    for s in segments:
+        t = str(s["text"]).strip()
+        if cur and len(cur) + len(t) > size:
+            out.append(cur)
+            cur = ""
+        cur += t + " "
+    return out + ([cur] if cur.strip() else [])
+
+
+def translate(segments: list[dict], ch: dict, lang_name: str, log=print) -> list[str]:
+    """The whole story in the channel's language, as paragraphs to be read aloud."""
+    name = ch["name"]
+    system = (
+        f"You translate a bedtime story, read aloud in another language, into natural, warm, native {lang_name} for the "
+        f"channel \"{name}\", whose narrator will READ your text aloud to listeners falling asleep. The text comes from "
+        "speech recognition: words are often misheard (a name heard as a common word, sound-alike characters, broken "
+        "punctuation) - use the story around them to give what was really said; never add events, never drop any. "
+        f"Write people's names the way {lang_name} readers know them (Chinese names in Sino-Vietnamese, e.g. 陈墨 -> "
+        "Trần Mặc), and keep each name the same all through. Book, film and song titles in their known translation, or "
+        "translated plainly. Spoken prose: short, calm sentences; dialogue in quotation marks, its speaker clear. Numbers "
+        "as words. Paragraphs of 2-6 sentences, a new one at each change of scene or speaker. "
+        "Keep the reader's own opening and closing words (\"tonight's bedtime story is...\", \"good night\") in the "
+        f"translation, and end the very LAST part with the channel's few words: thanks for listening to {name}, "
+        "subscribe for a story every night, sleep well."
+    )
+    blocks = _blocks(segments)
+    paras: list[str] = []
+    with llm.channel(ch["config"]):
+        for k, block in enumerate(blocks):
+            before = "\n\n".join(paras[-3:])
+            where = "the WHOLE story" if len(blocks) == 1 else f"part {k + 1} of {len(blocks)}" + (" (the LAST part)" if k == len(blocks) - 1 else "")
+            got = llm.ask(system, (f"Already translated, just before this part (for the names and the flow; do not repeat it):\n{before}\n\n" if before else "")
+                          + f"TRANSLATE {where}:\n{block}", STORY_SCHEMA, max_tokens=24000)
+            new = [re.sub(r"\s+", " ", str(p)).strip() for p in got.get("paragraphs") or [] if str(p).strip()]
+            if not new:
+                raise AudioStoryError(f"AI chưa dịch được phần {k + 1}/{len(blocks)} của truyện.")
+            paras += new
+            log(f"Dịch xong phần {k + 1}/{len(blocks)} ({sum(len(p) for p in new)} ký tự).")
+    return paras
+
+
+def write_meta(paras: list[str], source: dict, ch: dict, lang_name: str) -> dict:
+    """Title, description, tags, the thumbnail's words and the picture for this story."""
+    cfg = ch["config"]
+    system = (
+        f"You package a bedtime-story video for the YouTube channel \"{ch['name']}\" ({cfg.get('niche') or ''}). All text in "
+        f"{lang_name}, except `scene`. The channel's titles follow the original account's style: a soft, personal "
+        "bedtime line first, then the story's name, e.g. \"Câu chuyện trước giờ ngủ hôm nay hơi dài 🌙 Trận tuyết đầu mùa "
+        "ở quán cà phê Đèn Đêm\" (one moon or star emoji at most, under 95 characters, no clickbait, no capitals for "
+        "emphasis). `story_title`: the story's own name. `description`: 2-3 short paragraphs - a warm line to the "
+        "listener, what the story is about without its ending, the channel in one line, and that the story is "
+        "translated and retold from Chinese. `tags`: 10-15 search phrases. `hashtags`: 4-6. `thumbnail_lines`: the story's "
+        "name in 2-3 short lines for the thumbnail. `scene`: in ENGLISH, one or two sentences for what is seen through "
+        "an old wooden window at night that belongs to THIS story (its place, season, weather, one or two of its "
+        "objects on the sill beside an oil lamp) - calm and sleepy, no people, no text."
+    )
+    text = "\n\n".join(paras)
+    with llm.channel(cfg):
+        got = llm.ask(system, (f"The original post's caption: {source.get('caption')}\n\n" if source.get("caption") else "")
+                      + f"THE STORY:\n{text[:24000]}", META_SCHEMA, max_tokens=4000)
+    got["title"] = str(got.get("title") or got.get("story_title") or "")[:100]
+    return got
+
+
+# ------------------------------------------------------------------------------------------------ 3. the background
+def background(cid: int, cfg: dict, scene: str, out: Path, log=print) -> Path:
+    """This story's picture: the channel's own repainted on Flow (free Edit) with what this story shows through its
+    window; the channel's picture as it is when Flow cannot draw it."""
+    from PIL import Image
+
+    base = base_picture(cid)
+    if base is None:
+        raise AudioStoryError("Kênh chưa có ảnh nền (data/channels/<id>/background.png).")
+    if scene.strip() and cfg.get("flow_url"):
+        from .. import flowdraw, picfix
+
+        words = ("Repaint this picture keeping EXACTLY its composition, soft watercolour style, colours and darkness: the "
+                 "same wooden window in the same place, the same brass oil lamp glowing on the sill at the lower left, the "
+                 "whole right half dark, plain and empty. Change only what is seen through the window panes and add one or "
+                 f"two small objects on the sill beside the lamp, for this story: {scene.strip()} Gentle falling snow or "
+                 "night sky through the glass, no people, no text, no letters.")
+        try:
+            raw = out.with_name("background_flow.png")
+            flowdraw.draw(cid, cfg, words, 2720, 1530, raw, refs=[base], log=log)
+            picfix.unmark(raw, out, (2720, 1530))
+            return out
+        except Exception as e:  # noqa: BLE001 - the channel's own picture is always there
+            log(f"Flow chưa vẽ được nền cho truyện này ({str(e)[:160]}); dùng ảnh nền của kênh.")
+    Image.open(base).convert("RGB").save(out)
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ 4. the voice
+def _eleven_key() -> str:
+    from .. import providers
+    from . import tts
+
+    p = tts._provider("elevenlabs_v4") or tts._provider("elevenlabs_v3") or tts._provider("elevenlabs_flash")
+    key = providers.key_for(p) if p else ""
+    if not key:
+        raise AudioStoryError("Chưa có khoá ElevenLabs (Hệ thống > Nhà cung cấp).")
+    return key
+
+
+def credits_left(key: str) -> int:
+    r = urllib.request.urlopen(urllib.request.Request("https://api.elevenlabs.io/v1/user/subscription", headers={"xi-api-key": key}), timeout=40)
+    s = json.loads(r.read())
+    return int(s.get("character_limit") or 0) - int(s.get("character_count") or 0)
+
+
+def parts_of(paras: list[str]) -> list[list[str]]:
+    out, cur = [], []
+    for p in paras:
+        if cur and sum(len(x) for x in cur) + len(p) > PART_CHARS:
+            out.append(cur)
+            cur = []
+        cur.append(p)
+    return out + ([cur] if cur else [])
+
+
+def voice(paras: list[str], cfg: dict, folder: Path, log=print, tick=lambda f: None) -> list[Path]:
+    """Every part read (NN.wav, 24 kHz mono) with the time of each character (NN.json). Parts already read are kept."""
+    key = _eleven_key()
+    model = str(cfg.get("audiostory_model") or DEFAULT_MODEL)
+    vid = str(cfg.get("tts_voice") or DEFAULT_VOICE)
+    parts = parts_of(paras)
+    folder.mkdir(parents=True, exist_ok=True)
+    todo = [k for k in range(len(parts)) if not (folder / f"{k:02d}.json").exists()]
+    if todo:
+        need = sum(len("\n\n".join(parts[k])) for k in todo)
+        need = need // 2 if "flash" in model or "turbo" in model else need
+        left = credits_left(key)
+        if left < need:
+            raise AudioStoryError(f"ElevenLabs còn {left} credit, cần khoảng {need} để đọc truyện này.")
+        log(f"Đọc {len(todo)} phần bằng ElevenLabs ({model}), còn {left} credit, cần khoảng {need}.")
+    for n, k in enumerate(todo):
+        text = "\n\n".join(parts[k])
+        body = {"text": text, "model_id": model, "language_code": cfg.get("language") or "vi",
+                "voice_settings": {"stability": 0.6, "similarity_boost": 0.8, "style": 0.0, "use_speaker_boost": True,
+                                   "speed": float(cfg.get("audiostory_speed") or 0.88)},
+                "previous_text": "\n\n".join(parts[k - 1])[-300:] if k else None,
+                "next_text": "\n\n".join(parts[k + 1])[:300] if k + 1 < len(parts) else None}
+        req = urllib.request.Request(f"https://api.elevenlabs.io/v1/text-to-speech/{vid}/with-timestamps?output_format=pcm_24000",
+                                     json.dumps(body, ensure_ascii=False).encode("utf-8"), {"xi-api-key": key, "Content-Type": "application/json"})
+        try:
+            d = json.loads(urllib.request.urlopen(req, timeout=300).read())
+        except urllib.error.HTTPError as e:
+            raise AudioStoryError(f"ElevenLabs từ chối phần {k + 1}: {e.read()[:300].decode('utf-8', 'replace')}") from e
+        pcm = base64.b64decode(d["audio_base64"])
+        subprocess.run([config.find_tool("ffmpeg"), "-v", "error", "-y", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", "-", str(folder / f"{k:02d}.wav")],
+                       input=pcm, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        (folder / f"{k:02d}.json").write_text(json.dumps({"text": text, "alignment": d.get("alignment")}, ensure_ascii=False), encoding="utf-8")
+        tick((n + 1) / len(todo))
+    return [folder / f"{k:02d}.wav" for k in range(len(parts))]
+
+
+# ------------------------------------------------------------------------------------------------ 5. the video
+def _seconds(p: Path) -> float:
+    r = subprocess.run([config.find_tool("ffprobe") or "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(p)],
+                       capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return float(r.stdout.strip() or 0)
+
+
+SENTENCE = re.compile(r'[^.?!…\n]+[.?!…]*["”]?')
+
+
+def sentences(folder: Path) -> tuple[list[list], float, list[Path]]:
+    """[[start, end, sentence]] over the whole reading, its length (parts joined with GAP) and the parts' files."""
+    subs, t0, wavs = [], 0.0, []
+    for p in sorted(folder.glob("[0-9][0-9].json")):
+        d = json.loads(p.read_text(encoding="utf-8"))
+        al = d.get("alignment") or {}
+        chars, st, en = al.get("characters") or [], al.get("character_start_times_seconds") or [], al.get("character_end_times_seconds") or []
+        text = "".join(chars)
+        for m in SENTENCE.finditer(text):
+            raw = m.group()
+            s = raw.strip().strip('"“”').strip()
+            if len(re.sub(r"\W", "", s)) < 2:
+                continue
+            a = m.start() + (len(raw) - len(raw.lstrip()))
+            b = m.end() - 1
+            subs.append([round(t0 + st[a], 3), round(t0 + en[b], 3), s])
+        wav = p.with_suffix(".wav")
+        wavs.append(wav)
+        t0 += _seconds(wav) + GAP
+    return subs, t0, wavs
+
+
+def _ts(x: float) -> str:
+    return f"{int(x // 3600)}:{int(x % 3600 // 60):02d}:{x % 60:05.2f}"
+
+
+def write_ass(subs: list[list], out: Path, font: str = "Palatino Linotype") -> None:
+    rows = ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}", "WrapStyle: 0", "",
+            "[V4+ Styles]",
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+            f"Style: S,{font},50,&H00DCE8F2,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0.5,0,1,0,2,5,{TEXT_BOX[0]},{TEXT_BOX[1]},0,1", "",
+            "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
+    for i, (a, b, s) in enumerate(subs):
+        nxt = subs[i + 1][0] if i + 1 < len(subs) else b + 1.5
+        end = nxt - 0.05 if nxt - b < 1.2 else b + 0.6   # a sentence stays until the next one, unless a long pause comes
+        rows.append(f"Dialogue: 0,{_ts(max(0.0, a - 0.15))},{_ts(end)},S,,0,0,0,,{{\\fad(250,250)}}{s.replace(chr(10), ' ')}")
+    out.write_text("\n".join(rows), encoding="utf-8-sig")
+
+
+def make_loop(bg: Path, out: Path, frames: Path, seed: int = 7) -> None:
+    """LOOP seconds that join seamlessly: snow falling behind the window panes (each flake goes round a whole number of
+    times), the lamp's glow breathing gently."""
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+    img0 = Image.open(bg).convert("RGB").resize((W, H), Image.LANCZOS)
+    pm = Image.new("L", (W, H), 0)
+    dm = ImageDraw.Draw(pm)
+    for x0, y0, x1, y1 in PANES:
+        dm.rectangle((x0 * W, y0 * H, x1 * W, y1 * H), fill=255)
+    pm = pm.filter(ImageFilter.GaussianBlur(3))
+    top = max(y1 for _, _, _, y1 in PANES) * H
+    left, right = min(p[0] for p in PANES) * W, max(p[2] for p in PANES) * W
+    rnd = random.Random(seed)
+    flakes = [(rnd.uniform(left, right), rnd.uniform(0, top), rnd.choice([1, 1, 2]), rnd.choice([1, 1, 2]), rnd.uniform(0, 6.28), rnd.randint(110, 220)) for _ in range(140)]
+    fx, fy = FLAME[0] * W, FLAME[1] * H
+    glow = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(glow).ellipse((fx - 230, fy - 260, fx + 230, fy + 200), fill=255)
+    glow = glow.filter(ImageFilter.GaussianBlur(70))
+    warm = Image.new("RGB", (W, H), (255, 170, 80))
+    snowc = Image.new("RGB", (W, H), (225, 232, 245))
+    shutil.rmtree(frames, ignore_errors=True)
+    frames.mkdir(parents=True)
+    for k in range(LOOP * FPS):
+        t = k / FPS
+        snow = Image.new("L", (W, H), 0)
+        ds = ImageDraw.Draw(snow)
+        for x0, y0, r, laps, ph, a in flakes:
+            y = (y0 + top * laps * t / LOOP) % top
+            x = x0 + 6 * math.sin(2 * math.pi * 2 * t / LOOP + ph)
+            ds.ellipse((x - r, y - r, x + r, y + r), fill=a)
+        snow = ImageChops.multiply(snow.filter(ImageFilter.GaussianBlur(0.6)), pm)
+        img = Image.composite(snowc, img0, snow)
+        breath = 0.10 + 0.035 * math.sin(2 * math.pi * 5 * t / LOOP) + 0.02 * math.sin(2 * math.pi * 13 * t / LOOP + 1)
+        img = Image.composite(warm, img, glow.point(lambda v, b=breath: int(v * b)))
+        img.save(frames / f"{k:04d}.png")
+    subprocess.run([config.find_tool("ffmpeg"), "-v", "error", "-y", "-framerate", str(FPS), "-i", str(frames / "%04d.png"), "-c:v", "libx264", "-preset", "slow",
+                    "-crf", "20", "-pix_fmt", "yuv420p", "-g", str(FPS * 2), str(out)], check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    shutil.rmtree(frames, ignore_errors=True)
+
+
+def render(proj: Path, log=print) -> float:
+    """narration.wav, subs.json, subs.ass, final.mp4 and teaser_src.mp4 (no words) from voice/ and background.png."""
+    ff = config.find_tool("ffmpeg")
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    subs, total, wavs = sentences(proj / "voice")
+    total += 2.5
+    gap = proj / "_gap.wav"
+    subprocess.run([ff, "-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", str(GAP), str(gap)], check=True, creationflags=flags)
+    lst = proj / "_concat.txt"
+    lst.write_text("".join(f"file '{w.as_posix()}'\nfile '{gap.as_posix()}'\n" for w in wavs), encoding="utf-8")
+    subprocess.run([ff, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-af", "apad=pad_dur=2.5,loudnorm=I=-20:TP=-2:LRA=9",
+                    "-ar", "48000", "-ac", "2", str(proj / "narration.wav")], check=True, creationflags=flags)
+    (proj / "subs.json").write_text(json.dumps(subs, ensure_ascii=False), encoding="utf-8")
+    write_ass(subs, proj / "subs.ass")
+    loop = proj / "loop.mp4"
+    if not loop.exists():
+        log("Dựng vòng lặp hình 20 giây (tuyết rơi sau cửa sổ, ánh đèn)...")
+        make_loop(proj / "background.png", loop, proj / "_frames")
+    log(f"Ghép video {total / 60:.1f} phút, {len(subs)} câu...")
+    fade = f"fade=t=in:st=0:d=1.5,fade=t=out:st={total - 2:.2f}:d=2"
+    common = ["-t", f"{total:.2f}", "-af", f"afade=t=out:st={total - 2:.2f}:d=2", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"]
+    subprocess.run([ff, "-v", "error", "-y", "-stream_loop", "-1", "-i", "loop.mp4", "-i", "narration.wav", "-vf", f"ass=subs.ass,{fade}",
+                    "-c:v", "libx264", "-preset", "medium", "-crf", "21", "-pix_fmt", "yuv420p", "-r", str(FPS), *common, "final.mp4"],
+                   check=True, cwd=str(proj), creationflags=flags)
+    subprocess.run([ff, "-v", "error", "-y", "-stream_loop", "-1", "-i", "loop.mp4", "-i", "narration.wav", "-vf", fade,
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", "-r", str(FPS), *common, "teaser_src.mp4"],
+                   check=True, cwd=str(proj), creationflags=flags)
+    for f in (gap, lst):
+        f.unlink(missing_ok=True)
+    return total
+
+
+def thumbnail(bg: Path, lines: list[str], out: Path) -> None:
+    """The story's picture with its name large on the dark half."""
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+    im = Image.open(bg).convert("RGB").resize((1280, 720), Image.LANCZOS)
+    font = next((f for f in ("C:/Windows/Fonts/pala.ttf", str(config.FONTS / "NotoSerif-Regular.ttf")) if Path(f).exists()), None)
+    lines = [x.strip() for x in lines if x.strip()][:3] or [""]
+    size = 84 if max(len(x) for x in lines) <= 16 else 70 if max(len(x) for x in lines) <= 22 else 58
+    f = ImageFont.truetype(font, size) if font else ImageFont.load_default()
+    cx, y = 900, 360 - (len(lines) * (size + 18)) // 2
+    glow = Image.new("L", im.size, 0)
+    gd, d = ImageDraw.Draw(glow), ImageDraw.Draw(im)
+    rows = []
+    for ln in lines:
+        b = d.textbbox((0, 0), ln, font=f)
+        rows.append((cx - (b[2] - b[0]) // 2, y, ln))
+        gd.text(rows[-1][:2], ln, font=f, fill=150)
+        y += size + 18
+    im.paste(Image.new("RGB", im.size, (255, 190, 110)), (0, 0), glow.filter(ImageFilter.GaussianBlur(14)).point(lambda v: v // 3))
+    for x, yy, ln in rows:
+        d.text((x, yy), ln, font=f, fill=(246, 230, 196))
+    im.save(out, quality=92)

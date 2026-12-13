@@ -14,11 +14,13 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 from . import config
 
 TIMEOUT = 15 * 60
+_one = threading.Lock()   # one drawing at a time on the tool's Chrome (two Playwright runs on it break each other)
 NEW_IN_STYLE = ("Paint a NEW picture in exactly the same hand-drawn style, line work, shading and colours as this "
                 "picture; keep nothing else of it (not its people, not its place): ")
 
@@ -95,8 +97,9 @@ def draw(cid: int, cfg: dict, prompt: str, w: int, h: int, out: Path, refs: list
     for k, r in enumerate(refs[1:], 1):
         args += ["--ref", str(_named(r, work, f"{tag}_r{k}"))]
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "FLOW_TAB": str(cfg.get("flow_tab") or "0")}
-    p = subprocess.run(args, cwd=str(tool_dir()), capture_output=True, text=True, encoding="utf-8", errors="replace",
-                       timeout=TIMEOUT, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0)
+    with _one:
+        p = subprocess.run(args, cwd=str(tool_dir()), capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=TIMEOUT, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0)
     said = (p.stdout or "")[-600:] + (p.stderr or "")[-300:]
     if p.returncode != 0 or not got.exists():
         raise FlowDrawError(f"Flow chưa vẽ được: {' '.join(said.split())[-300:]}")

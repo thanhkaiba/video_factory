@@ -132,6 +132,9 @@ CHANNEL_DEFAULTS = {
     "flow_tab": "",  # and the name of the tool window's tab it draws in, when not the default
     "flow_style_person": "",  # the channel's own style picture Flow draws a new person from (else an approved sheet)
     "flow_style_place": "",  # and a new place from (else an approved place picture)
+    "asr_model": "",  # content_type "audiostory": the Whisper model that hears the story ("" = medium)
+    "audiostory_model": "eleven_flash_v2_5",  # the ElevenLabs model that reads it (Flash: half the credits of v4)
+    "audiostory_speed": 0.88,  # and how fast (ElevenLabs speed, 0.7-1.2): slow, for falling asleep
     "face_provider": "",  # "" = off | an image provider that accepts reference pictures: keeps each character's face the same
     "character_voices": True,  # quoted lines are read as their speaker (own engine voice, or the narrator shifted in pitch)
     "voice_pace": "",  # reading pace: calm | natural | brisk; empty = calm for stories, natural otherwise

@@ -1397,7 +1397,7 @@ function chVideosCard(ch) {
   const here = vidsOf(ch.id), busy = here.some((v) => ["queued", "running", "review", "script_review", "refs", "music", "gate", "uploading"].includes(v.status));
   const tab = cvTab || (busy ? "here" : "yt");
   const t = (k, ic, label, n = "") => `<button type="button" role="tab" data-cv="${k}" aria-selected="${tab === k}" aria-pressed="${tab === k}">${ic}${label}${n !== "" ? ` <span class="badge">${n}</span>` : ""}</button>`;
-  return `<div class="card" id="cv-card"><div class="head"><h2>Video của kênh</h2>${!["vietsub", "book"].includes(ch.config.content_type) ? `<button type="button" class="btn primary" id="nv-open">${icon("plus")} Tạo video mới</button>` : ""}</div>
+  return `<div class="card" id="cv-card"><div class="head"><h2>Video của kênh</h2>${!["vietsub", "book", "audiostory"].includes(ch.config.content_type) ? `<button type="button" class="btn primary" id="nv-open">${icon("plus")} Tạo video mới</button>` : ""}</div>
     <div class="vf-tabs cv-tabs" role="tablist" aria-label="Video của kênh">${t("yt", `<span class="cv-ic yt" aria-hidden="true">${OVI.yt}</span>`, "YouTube")}${t("fb", `<span class="cv-ic fb" aria-hidden="true">${OVI.fb}</span>`, "Facebook", here.filter((v) => v.meta?.fb).length)}${t("here", icon("cpu"), "Làm trên máy này", here.length)}</div>
     <div id="cv-yt" ${tab === "yt" ? "" : "hidden"}>${loading("Đang đọc video trên YouTube…")}</div>
     <div id="cv-fb" ${tab === "fb" ? "" : "hidden"}></div>
@@ -1853,8 +1853,8 @@ const WZ_TYPES = [
   ["facts", "Kiến thức", "AI tra cứu trên web rồi viết video giải thích, có nguồn cho từng số liệu.", "Sức khoẻ, lịch sử, khoa học, mẹo vặt..."],
   ["vietsub", "Sub video nước ngoài", "Lấy video hay từ nền tảng khác (Bilibili, Rutube, VK...), nhận dạng lời, dịch và gắn phụ đề bằng ngôn ngữ bạn chọn (tiếng Việt, Anh, Nhật...), ghi rõ nguồn.", "Phim tài liệu Nga, vlog Trung Quốc, bài giảng..."],
 ];
-const WZ_ICONS = { story: "chat", book: "book", news: "news", facts: "bulb", vietsub: "subs" };
-const WZ_SHORT = { story: "Truyện kể", book: "Chuyển thể", news: "Tin tức", facts: "Kiến thức", vietsub: "Sub video" };
+const WZ_ICONS = { story: "chat", book: "book", news: "news", facts: "bulb", vietsub: "subs", audiostory: "mic" };
+const WZ_SHORT = { story: "Truyện kể", book: "Chuyển thể", news: "Tin tức", facts: "Kiến thức", vietsub: "Sub video", audiostory: "Truyện audio" };
 // the channel types as five slanted tiles: a big icon and a short name; ⓘ tells what the type does
 const typePick = (cur) => `<div class="wz-types" role="group" aria-label="Loại kênh">${WZ_TYPES.map(([v]) => `<div class="wz-type${cur === v ? " on" : ""}">
     <button type="button" class="wz-tile" data-pick="type" data-val="${v}" aria-pressed="${cur === v}"><span class="wz-big">${icon(WZ_ICONS[v])}</span><b>${esc(WZ_SHORT[v])}</b></button>
@@ -2090,6 +2090,37 @@ function renderVietsub(el, ch) {
   drawVideoList();
 }
 
+// ------------------------------------------------------- Audio-story channel
+function renderAudioStory(el, ch) {
+  const c = ch.config;
+  el.innerHTML = `<div class="card"><div class="head"><h2>Thêm truyện mới</h2><span class="badge">${c.auto_publish ? "Tự đăng công khai + Short" : "Chờ bạn duyệt rồi mới đăng"}</span></div>
+      <label for="as-file">File âm thanh của truyện (mp3, m4a, wav)</label>
+      <input id="as-file" type="file" accept="audio/*,.mp3,.m4a,.wav">
+      <label for="as-path" style="margin-top:8px">Hoặc đường dẫn file trên máy này</label>
+      <input id="as-path" placeholder="D:\\VF\\files\\truyen.mp3">
+      <label for="as-url" style="margin-top:8px">Link bài gốc (Douyin...)</label>
+      <input id="as-url" placeholder="https://www.douyin.com/...">
+      <label for="as-cap" style="margin-top:8px">Chú thích của bài gốc (không bắt buộc, để AI đặt tiêu đề theo ý đó)</label>
+      <textarea id="as-cap" rows="2" placeholder="Dán chú thích / tiêu đề của video gốc nếu có"></textarea>
+      <div class="row" style="margin-top:10px"><button class="btn primary fit" id="as-go">Làm video</button><span class="muted" id="as-msg"></span></div>
+      <div class="muted" style="margin-top:8px">Mỗi truyện: Whisper nghe file → AI dịch cả truyện sang ${esc(langLabel(c.language))}, đặt tiêu đề, mô tả → Flow vẽ nền riêng cho truyện (miễn phí) → ElevenLabs đọc → dựng video (tuyết rơi, ánh đèn, chữ từng câu) → ${c.auto_publish ? "đăng YouTube công khai và cắt Short 60 giây đoạn hay nhất" : "chờ bạn duyệt"}.</div></div>
+    ${chVideosCard(ch)}`;
+  listFilter = { cid: ch.id, status: listFilter.cid === ch.id ? listFilter.status : "" };
+  bindFilter(); chVideosTabs(ch);
+  $("#as-go").onclick = () => act(async () => {
+    const fd = new FormData(), f = $("#as-file").files[0], path = $("#as-path").value.trim();
+    if (!f && !path) throw new Error("Chọn file mp3 của truyện, hoặc dán đường dẫn file trên máy.");
+    if (f) fd.append("file", f); else fd.append("path", path);
+    fd.append("url", $("#as-url").value.trim()); fd.append("caption", $("#as-cap").value.trim());
+    $("#as-msg").textContent = f ? "Đang tải file lên..." : "";
+    await api(`/api/channels/${ch.id}/audiostory`, "POST", fd);
+    ["#as-file", "#as-path", "#as-url", "#as-cap"].forEach((k) => { if ($(k)) $(k).value = ""; });
+    if ($("#as-msg")) $("#as-msg").textContent = "";
+    await pollVideos();
+  }, "Đã đưa vào hàng đợi.");
+  drawVideoList();
+}
+
 // -------------------------------------------------------------------- videos
 function renderVideos(el, ch) {
   const opts = `<option value="${ch.id}">${esc(ch.name)}</option>`;
@@ -2100,6 +2131,7 @@ function renderVideos(el, ch) {
     : `Để trống: AI tự ${story ? "nghĩ một tập mới" : "chọn chủ đề"} theo phần "Kênh nói về gì"${ch.config.niche ? " (" + ch.config.niche + ")" : ""}. Thêm các tuyến chủ đề trong Thiết lập kênh để AI chọn sát hơn.`)
     + `\nHoặc tự gõ chủ đề, mỗi dòng một video. Vd: ${story ? "Mẹ chồng giấu tiền chợ và cái kết" : "Vì sao người Nhật sống thọ nhất thế giới?"}`;
   if (ch.config.content_type === "vietsub") return renderVietsub(el, ch);
+  if (ch.config.content_type === "audiostory") return renderAudioStory(el, ch);
   if (ch.config.content_type === "book") return renderBook(el, ch);
   el.innerHTML = `
     <dialog id="nv-dlg" class="fl-drawer nv-dlg" aria-label="Tạo video mới"><div class="fl-wide"><header><h2>Tạo video mới · ${esc(ch.name)}</h2><button type="button" class="btn icon-only" id="nv-x" aria-label="Đóng">×</button></header><div class="fl-body nv-body">
@@ -3202,7 +3234,7 @@ const CH_FIELDS = [
     F("director", "Ai đạo diễn kênh này", "select", "ai:AI đạo diễn: tự làm từ đầu tới cuối và tự đăng, không hỏi tôi|human:Người đạo diễn: tôi duyệt kịch bản, ảnh tham khảo và video trước khi đăng"),
     F("owner_gates", "Dừng cho tôi duyệt từng bước khi đang thuê GPU: bộ ảnh nhân vật, địa điểm và đồ vật chính, ảnh các cảnh cùng giọng, 2 clip đầu. Máy GPU chờ tối đa 10 phút; góp ý thì app sửa rồi tự đi tiếp", "check"),
     F("video_check", "Kiểm tra file video cuối trước khi đăng (đoạn hình đen, mất tiếng, âm lượng quá nhỏ hoặc quá to, video bị cắt cụt); có vấn đề thì không tự đăng mà chờ tôi xem", "check")]],
-  ["Nội dung kênh (AI dựa vào đây để chọn chủ đề, tìm hiểu và viết)", [F("content_type", "Loại nội dung của kênh", "select", "facts:Kiến thức, thông tin (AI tìm hiểu trên web, có nguồn)|story:Truyện kể, tình huống hư cấu (mỗi video một câu chuyện)|news:Tin tức (tin mới trong 2-3 ngày, có ngày và nguồn)|book:Chuyển thể sách theo tập (tải sách lên, AI chia tập và kể lại)|vietsub:Sub video nước ngoài (dịch và gắn phụ đề, ghi nguồn)"), F("niche", "① Chủ đề chính của kênh (bắt buộc, một câu)", "area"), F("audience", "Khán giả mục tiêu (không bắt buộc)", "area"), F("tone", "Giọng văn (không bắt buộc)"),
+  ["Nội dung kênh (AI dựa vào đây để chọn chủ đề, tìm hiểu và viết)", [F("content_type", "Loại nội dung của kênh", "select", "facts:Kiến thức, thông tin (AI tìm hiểu trên web, có nguồn)|story:Truyện kể, tình huống hư cấu (mỗi video một câu chuyện)|news:Tin tức (tin mới trong 2-3 ngày, có ngày và nguồn)|book:Chuyển thể sách theo tập (tải sách lên, AI chia tập và kể lại)|vietsub:Sub video nước ngoài (dịch và gắn phụ đề, ghi nguồn)|audiostory:Truyện audio kể lại (mp3 + link gốc: AI dịch, đọc, vẽ nền, tự đăng)"), F("niche", "① Chủ đề chính của kênh (bắt buộc, một câu)", "area"), F("audience", "Khán giả mục tiêu (không bắt buộc)", "area"), F("tone", "Giọng văn (không bắt buộc)"),
     F("topics", "② Các mảng nội dung con của chủ đề chính (không bắt buộc, mỗi dòng một mảng)", "area"),
     F("script_rules", "③ Yêu cầu riêng cho AI khi viết (không bắt buộc)", "area"),
     F("research", "Kênh kiến thức: AI tự tìm hiểu trên web trước khi viết mỗi video (kèm nguồn, bạn xem và sửa được). Kênh truyện kể không dùng mục này: AI nghĩ dàn ý cho từng tập.", "check"), F("characters", "④ Nhân vật xuất hiện lặp lại (không bắt buộc)", "area")]],

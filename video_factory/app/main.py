@@ -1530,6 +1530,36 @@ def create_videos(body: VideosIn):
     return {"ids": ids}
 
 
+@app.post("/api/channels/{cid}/audiostory")
+async def audiostory_add(cid: int, request: Request, file: UploadFile | None = File(None), path: str = Form(""), url: str = Form(""), caption: str = Form("")):
+    """An audio-story channel's new video: the story's mp3 (uploaded, or a file on this machine) and the link of the
+    post it comes from. The rest runs by itself (app/pipeline/audiostory.py)."""
+    import shutil as _sh
+
+    ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    if ch["config"].get("content_type") != "audiostory":
+        _fail(ValueError("Kênh này không phải kênh truyện audio."))
+    local = Path(path.strip().strip('"')) if path.strip() else None
+    if not file and not (local and local.is_file()):
+        _fail(ValueError("Chọn file mp3 của truyện (hoặc dán đường dẫn file trên máy)."))
+    url = url.strip()
+    if url and not re.match(r"https?://", url):
+        _fail(ValueError("Link bài gốc phải bắt đầu bằng http."))
+    name = (file.filename if file else local.name) or "story.mp3"
+    vid = db.create_video(cid, url or name, "")
+    dst = jobs.project_dir(vid) / "source.mp3"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if file:
+        with dst.open("wb") as fh:
+            _sh.copyfileobj(file.file, fh)
+    else:
+        _sh.copy(local, dst)
+    db.update_video(vid, meta={**db.get_video(vid)["meta"], "source": {"url": url, "file": name, "caption": caption.strip()}})
+    db.log(vid, f"Nhận file {name}" + (f" và link gốc {url}" if url else "") + ".")
+    jobs.enqueue(vid)
+    return {"id": vid}
+
+
 def _video(vid: int) -> dict:
     return db.get_video(vid) or _fail(KeyError("Không có video này"), 404)
 
