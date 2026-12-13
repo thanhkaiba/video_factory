@@ -278,8 +278,9 @@ def build(vid: int, flow_dir: str | Path | None = None) -> dict:
             if st["still"] in have:
                 continue
             s = _shot(st["still"], [int(st["scene"])], sb, vid)
-            s["lines"] = [{"scene": st["scene"], "at": 0.0, "dur": float(st.get("seconds") or 0), "text": st.get("text") or "", "who": "narrator",
-                           "narr": True, "wav": st.get("wav") or ""}]
+            s["lines"] = [] if st.get("silent") or not st.get("text") else \
+                [{"scene": st["scene"], "at": 0.0, "dur": float(st.get("seconds") or 0), "text": st.get("text") or "", "who": "narrator",
+                  "narr": True, "wav": st.get("wav") or ""}]
             s["dur"] = float(st.get("seconds") or 0)
             s["prompt"]["picture"] = st.get("picture") or s["prompt"]["picture"]
             png = fd / "stills" / f"{st['still']}.png"

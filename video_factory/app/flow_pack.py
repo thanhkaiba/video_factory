@@ -927,9 +927,16 @@ def one_light(shots: list[str], light: str) -> list[str]:
     return [re.sub(rf"\bit is (?:{other})\b", f"it is {m.group(1).lower()}", s, flags=re.I) for s in shots]
 
 
+# a scene with no words (`silent`): what its text says happens in the picture, nobody reads it (owner 2026-12-13: the
+# narrator told gestures the clip already acts - "bà Nhung nhíu mày", "ông Cường thẳng lưng")
+SILENT_S = 2.5
+
+
 def seconds_of(sc: dict, wav: Path | None, flow_narrates: bool = False, sp: dict | None = None) -> float:
     """How long a scene lasts: its narrator line as voiced, else as Flow or the narrator will say it, at the
-    channel's language's pace (speech())."""
+    channel's language's pace (speech()); a silent scene its beat."""
+    if sc.get("silent"):
+        return float(sc.get("silent_s") or SILENT_S)
     if wav and wav.is_file() and not sc.get("speakers") and not flow_narrates:
         return round(_wav_len(wav) + 0.3, 2)
     sp = sp or speech()
@@ -1142,9 +1149,11 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                               if w in framed and w != on and _ascii(w) not in notes]
                     if beyond:
                         notes = (notes + " Beyond it, softly out of focus: " + "; ".join(beyond) + ".").strip()
-            who = _speaker(sc, here + ([on] if away else []))
+            who = "" if sc.get("silent") else _speaker(sc, here + ([on] if away else []))
             text = _quote(sc.get("narration") or "")
-            if who:
+            if sc.get("silent"):   # its text is what happens; nobody says it
+                say = " Nobody speaks in this shot: it is the action alone, with its own sounds."
+            elif who:
                 talk = True
                 speaks[who] = speaks.get(who, 0) + 1
                 deliv = next((s.get("delivery") for s in sc.get("speech") or [] if isinstance(s, dict) and s.get("delivery")), "")
@@ -1198,8 +1207,9 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
             shots.append(f"Shot {len(shots) + 1} ({t:.1f}-{t + d:.1f}s): {'hard cut to ' if shots else ''}{cam}. {keep}{vp}"
                          + (f" {notes}" if notes else "") + say)
             when = when or str(st.get("time") or "")
-            lines.append({"scene": i + 1, "at": round(t, 2), "seconds": d, "text": text, "callout": sc.get("callout") or "",
-                          "who": who or "narrator", "wav": str(audio / f"{i:03d}.wav").replace("\\", "/")})
+            if not sc.get("silent"):
+                lines.append({"scene": i + 1, "at": round(t, 2), "seconds": d, "text": text, "callout": sc.get("callout") or "",
+                              "who": who or "narrator", "wav": str(audio / f"{i:03d}.wav").replace("\\", "/")})
             t += d
         voiced = [x for x in voiced if x not in cast_seen]
         n = len(cast_seen)
@@ -1308,7 +1318,8 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                 people.append({"who": who, "name": _ascii(who), "char": element_name(series, "char", who),
                                "look": sheet[who].get("description") or "", "where": where_words(spot)})
         still_list.append({"still": f"s{i + 1:03d}", "scene": i + 1, "seconds": seconds_of(sc, audio / f"{i:03d}.wav", sp=sp),
-                           "wav": str(audio / f"{i:03d}.wav").replace("\\", "/"), "text": sc.get("narration") or "",
+                           "wav": "" if sc.get("silent") else str(audio / f"{i:03d}.wav").replace("\\", "/"),
+                           "text": "" if sc.get("silent") else sc.get("narration") or "", "silent": bool(sc.get("silent")),
                            "place": place_el, "plate": plate_img.get(place_el, ""), "shot": sc.get("shot") or "",
                            "picture": sc.get("image_prompt") or "", "people": people,
                            "upload": element_name(series, "still", f"s{i + 1:03d}")})

@@ -3314,6 +3314,11 @@ def run_pipeline(vid: int) -> None:
         if not late:
             stage("voice", 0.10)
         directing = cfg.get("voice_direction", True)
+        for i, sc in enumerate(scenes):   # a scene with no words: its beat of silence, nothing read (flow_pack.SILENT_S)
+            if sc.get("silent") and not scene_files(vid, i)[0].exists():
+                from .flow_pack import SILENT_S
+                run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-t",
+                     f"{float(sc.get('silent_s') or SILENT_S):.2f}", "-c:a", "pcm_s16le", str(scene_files(vid, i)[0])])
         todo = [(tts.directed(sc.get("spoken") or sc["narration"], sc.get("delivery", "") if directing else "", cfg), scene_files(vid, i)[0]) for i, sc in enumerate(scenes) if not scene_files(vid, i)[0].exists()]
         if todo:
             log(f"Đọc {len(todo)} cảnh bằng engine '{tts.engine_for(cfg)}'...")
@@ -3342,7 +3347,7 @@ def run_pipeline(vid: int) -> None:
         # and the director's own slow/fast per scene comes on top.
         base = 1.0 if tts.native_speed(cfg) else tts.pace_factor(cfg) * max(0.5, min(2.0, float(cfg.get("tts_speed") or 1.0)))
         if "pace_guard" not in sb:
-            sb["pace_guard"] = _pace_guard(cfg, [(sc.get("spoken") or sc["narration"], scene_files(vid, i)[0]) for i, sc in enumerate(scenes)], base, log)
+            sb["pace_guard"] = _pace_guard(cfg, [(sc.get("spoken") or sc["narration"], scene_files(vid, i)[0]) for i, sc in enumerate(scenes) if not sc.get("silent")], base, log)
             save_storyboard(vid, sb)
         base *= sb["pace_guard"]
         if True:
@@ -3359,7 +3364,7 @@ def run_pipeline(vid: int) -> None:
                 filters = ([f"asetrate={round(48000 * ratio)}", "aresample=48000"] if semis else []) + ([f"atempo={max(0.8, min(1.25, tempo / ratio)):.4f}"] if abs(tempo / ratio - 1) >= 0.015 else [])
                 if gain:
                     filters += [f"volume={gain}dB", "alimiter=limit=0.97:level=false"]
-                tempo = ",".join(filters)
+                tempo = "" if sc.get("silent") else ",".join(filters)
                 wav = scene_files(vid, i)[0]
                 # "paced" holds the time stamp of the file the pace was applied to: a freshly read scene has a
                 # new one, and a run interrupted half-way leaves the rest to be done on the next pass
