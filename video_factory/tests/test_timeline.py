@@ -210,6 +210,7 @@ def test_layers_subs_short():
     w, h = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height", "-of", "csv=p=0", sh["file"]],
                           capture_output=True, text=True).stdout.strip().split(",")[:2]
     assert (int(w), int(h)) == (1080, 1920) and abs(sh["seconds"] - 3.0) < 0.2
+    assert (T.work(VID) / "out" / "shorts" / f"{sh['name']}.mp4").is_file(), "each Short kept under its own name"
     assert tlrender.waveform(TMP / "tone.wav", TMP / "w").exists()
     d = T.get(VID)
     for i, x in enumerate(d["shots"]):

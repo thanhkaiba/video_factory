@@ -309,6 +309,39 @@ def upload(cid: int, video: Path, title: str, description: str, thumbnail: Path 
     return out
 
 
+def upload_reel(cid: int, video: Path, description: str, log=print, tick=lambda f: None) -> dict:
+    """A tall video (9:16, 3-90 s) posted as a Reel of the Page, the Reels Publishing API's three steps: start (a video
+    id), the file to rupload.facebook.com in one piece, finish with video_state PUBLISHED. Returns {"video_id", "url"}."""
+    p = _need(cid)
+    if p["token"].startswith("@remote:"):
+        raise FacebookError("Đăng Reel phải làm trên máy giữ đăng nhập Facebook.")
+    start = call("POST", f"{p['page_id']}/video_reels", {"upload_phase": "start"}, p["token"])
+    vid = str(start.get("video_id") or "")
+    if not vid:
+        raise FacebookError("Facebook không cấp mã cho Reel.")
+    log("Tải Reel lên Facebook...")
+    blob = video.read_bytes()
+    url = start.get("upload_url") or f"https://rupload.facebook.com/video-upload/{VERSION}/{vid}"
+    req = urllib.request.Request(url, data=blob, method="POST", headers={"Authorization": f"OAuth {p['token']}", "offset": "0",
+                                                                         "file_size": str(len(blob)), "User-Agent": "VideoFactory"})
+    try:
+        with urllib.request.urlopen(req, timeout=900) as r:
+            got = json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        raise FacebookError(f"Facebook không nhận file Reel (HTTP {e.code}): {e.read()[:300]!r}") from e
+    except (urllib.error.URLError, OSError) as e:
+        raise FacebookError(f"Không kết nối được tới Facebook: {e}") from e
+    if got.get("success") is False:
+        raise FacebookError("Facebook không nhận file Reel.")
+    tick(0.9)
+    done = call("POST", f"{p['page_id']}/video_reels", {"upload_phase": "finish", "video_id": vid, "video_state": "PUBLISHED",
+                                                         "description": description[:2200]}, p["token"], timeout=300)
+    if done.get("success") is False:
+        raise FacebookError("Facebook không đăng được Reel (bước hoàn tất).")
+    tick(1.0)
+    return {"video_id": vid, "url": f"https://www.facebook.com/reel/{vid}", "at": time.time()}
+
+
 def locate(cid: int, video_id: str) -> dict:
     """The Page post behind a video ({"post_id", "url"}), needed for ads. The video node does not always say,
     so the documented fallbacks are tried: the conventional id, then the Page's own feed."""

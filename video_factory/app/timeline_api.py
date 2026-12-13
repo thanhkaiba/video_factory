@@ -388,12 +388,59 @@ def task(vid: int, tid: str):
     return t
 
 
+def _publish_short(vid: int, doc: dict, name: str, to: str, body: dict):
+    """A Short (out/shorts/<name>.mp4) to YouTube as a Short or to the Page as a Reel, with its own title and a link to
+    the full episode when it is on YouTube. Each post is kept in publish.shorts[name]."""
+    from . import db
+
+    f = T.work(vid) / "out" / "shorts" / f"{Path(name).name}.mp4"
+    if not f.is_file():
+        raise HTTPException(404, "Không có Short này: làm Short trước")
+    if to not in ("youtube", "facebook"):
+        raise HTTPException(400, "Chỉ đăng YouTube hoặc Facebook")
+    v = db.get_video(vid)
+    if not v:
+        raise HTTPException(404, "Không có video này")
+    ch = db.get_channel(v["channel_id"]) or {}
+    pub = doc["publish"]
+    title = str(body.get("title") or "").strip()[:95] or pub["title"][:80]
+    full = f"https://youtu.be/{pub['youtube_id']}" if pub.get("youtube_id") else ""
+    desc = "\n\n".join(x for x in (str(body.get("description") or "").strip(), f"Xem trọn tập: {full}" if full else "", "#Shorts") if x)
+    if (pub.get("shorts") or {}).get(name, {}).get(f"{to}_id") and not body.get("again"):
+        raise HTTPException(409, "Short này đã đăng ở đó. Muốn đăng thêm thì xác nhận đăng lại")
+
+    def run(log, tick):
+        if to == "youtube":
+            from .pipeline import youtube
+
+            cfg = dict(ch.get("config") or {}, privacy=body.get("privacy") or pub.get("privacy") or "private")
+            cfg.setdefault("language", "vi")
+            srt = f.with_suffix(".srt")
+            pid = youtube.upload(v["channel_id"], f, title if "#shorts" in title.lower() else f"{title} #Shorts", desc, pub.get("tags") or [], cfg, None, None,
+                                 srt if srt.exists() else None, log=log, tick=tick)
+            url = f"https://youtube.com/shorts/{pid}"
+        else:
+            from .pipeline import facebook
+
+            r = facebook.upload_reel(v["channel_id"], f, f"{title}\n\n{desc}", log=log, tick=tick)
+            pid, url = r["video_id"], r["url"]
+        d = T.get(vid)
+        d["publish"].setdefault("shorts", {}).setdefault(name, {}).update({f"{to}_id": pid, "title": title})
+        T.save(vid, d)
+        log(f"Đã đăng: {url}")
+        return {f"{to}_id": pid, "url": url}
+
+    return tltasks.start(f"publish_short_{to}", vid, run)
+
+
 @router.post("/api/timeline/{vid}/publish")
 def publish(vid: int, body: dict):
     """The exported video to YouTube (private unless the owner picks otherwise) or to the channel's Facebook Page."""
     to = body.get("to")
     doc = T.get(vid)
     out = T.work(vid) / "out" / "video.mp4"
+    if body.get("short"):   # one of the Shorts made from this timeline: a YouTube Short or a Facebook Reel
+        return _publish_short(vid, doc, str(body["short"]), to, body)
     if not out.exists():
         raise HTTPException(400, "Chưa xuất video: bấm Xuất video trước")
     from . import db

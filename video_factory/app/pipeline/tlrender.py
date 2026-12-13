@@ -672,8 +672,15 @@ def short(vid: int, start: float, end: float, mode: str = "crop", x: float = 0.5
     (out_d / "short.srt").write_text("".join(f"{i + 1}\n{_srt_time(a)} --> {_srt_time(b)}\n{t}\n\n" for i, (a, b, t, _) in enumerate(subs)), encoding="utf-8")
     tick(1.0)
     f = out_d / "short.mp4"
+    # each Short also kept under its own name, so several can be posted (out/short.mp4 is only the last one)
+    keep = out_d / "shorts"
+    keep.mkdir(exist_ok=True)
+    name = f"short_{int(start * 10):05d}_{int(end * 10):05d}"
+    shutil.copyfile(f, keep / f"{name}.mp4")
+    shutil.copyfile(out_d / "short.srt", keep / f"{name}.srt")
+    (keep / f"{name}.json").write_text(json.dumps({"start": start, "end": end, "hook": hook}, ensure_ascii=False), encoding="utf-8")
     log(f"Xong Short: {T.seconds(f):.1f} s")
-    return {"file": str(f), "srt": str(out_d / "short.srt"), "seconds": T.seconds(f)}
+    return {"file": str(f), "srt": str(out_d / "short.srt"), "seconds": T.seconds(f), "name": name}
 
 
 def waveform(f: Path, d: Path, w: int = 1600) -> Path:
