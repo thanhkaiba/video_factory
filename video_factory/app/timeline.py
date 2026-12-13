@@ -378,6 +378,7 @@ def add_version(vid: int, sid: str, kind: str, src: Path, made_by: str, note: st
         s.setdefault("ok", {})[kind] = ""
         if kind == "picture" and current(s, "clip"):
             s["clip"]["stale"] = True
+            s["ok"]["clip"] = ""   # the clip shows the old picture: approved again only once it is filmed anew
         if kind == "clip":
             s["clip"]["stale"] = False
             if made_by == "upload":
@@ -526,6 +527,8 @@ def edit(vid: int, op: str, a: dict) -> dict:
             if i is None:
                 raise KeyError(a.get("sid"))
             s = shots[i]
+            total0 = layout(doc)
+            end0 = s["start"] + max(1, round(float(s["dur"]) * (doc.get("fps") or FPS))) / (doc.get("fps") or FPS)
             full = src_len(s)
             if op == "trim":
                 cut = max(0.0, float(a.get("cut_in", s.get("cut_in") or 0)))
@@ -555,6 +558,13 @@ def edit(vid: int, op: str, a: dict) -> dict:
             elif op == "move":
                 to = max(0, min(len(shots) - 1, int(a["to"])))
                 shots.insert(to, shots.pop(i))
+            # ripple: sounds, effects and layers after the changed shot move with the shots, so a ring stays on its
+            # telephone when a shot before it is trimmed (a reorder keeps the length: nothing moves)
+            delta = layout(doc) - total0
+            if op != "move" and abs(delta) > 1e-6:
+                for e in doc["audio"] + doc["fx"] + doc["overlays"]:
+                    if float(e["at"]) >= end0 - 1e-3:
+                        e["at"] = round(max(0.0, float(e["at"]) + delta), 3)
         elif op in ("audio_set", "audio_dup", "audio_del"):
             e = next((x for x in doc["audio"] if x["id"] == a.get("id")), None)
             if e is None:

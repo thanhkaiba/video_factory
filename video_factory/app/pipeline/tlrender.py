@@ -304,6 +304,17 @@ def _fx_filters(doc: dict, t0: float, span: float, W: int, H: int, fps: int, out
     return steps
 
 
+def cut_sig(doc: dict) -> str:
+    """What the exported video was made from (shots, media, sound, layers, effects, rows, finishing), without the
+    owner's verdicts and notes: the page tells an export that no longer matches the timeline."""
+    import hashlib
+
+    shots = [{k: v for k, v in s.items() if k not in ("ok", "note", "start")} for s in doc["shots"]]
+    keep = {k: doc.get(k) for k in ("audio", "overlays", "fx", "tracks", "size", "fps")}
+    keep["finish"] = doc.get("finish")
+    return hashlib.sha1(json.dumps([shots, keep], sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()[:16]
+
+
 def export(vid: int, log=print, tick=lambda f: None, start: float | None = None, end: float | None = None) -> dict:
     doc = T.get(vid)
     total = T.layout(doc)
@@ -430,6 +441,7 @@ def export(vid: int, log=print, tick=lambda f: None, start: float | None = None,
     fcpxml(doc, shots, segs, out_d / "video.fcpxml", lufs, line_d)
     for f in out_d.glob("_video*"):
         f.unlink(missing_ok=True)
+    (out_d / "video.sig").write_text(cut_sig(doc), encoding="utf-8")
     tick(1.0)
     got = T.seconds(out)
     log(f"Xong: {out} ({got:.1f} s)")

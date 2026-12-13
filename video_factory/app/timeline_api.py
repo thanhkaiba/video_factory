@@ -87,6 +87,8 @@ def _view(vid: int, doc: dict) -> dict:
     exp = T.work(vid) / "out"
     out["exports"] = {kk: (_url(vid, str(exp / f)) if (exp / f).exists() else "") for kk, f in
                       (("video", "video.mp4"), ("srt", "video.srt"), ("fcpxml", "video.fcpxml"), ("preview", "preview.mp4"))}
+    sig = exp / "video.sig"
+    out["export_fresh"] = bool(out["exports"]["video"]) and sig.exists() and sig.read_text(encoding="utf-8").strip() == tlrender.cut_sig(doc)
     out["tasks"] = tltasks.running(vid)
     out["can_undo"] = any(T._hist(vid, "undo").glob("*.json"))
     out["can_redo"] = any(T._hist(vid, "redo").glob("*.json"))
@@ -369,6 +371,15 @@ def publish(vid: int, body: dict):
         raise HTTPException(404, "Không có video này")
     ch = db.get_channel(v["channel_id"]) or {}
     pub = doc["publish"]
+    from .pipeline import tlrender
+
+    sig = T.work(vid) / "out" / "video.sig"
+    if not body.get("stale_ok") and (not sig.exists() or sig.read_text(encoding="utf-8").strip() != tlrender.cut_sig(doc)):
+        raise HTTPException(409, "Timeline đã đổi sau lần xuất: bấm Xuất video lại rồi mới đăng")
+    if to == "youtube" and pub.get("youtube_id") and not body.get("again"):
+        raise HTTPException(409, f"Video này đã đăng YouTube (youtu.be/{pub['youtube_id']}). Muốn đăng thêm một video mới thì xác nhận đăng lại")
+    if to == "facebook" and pub.get("facebook_id") and not body.get("again"):
+        raise HTTPException(409, "Video này đã đăng Facebook. Muốn đăng thêm một bài mới thì xác nhận đăng lại")
 
     def run(log, tick):
         if to == "youtube":

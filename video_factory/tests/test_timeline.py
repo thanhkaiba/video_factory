@@ -175,6 +175,16 @@ def test_editing_rows():
     T.edit(VID, "track", {"track": "vid", "hide": True})
     p = tlrender.export(VID, log=lambda m: None, start=0.0, end=2.0)
     assert abs(T.seconds(p["file"]) - 2.0) < 0.15
+    # a sound after a trimmed shot moves with the shots; one before it stays
+    d = T.get(VID)
+    T.layout(d)
+    first = d["shots"][0]
+    T.add_audio(VID, tone, "sfx", round(first["start"] + first["dur"] + 0.5, 3), "sau")
+    T.add_audio(VID, tone, "sfx", 0.1, "truoc")
+    before = {e["name"]: e["at"] for e in T.get(VID)["audio"]}
+    T.edit(VID, "trim", {"sid": first["id"], "cut_in": 0, "dur": round(first["dur"] - 0.5, 3)})
+    after = {e["name"]: e["at"] for e in T.get(VID)["audio"]}
+    assert abs(after["sau"] - (before["sau"] - 0.5)) < 0.05 and after["truoc"] == before["truoc"], (before, after)
 
 
 if __name__ == "__main__":
