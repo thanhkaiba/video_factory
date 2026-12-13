@@ -623,11 +623,29 @@ def hook_lines(text: str, font: Path, size: int, width: float) -> list[str]:
     return lines[:3]
 
 
+def short_mark_spot(src: tuple, dst: tuple, mode: str, x: float, wm: dict) -> tuple[int, int, int] | None:
+    """Where the episode's logo (finish.watermark: x, y, h as shares of the 16:9 frame) lands in a Short's tall frame:
+    (left, top, height) in pixels, or None when that corner is cropped out. "fit": the picture whole across the middle;
+    "crop": the picture as tall as the frame, cut around x."""
+    (w0, h0), (W, H) = src, dst
+    if mode == "fit":
+        k = W / w0
+        left, top = 0.0, (H - h0 * k) / 2
+    else:
+        k = H / h0
+        left, top = -(w0 * k - W) * min(1.0, max(0.0, x)), 0.0
+    mh = round(h0 * k * float(wm.get("h") or 0.1))
+    mx, my = round(left + w0 * k * float(wm.get("x") or 0)), round(top + h0 * k * float(wm.get("y") or 0))
+    if mx < 0 or mx + mh > W or my < 0 or my + mh > H:
+        return None
+    return mx, my, mh
+
+
 def short(vid: int, start: float, end: float, mode: str = "crop", x: float = 0.5, hook: str = "", log=print, tick=lambda f: None) -> dict:
     """A YouTube Short from the stretch start..end: 1080x1920, the picture cropped to the tall frame around `x` (0 left
     .. 1 right) or (mode "fit") whole in the middle over a blurred copy of itself; subtitles larger, in short cues, in
-    the lower third; `hook` written at the top for the first 3 s; the channel's logo at the top. Same sound as the
-    video. Written to out/short.mp4 (+ short.srt)."""
+    the lower third; `hook` written at the top for the whole Short; the channel's logo where the episode has it on the
+    picture (over the same corner), else at the top. Same sound as the video. Written to out/short.mp4 (+ short.srt)."""
     doc = T.get(vid)
     log("Xuất đoạn gốc...")
     base = Path(export(vid, log, lambda f: tick(0.8 * f), start, end, plain=True)["file"])
@@ -658,13 +676,19 @@ def short(vid: int, start: float, end: float, mode: str = "crop", x: float = 0.5
         for n, line in enumerate(hook_lines(hook, font, 78, W * 0.86)):
             (out_d / f"_hook{n}.txt").write_text(line, encoding="utf-8")
             graph.append(f"{cur}drawtext={fnt}textfile=_hook{n}.txt:fontcolor=white:fontsize=78:box=1:boxcolor=black@0.55:boxborderw=20:"
-                         f"x=(w-tw)/2:y=h*0.10+{n * 118}:enable='lt(t,3)'[h{n}]"); cur = f"[h{n}]"
+                         f"x=(w-tw)/2:y=h*0.10+{n * 118}[h{n}]"); cur = f"[h{n}]"   # the whole Short: 3 s was gone before it was read
     mark = badge(doc)
     if mark:
         shutil.copyfile(mark, out_d / "_badge.png")
         inputs += ["-loop", "1", "-i", "_badge.png"]
-        graph.append(f"[1:v]scale=-1:{round(H * 0.06)},format=rgba,colorchannelmixer=aa={float(doc['finish']['watermark']['opacity']):.2f}[wm]")
-        graph.append(f"{cur}[wm]overlay=(W-w)/2:{round(H * 0.035)}:shortest=1[b0]"); cur = "[b0]"
+        wm = doc["finish"]["watermark"]
+        spot = short_mark_spot(doc.get("size") or T.SIZE, (W, H), mode, x, wm)
+        if spot:   # the episode's corner, where it sits on the picture in the tall frame (it hides what the episode hides)
+            mx, my, mh = spot
+        else:      # that corner is cropped out: at the top
+            mx, my, mh = None, round(H * 0.035), round(H * 0.06)
+        graph.append(f"[1:v]scale=-1:{mh},format=rgba,colorchannelmixer=aa={float(wm['opacity']):.2f}[wm]")
+        graph.append(f"{cur}[wm]overlay={'(W-w)/2' if mx is None else mx}:{my}:shortest=1[b0]"); cur = "[b0]"
     graph.append(f"{cur}null[v]")
     log("Dựng khung dọc 9:16...")
     _ff([*inputs, "-filter_complex", ";".join(graph), "-map", "[v]", "-map", "0:a", *render._venc(18), "-c:a", "copy",

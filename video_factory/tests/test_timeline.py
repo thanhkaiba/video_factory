@@ -262,6 +262,15 @@ def test_loudness_keeps_every_sample():
         shutil.rmtree(d, ignore_errors=True)
 
 
+def test_short_logo_on_the_episode_corner():
+    """A fit Short has the logo on the picture's corner where the episode has it; a crop that cuts that corner off puts
+    it at the top."""
+    wm = {"x": 0.9, "y": 0.8, "h": 0.15}
+    mx, my, mh = tlrender.short_mark_spot((1920, 1080), (1080, 1920), "fit", 0.5, wm)
+    assert (mx, mh) == (972, 91) and 656 + 486 - 2 <= my <= 656 + 486 + 2
+    assert tlrender.short_mark_spot((1920, 1080), (1080, 1920), "crop", 0.0, wm) is None
+
+
 def test_short_hook_wraps():
     """A long hook is broken into lines that fit the tall frame, none lost."""
     from app import config
@@ -288,7 +297,7 @@ def test_finish_follows_the_channel():
 
 if __name__ == "__main__":
     try:
-        for f in (test_build_from_script, test_versions_and_verdicts, test_picture_tools, test_export_and_preview, test_editing_rows, test_layers_subs_short, test_fault_and_prompt_fix, test_loudness_keeps_every_sample, test_short_hook_wraps, test_finish_follows_the_channel, test_api_serves_only_its_files):
+        for f in (test_build_from_script, test_versions_and_verdicts, test_picture_tools, test_export_and_preview, test_editing_rows, test_layers_subs_short, test_fault_and_prompt_fix, test_loudness_keeps_every_sample, test_short_logo_on_the_episode_corner, test_short_hook_wraps, test_finish_follows_the_channel, test_api_serves_only_its_files):
             f()
             print("PASS", f.__name__)
     finally:
