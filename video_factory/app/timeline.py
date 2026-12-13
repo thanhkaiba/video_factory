@@ -223,6 +223,27 @@ def _shot(sid: str, scenes: list[int], sb: dict, vid: int) -> dict:
             "sound": {"own": False, "gain": 1.0, "mute": []}, "ok": {"picture": "", "clip": ""}, "note": ""}
 
 
+def channel_finish(vid: int) -> dict:
+    """The finish a new timeline starts from: the channel's own choices (its badge, subtitles burned into the picture
+    when the channel has subtitles on), the defaults for the rest. Tập 5 went out bare because this read FINISH alone."""
+    from . import db
+
+    import sqlite3
+
+    fin = json.loads(json.dumps(FINISH))
+    try:
+        v = db.get_video(vid) or {}
+        ch = db.get_channel(int(v.get("channel_id") or 0)) if v.get("channel_id") else None
+    except sqlite3.Error:   # no database (a timeline made outside the app): the defaults
+        ch = None
+    cfg = (ch or {}).get("config") or {}
+    if "watermark" in cfg:
+        fin["watermark"]["on"] = bool(cfg["watermark"])
+    if "subtitle_enabled" in cfg:
+        fin["subs"]["on"] = fin["subs"]["burn"] = bool(cfg["subtitle_enabled"])
+    return fin
+
+
 def build(vid: int, flow_dir: str | Path | None = None) -> dict:
     """The first timeline of a video. With a Flow folder (app.flow_pack's clips.json, stills.json, prompts/, clips/) one
     shot per Flow clip or still, in scene order; without, one shot per scene. Lines carry their recorded voice when
@@ -287,7 +308,7 @@ def build(vid: int, flow_dir: str | Path | None = None) -> dict:
     if fd and (fd / "flow_project.txt").exists():
         url = (fd / "flow_project.txt").read_text(encoding="utf-8").split()[0]
     return {"version": 1, "video": vid, "fps": FPS, "size": list(SIZE), "shots": shots,
-            "music": {"file": "", "level": 0.16, "duck": 0.45}, "sfx": [], "finish": json.loads(json.dumps(FINISH)),
+            "music": {"file": "", "level": 0.16, "duck": 0.45}, "sfx": [], "finish": channel_finish(vid),
             "publish": {"title": sb.get("title") or "", "description": sb.get("description") or "", "tags": sb.get("tags") or [],
                         "privacy": "private", "youtube_id": "", "facebook_id": ""},
             "flow": {"dir": str(fd) if fd else "", "url": url}, "made": time.time()}

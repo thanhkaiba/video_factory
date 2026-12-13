@@ -95,7 +95,8 @@ def main() -> None:
         m = json.loads(meta.read_text(encoding="utf-8"))
         base["publish"].update(title=m.get("title") or base["publish"]["title"], description=m.get("description") or "", tags=m.get("tags") or [])
     base["publish"]["youtube_id"] = "DPpkdc3FrQE"
-    base["finish"]["watermark"]["on"] = False   # Tập 5 went out without the channel badge; the owner turns it on here
+    # the finish is the channel's (T.channel_finish): badge on, subtitles burned in. The first Tập 5 upload (2026-12-13)
+    # went out without either because assemble/finish_tap5.py never put them on; the owner caught it.
     T.save(VID, base)
     total = T.layout(base)
     print(len(shots), "cảnh,", round(total, 2), "giây ->", T._file(VID))

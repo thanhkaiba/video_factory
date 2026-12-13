@@ -238,9 +238,23 @@ def test_fault_and_prompt_fix():
     assert s["prompt"]["motion"] == old["motion"], "an empty rewrite keeps the old prompt"
 
 
+def test_finish_follows_the_channel():
+    """A new timeline burns subtitles and puts the badge on when its channel has them on (Tập 5 went out bare)."""
+    from app import db
+
+    db.init()
+    cid = db.save_channel(None, "Kênh thử", {"watermark": True, "subtitle_enabled": True})
+    vid = db.create_video(cid, "thử")
+    f = T.channel_finish(vid)
+    assert f["watermark"]["on"] and f["subs"]["on"] and f["subs"]["burn"]
+    db.save_channel(cid, "Kênh thử", {"watermark": False, "subtitle_enabled": False})
+    f = T.channel_finish(vid)
+    assert not f["watermark"]["on"] and not f["subs"]["burn"]
+
+
 if __name__ == "__main__":
     try:
-        for f in (test_build_from_script, test_versions_and_verdicts, test_picture_tools, test_export_and_preview, test_editing_rows, test_layers_subs_short, test_fault_and_prompt_fix, test_api_serves_only_its_files):
+        for f in (test_build_from_script, test_versions_and_verdicts, test_picture_tools, test_export_and_preview, test_editing_rows, test_layers_subs_short, test_fault_and_prompt_fix, test_finish_follows_the_channel, test_api_serves_only_its_files):
             f()
             print("PASS", f.__name__)
     finally:
