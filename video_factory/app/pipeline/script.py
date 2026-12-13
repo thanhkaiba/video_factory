@@ -339,6 +339,9 @@ def _system(ch: dict) -> str:
             "and plain verbs carry it: the cracked rim of the bowl, not 'an old sad thing'; cut adverbs and any "
             "sentence the story survives without."
         )
+        if cfg.get("dialogue_drama"):   # "say what she did with her hands" above is the clip's job here, not the narrator's
+            parts.append("On this channel the advice to show rather than explain is done by the PICTURE and the characters' "
+                         "own lines: a gesture or an expression goes into a scene's `image_prompt`, never into the narrator's words.")
         bible = castlib.bible(ch.get("id"), ch.get("serial", ""))
         if bible:
             parts.append(bible)
@@ -750,8 +753,14 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "", before: list
         "aloud by a text-to-speech engine over still images.\n\n"
         + ("This is a FICTIONAL story episode, so invented events and people are expected and are not accuracy problems. "
            "Check, in this order: (1) story: does it follow the agreed outline, do the characters stay in character, is "
-           "there a clear conflict and a real turn or punchline, is every line of dialogue attributed so one narrator can "
-           "read it. Then read it as a story doctor and flag, with the scene number and a concrete rewrite: a want that "
+           "there a clear conflict and a real turn or punchline, "
+           + ("do the characters carry the story in their own lines while the narrator speaks only where needed: flag as "
+              "medium EVERY narrator scene that tells what the clip will show (an action, a gesture, a posture, a look, an "
+              "expression, someone coming in or turning away - the picture already moves and acts it), with the fix 'delete "
+              "the scene and put the gesture in the image_prompt of the dialogue scene it belongs to', and every narrator "
+              "scene after the opening that a character's own line could carry, with the fix 'give it to that character as "
+              "a quoted line'. " if cfg.get("dialogue_drama") else "is every line of dialogue attributed so one narrator can read it. ")
+           + "Then read it as a story doctor and flag, with the scene number and a concrete rewrite: a want that "
            "is not clear in the opening; attempts that succeed too easily or fail by bad luck instead of by what the "
            "character did, or a second setback no worse than the first; a rescue by coincidence; no real either/or at "
            "the high point, or a high point where the main character does not choose and act; a planted detail that "
@@ -1740,7 +1749,7 @@ REFRAME_SCHEMA = {"type": "object", "properties": {"scenes": {"type": "array", "
 # carried by what people say to each other; the narrator only links (owner 2026-12-06, after the 199x Porch channel).
 DIALOGUE_DRAMA = (
     "THE CHARACTERS SPEAK FOR THEMSELVES: on this channel every quoted line is read in that character's own voice and the "
-    "character's mouth moves on it, while the narrator's voice reads the rest. So: (1) about HALF the running time is "
+    "character's mouth moves on it, while the narrator's voice reads the rest. So: (1) about TWO THIRDS of the running time is "
     "dialogue - the conflict, the secrets and who each person is come out in what they say to each other, in quarrels, "
     "hints, lies and silences, not in the narrator's explanations; (2) every spoken line is in quotation marks “...”, "
     "one or two short sentences (under about 6 seconds aloud - each scene is one short cut of picture, about 3 "
@@ -1748,10 +1757,15 @@ DIALOGUE_DRAMA = (
     "speaker, so the picture can cut to the listener between them), alone in its scene: a dialogue scene holds the quoted "
     "line and nothing else; (3) NEVER introduce a line with a speech tag (no 'Huệ nói:', 'bà hỏi:', 'Thảo đáp:', "
     "'chị gắt:') - the voice and the picture tell who speaks; `speakers` names the speaker of each quoted line; (4) "
-    "the narrator only does what pictures and dialogue cannot: the time and place, what nobody saw, what happened "
-    "before, a thought someone keeps to themselves, a jump in time, and the hook that ends a stretch; the narrator "
-    "never describes what the picture already shows (faces, clothes, the yard, a gesture, a look) and never repeats "
-    "what a line just said; narrator scenes stay short; (5) people speak like real villagers of the time: plain words, "
+    "the narrator speaks only where it is needed: a few lines at the opening that set the time, the place and the "
+    "situation, and after that only what pictures and dialogue cannot carry - what nobody saw, what happened before, a "
+    "thought someone keeps to themselves, a jump in time; most stretches have no narrator at all. Every scene is a clip "
+    "in which the people move and their faces act, so the narrator NEVER tells an action, gesture, posture or "
+    "expression ('bà Nhung nhíu mày', 'ông Cường thẳng lưng', 'Hạnh cúi mặt', 'bà quay đi', 'ông đặt cái bát xuống') - "
+    "the clip shows it: put that gesture in the `image_prompt` of the dialogue scene it belongs to instead (the speaker "
+    "frowns as she says her line, the listener looks away under it); the narrator never describes faces, clothes or "
+    "the place in view and never repeats what a line just said; narrator scenes stay short (owner 2026-12-13: 'người "
+    "dẫn chuyện nói hơi nhiều, nên để nhân vật tự thể hiện'); (5) people speak like real villagers of the time: plain words, "
     "short, with the forms of address of the family (chị, em, thím, u, bố, bà, cháu), interruptions and answers "
     "that dodge the question; (6) leave room for sound and music, which are laid under the words afterwards: a "
     "narrator scene may end on the action whose sound finishes it (the stake lands, the door shuts, the bowl is put "
