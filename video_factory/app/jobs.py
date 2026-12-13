@@ -1014,9 +1014,8 @@ def _sets_wanted(ch: dict, cfg: dict, sb: dict, vid: int, n: int) -> bool:
 
 
 def review_and_restage(ch: dict, sb: dict, log) -> None:
-    """The script supervisor's second look at every scene (sets.review); a staging the words cannot fix - the camera
-    turned away from what the scene is about (Tập 4 scene 1: the stake from the garden, the camera on the front gate)
-    - is staged again by the director with the supervisor's note, and looked at once more."""
+    """The script supervisor's second look at every scene (sets.review), which fixes what it finds then and there; its
+    notes for a staging the words cannot fix are kept on the log, not sent back to the director (owner, 2026-12-13)."""
     aspect = (lambda w_, h_: w_ / h_)(*images.size_for(ch["config"].get("format") or "16:9"))
     for round_ in range(2):
         try:
@@ -1027,8 +1026,12 @@ def review_and_restage(ch: dict, sb: dict, log) -> None:
             log(f"Chưa review được kế hoạch của đạo diễn ({str(e)[:160]}); vẽ theo kế hoạch như đạo diễn lập.")
             return
         notes = {i: sc.pop("restage_note") for i, sc in enumerate(sb["scenes"]) if sc.get("restage_note")}
-        if not notes or round_:
-            return
+        # the review fixes what it finds and that is the end of it: its notes are not sent back for the director to
+        # stage everything again (owner, 2026-12-13: "review ở đâu là sửa luôn cái nào thấy lỗi là done, đừng đẩy qua
+        # đẩy lại" - Tập 6 spent an hour restaging 184 scenes for one note)
+        if notes:
+            log(f"Review đã sửa trực tiếp; {len(notes)} góp ý dàn lại cảnh được ghi lại, không dàn lại.")
+        return
         try:
             sets.stage(ch, sb, log, aspect=aspect, notes=notes)
         except llm.QuotaError:

@@ -1866,18 +1866,10 @@ def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9, notes: dict[int, str]
 
         got = ask()
         bad = problems(got)
-        for _ in range(2):   # up to three tries, each told the problems and the exact change that fixes each one
-            if not bad:
-                break
-            _, hints = _autofix(sb, plans, {**{i: x for i, x in staged.items() if i < a}, **{int(x["index"]): x for x in got}}, aspect)
-            hints = [h for h in hints if a <= int(h.split()[1].rstrip(":")) <= b]
-            log(f"Cảnh {a + 1}-{b + 1}: {len(bad)} chỗ chưa hợp lý trên sơ đồ ({bad[0][:120]}...): dàn lại phần này.")
-            again = ask("YOUR STAGING OF THESE SCENES HAD THESE PROBLEMS - fix them: " + "; ".join(bad[:20])
-                        + ("\nThese changes would fix them: " + "; ".join(hints[:20]) if hints else "") + "\n\n")
-            left = problems(again)
-            if len(left) >= len(bad):
-                break
-            got, bad = again, left
+        # what the check finds is corrected by code at the end (_autofix), not sent back to the director (owner,
+        # 2026-12-13: fix where it is found, no back-and-forth; Tập 6 asked most parts two or three times)
+        if bad:
+            log(f"Cảnh {a + 1}-{b + 1}: {len(bad)} chỗ chưa hợp lý trên sơ đồ, code sửa ở bước cuối.")
         staged.update({int(x["index"]): x for x in got})
         log(f"Đạo diễn dàn xong cảnh {a + 1}-{b + 1} / {len(scenes)} trên sơ đồ.")
     filled = fill_unstaged(sb, plans, staged)   # every scene of a planned place is staged
