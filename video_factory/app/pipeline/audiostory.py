@@ -224,7 +224,9 @@ def voice(paras: list[str], cfg: dict, folder: Path, log=print, tick=lambda f: N
     todo = [k for k in range(len(parts)) if not (folder / f"{k:02d}.json").exists()]
     if todo:
         need = sum(len("\n\n".join(parts[k])) for k in todo)
-        need = need // 2 if "flash" in model or "turbo" in model else need
+        # measured on the owner's plan (2026-12-13, from the balance before and after): Flash about 0.17 credit a
+        # character, v4 more; a margin over that, so a story is never refused while the credits would do
+        need = int(need * (0.25 if "flash" in model or "turbo" in model else 1.0))
         left = credits_left(key)
         if left < need:
             raise AudioStoryError(f"ElevenLabs còn {left} credit, cần khoảng {need} để đọc truyện này.")
