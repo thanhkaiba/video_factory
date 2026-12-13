@@ -95,7 +95,6 @@ def _split(seg, text: str, max_sec: float = 6.0, max_chars: int = 84) -> list[di
 def do_transcribe(job: dict) -> dict:
     from faster_whisper import WhisperModel
 
-    model = WhisperModel(job.get("model") or "small", device="auto", compute_type="auto", download_root=job.get("models") or None)
     # The app hands over 16 kHz mono 16-bit wav: read it directly, so nothing depends on the audio decoder
     # (PyAV) that faster-whisper would otherwise use, whose releases do not always match.
     import wave
@@ -104,14 +103,26 @@ def do_transcribe(job: dict) -> dict:
 
     with wave.open(job["audio"], "rb") as w:
         audio = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
-    segments, info = model.transcribe(audio, language=job.get("lang") or None, vad_filter=True, beam_size=5, condition_on_previous_text=False, word_timestamps=True)
-    out, total = [], max(1.0, float(info.duration or 1))
-    for s in segments:
-        text = (s.text or "").strip()
-        if text:
-            out.extend(_split(s, text))
-        print(f"DONE {int(100 * min(1.0, s.end / total))}", flush=True)
-    return {"language": info.language, "segments": out}
+    def run(device: str, compute: str) -> dict:
+        model = WhisperModel(job.get("model") or "small", device=device, compute_type=compute, download_root=job.get("models") or None)
+        segments, info = model.transcribe(audio, language=job.get("lang") or None, vad_filter=True, beam_size=5, condition_on_previous_text=False, word_timestamps=True)
+        out, total = [], max(1.0, float(info.duration or 1))
+        for s in segments:
+            text = (s.text or "").strip()
+            if text:
+                out.extend(_split(s, text))
+            print(f"DONE {int(100 * min(1.0, s.end / total))}", flush=True)
+        return {"language": info.language, "segments": out}
+
+    try:
+        return run("auto", "auto")
+    except RuntimeError as e:
+        # an NVIDIA card without the CUDA libraries faster-whisper loads (cublas64_12.dll, cuDNN; 2026-12-13 on the 1660):
+        # the CPU, int8, as faster-whisper's README advises when CUDA is not set up
+        if not any(w in str(e).lower() for w in ("cublas", "cudnn", "cuda", ".dll", "libcu")):
+            raise
+        print("CPU fallback: " + str(e)[:160], flush=True)
+        return run("cpu", "int8")
 
 
 def do_tts(job: dict) -> dict:

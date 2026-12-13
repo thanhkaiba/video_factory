@@ -63,12 +63,22 @@ def plan(segments: list[dict], durs: dict[int, float], total: float) -> tuple[li
 
 
 def _speak(lines: dict[int, str], cfg: dict, work: Path, tick=lambda n: None) -> dict[int, Path]:
+    """Each line read by the Edge voice. Its Vietnamese voices drop a connection now and then (2026-12-13: 1 line in 7):
+    the lines it missed are asked again in later rounds, a little apart."""
+    import time
+
     rate = int(cfg.get("dub_rate") or 0)
-    res = vietsub._worker({"mode": "tts", "lines": [{"i": i, "text": t} for i, t in lines.items()], "voice": cfg.get("dub_voice") or "vi-VN-HoaiMyNeural",
-                           "rate": f"{rate:+d}%", "out_dir": str(work)}, work, tick)
-    if res.get("failed"):
-        raise vietsub.VietsubError(f"Dịch vụ giọng Edge không đọc được {len(res['failed'])} câu (mạng hoặc dịch vụ chập chờn). Bấm Thử lại.")
-    return {int(i): Path(f) for i, f in res["files"].items()}
+    files: dict[int, Path] = {}
+    todo = dict(lines)
+    for round_ in range(4):
+        res = vietsub._worker({"mode": "tts", "lines": [{"i": i, "text": t} for i, t in todo.items()], "voice": cfg.get("dub_voice") or "vi-VN-HoaiMyNeural",
+                               "rate": f"{rate:+d}%", "out_dir": str(work)}, work, tick if round_ == 0 else (lambda n: None))
+        files.update({int(i): Path(f) for i, f in res["files"].items()})
+        todo = {i: t for i, t in lines.items() if i not in files}
+        if not todo:
+            return files
+        time.sleep(5 * (round_ + 1))
+    raise vietsub.VietsubError(f"Dịch vụ giọng Edge không đọc được {len(todo)} câu sau 4 lượt (mạng hoặc dịch vụ chập chờn). Bấm Thử lại.")
 
 
 SHORTEN_SCHEMA = vietsub.TRANSLATE_SCHEMA

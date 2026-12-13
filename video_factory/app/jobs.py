@@ -3402,6 +3402,19 @@ def run_pipeline(vid: int) -> None:
                 _board_gate(vid, ch, sb, log)   # the owner reads the storyboard: the result of this step
         steps.before(vid, "images", cfg, log)
 
+    if cfg.get("picture_source") == "footage":   # the channel's own filmed videos are its pictures: cut, not drawn
+        from . import footage
+
+        stage("images", 0.30)
+        secs = [media_duration(scene_files(vid, i)[0]) + 2.5 for i in range(n)]
+        footage.assign(ch["id"], scenes, secs, lambda i: clip_file(vid, i), lambda i: scene_files(vid, i)[1], log)
+        sb["continuity_checked"] = True
+        for sc in scenes:
+            sc.pop("alt_prompt", None)
+        save_storyboard(vid, sb)
+        if not (proj / "thumb_bg.png").exists():
+            footage.thumb_frame(ch["id"], [x for sc in scenes for x in sc.get("footage") or []], proj / "thumb_bg.png")
+
     # 3. images -----------------------------------------------------------------
     stage("images", 0.30 + 0.35 * sum(1 for i in range(n) if scene_files(vid, i)[1].exists()) / max(1, n))
     w, h = images.size_for(cfg["format"])
@@ -4051,7 +4064,7 @@ def run_pipeline(vid: int) -> None:
             dur = math.ceil((lead + a + gap + pause + (0.8 if i == n - 1 else 0)) * fps) / fps
             timeline.append({"mark": sc.get("mark") if cfg.get("history_marks") else None, "image": img, "audio": audio, "narration": sc["narration"], "motion": paced_motion(sc) if rhythm else sc.get("motion", "zoom_in"),
                              **({"tension": sc.get("tension"), "route": sc.get("route"), "image_b": alt_file(vid, i) if alt_ready(vid, i, sc) else None} if rhythm and sc.get("tension") else {}),
-                             "clip": clip_file(vid, i) if i in wanted and clip_file(vid, i).exists() else None, "audio_dur": a, "voice_start": lead, "beat": beat, "dur": dur, "start": t})
+                             "clip": clip_file(vid, i) if (i in wanted or sc.get("footage")) and clip_file(vid, i).exists() else None, "audio_dur": a, "voice_start": lead, "beat": beat, "dur": dur, "start": t})
             t += dur
         hook = sb.get("hook_text")
         if _motion_cards(cfg, sb, scenes, timeline):

@@ -1050,6 +1050,42 @@ def delete_channel(cid: int):
     return {"ok": True}
 
 
+_footage_scans: dict[int, dict] = {}
+
+
+@app.post("/api/channels/{cid}/footage/scan")
+def footage_scan(cid: int):
+    """Look through the channel's own video folders and add what is new to its library of clips (in the background)."""
+    from . import footage
+
+    ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    if not footage.dirs(ch["config"]):
+        _fail(ValueError("Kênh chưa có thư mục video tự quay nào (hoặc thư mục không mở được)."))
+    if (_footage_scans.get(cid) or {}).get("running"):
+        return _footage_scans[cid]
+    state = _footage_scans[cid] = {"running": True, "log": [], "progress": 0.0}
+
+    def work():
+        try:
+            with llm.channel(ch["config"]):
+                state.update(footage.scan(cid, ch["config"], lambda m: state["log"].append(m), lambda f: state.update(progress=round(f, 3))))
+        except Exception as e:  # noqa: BLE001
+            state["log"].append(f"LỖI: {e}")
+        finally:
+            state["running"] = False
+
+    threading.Thread(target=work, daemon=True).start()
+    return state
+
+
+@app.get("/api/channels/{cid}/footage")
+def footage_view(cid: int):
+    from . import footage
+
+    lib = footage.load(cid)
+    return {"clips": len(lib["clips"]), "files": len(lib["files"]), "scan": _footage_scans.get(cid) or {}}
+
+
 @app.post("/api/channels/{cid}/topics")
 def suggest_topics(cid: int, body: dict):
     ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)

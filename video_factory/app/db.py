@@ -94,6 +94,8 @@ CHANNEL_DEFAULTS = {
     "title_style": "",  # "" = auto (book: episode, else hook) | episode | chapter | free | hook | clickbait | question | emotional | quote | number | seo
     "title_rules": "",  # the owner's own rules for titles, in their words
     "cite_sources": False,  # the pages the research drew on are listed in the description (a news channel always does)
+    "picture_source": "",  # "" = drawn by AI | footage = the channel's own filmed videos (app/footage.py)
+    "footage_dirs": "",  # folders of the owner's own videos, one per line (footage channels)
     "dub": False,  # Vietsub channels: the translation is also SPOKEN (Edge TTS) over the video, timed to each line
     "dub_voice": "vi-VN-HoaiMyNeural",  # Edge voice of the dub (vi-VN-HoaiMyNeural | vi-VN-NamMinhNeural)
     "dub_rate": 0,  # the dub's reading pace, percent faster (+) or slower (-) than the voice's own
