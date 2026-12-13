@@ -118,6 +118,9 @@ def video_open(request: Request, vid: int) -> bool:
     return bool(pin) and hmac.compare_digest(sig, _pin_mark(vid, pin, int(exp)))
 
 
+OAUTH_RETURNS = ("/api/facebook/callback", "/api/facebook/pick", "/api/youtube/callback")
+
+
 @app.middleware("http")
 async def same_origin_only(request: Request, call_next):
     """The app listens on localhost, where any web page the user visits could otherwise post to it.
@@ -131,7 +134,11 @@ async def same_origin_only(request: Request, call_next):
     # their channels (a program on this machine sends no Sec-Fetch headers and goes on as before)
     path = request.url.path
     request.state.user = None
-    if path.startswith(("/api/", "/files/", "/thumb/")) and not path.startswith("/api/auth/") and request.headers.get("sec-fetch-mode") and accounts.enabled():
+    # a sign-in's return from Facebook or Google lands on localhost while the owner may use 127.0.0.1 (another site to the
+    # browser, so no vf_session cookie): those pages need none, the one-time `state` they carry was made for a signed-in
+    # owner (2026-12-13 the Page login came back to "Cần đăng nhập." and was lost)
+    if (path.startswith(("/api/", "/files/", "/thumb/")) and not path.startswith("/api/auth/") and path not in OAUTH_RETURNS
+            and request.headers.get("sec-fetch-mode") and accounts.enabled()):
         u = accounts.user_for(request.cookies.get("vf_session"))
         if not u:
             return JSONResponse({"detail": "Cần đăng nhập.", "login": True}, status_code=401)
