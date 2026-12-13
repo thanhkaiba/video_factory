@@ -295,9 +295,27 @@ def test_finish_follows_the_channel():
     assert not f["watermark"]["on"] and not f["subs"]["burn"]
 
 
+def test_flow_clip_plays_whole_and_waits_for_narration():
+    """Tập 5: s055's clip was cut at the planned line length (trim 2.94 s) while Flow said the line in 3.9 s; a narration
+    line longer than its clip ran on over the next clip's sound. The shot lasts the whole clip and its narration."""
+    _setup()
+    fd = TMP / "flowdir"; (fd / "clips").mkdir(parents=True, exist_ok=True)
+    _ff("-f", "lavfi", "-i", "color=c=gray:s=320x180:d=4", "-f", "lavfi", "-i", "sine=duration=4", "-shortest", str(fd / "clips" / "s001.mp4"))
+    _ff("-f", "lavfi", "-i", "color=c=gray:s=320x180:d=2", "-f", "lavfi", "-i", "sine=duration=2", "-shortest", str(fd / "clips" / "s002.mp4"))
+    wav = str(TMP / "projects" / str(VID) / "audio" / "000.wav")   # 2.5 s
+    (fd / "clips.json").write_text(json.dumps([
+        {"clip": "s001", "scenes": [1, 1], "seconds": 4, "trim": 2.94, "lines": [{"scene": 1, "at": 0, "seconds": 2.94, "text": "A", "who": "Cường"}]},
+        {"clip": "s002", "scenes": [2, 2], "seconds": 4, "trim": 1.5, "lines": [{"scene": 2, "at": 0.5, "seconds": 2.5, "text": "B", "who": "narrator", "wav": wav}]}]),
+        encoding="utf-8")
+    tl = T.build(VID, fd)
+    d = {s["id"]: s["dur"] for s in tl["shots"]}
+    assert d["s001"] >= 3.95, d   # the whole clip, not the trim
+    assert d["s002"] >= 3.0, d    # 0.5 + 2.5 s of narration, past the 2 s clip
+
+
 if __name__ == "__main__":
     try:
-        for f in (test_build_from_script, test_versions_and_verdicts, test_picture_tools, test_export_and_preview, test_editing_rows, test_layers_subs_short, test_fault_and_prompt_fix, test_loudness_keeps_every_sample, test_short_logo_on_the_episode_corner, test_short_hook_wraps, test_finish_follows_the_channel, test_api_serves_only_its_files):
+        for f in (test_build_from_script, test_versions_and_verdicts, test_picture_tools, test_export_and_preview, test_editing_rows, test_layers_subs_short, test_fault_and_prompt_fix, test_loudness_keeps_every_sample, test_short_logo_on_the_episode_corner, test_short_hook_wraps, test_finish_follows_the_channel, test_flow_clip_plays_whole_and_waits_for_narration, test_api_serves_only_its_files):
             f()
             print("PASS", f.__name__)
     finally:

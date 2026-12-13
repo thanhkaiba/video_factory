@@ -266,6 +266,11 @@ def build(vid: int, flow_dir: str | Path | None = None) -> dict:
             if mp4.exists():
                 s["clip"] = {"cur": 0, "versions": [_version(mp4, "flow")], "stale": False}
                 s["sound"]["own"] = True   # a Flow clip speaks its people's lines itself
+                # the whole clip plays: Flow speaks the lines at its own pace, and a cut at the planned length (trim)
+                # cut Tập 5's s055 "Người ta không thấy. Mình thấy." after its first half (owner, 2026-12-13)
+                s["dur"] = max(s["dur"], _seconds(mp4))
+            # the shot lasts until its narration is read: a longer line ran on over the next clip's own sound
+            s["dur"] = max([s["dur"]] + [l["at"] + _seconds(Path(l["wav"])) + 0.15 for l in s["lines"] if l["narr"] and l["wav"] and Path(l["wav"]).exists()])
             shots.append(s)
         stills = json.loads((fd / "stills.json").read_text(encoding="utf-8")) if (fd / "stills.json").exists() else []
         have = {s["id"] for s in shots}

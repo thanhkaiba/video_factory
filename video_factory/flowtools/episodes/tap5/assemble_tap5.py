@@ -65,8 +65,9 @@ def pieces() -> list[dict]:
                 parts.append(part); at += float(j["secs"])
             out.append(dict(base, kind="h3v2", parts=parts))
             continue
-        if (L / "clips" / f"{k}.mp4").exists():
-            out.append(dict(base, kind="flow", parts=[{"file": L / "clips" / f"{k}.mp4", "dur": float(c["trim"]), "gain": 1.0}]))
+        if (L / "clips" / f"{k}.mp4").exists():   # the whole clip plays: a cut at the planned line length cut Flow's
+            whole = dur_of(L / "clips" / f"{k}.mp4")   # own slower speech (s055 "...Mình thấy", owner 2026-12-13)
+            out.append(dict(base, dur=whole, kind="flow", parts=[{"file": L / "clips" / f"{k}.mp4", "dur": whole, "gain": 1.0}]))
             continue
         h = sorted((L / "h3").glob(f"h{n}_[0-9]_h3.mp4"))
         if not h and (L / "h3" / f"{k}_h3.mp4").exists():
@@ -87,8 +88,9 @@ def pieces() -> list[dict]:
             continue
         sub = {"narr": [{"wav": s["wav"], "at": 0.0, "scene": s["scene"]}], "subs": [{"at": 0.0, "dur": float(s["seconds"]), "text": s["text"]}]}
         if (L / "clips" / f"{k}.mp4").exists():   # a still the owner had filmed on Flow after all (s013)
-            out.append(dict(sub, id=k, scene=s["scene"], dur=float(s["seconds"]), kind="flow",
-                            parts=[{"file": L / "clips" / f"{k}.mp4", "dur": float(s["seconds"]), "gain": 1.0}])); continue
+            whole = max(float(s["seconds"]), dur_of(L / "clips" / f"{k}.mp4"))
+            out.append(dict(sub, id=k, scene=s["scene"], dur=whole, kind="flow",
+                            parts=[{"file": L / "clips" / f"{k}.mp4", "dur": whole, "gain": 1.0}])); continue
         img = next(p for p in (SCRATCH / f"{k}.png" if k == "s148" else None, L / "stills" / f"{k}.png", L / "stills_h3" / f"{k}.k4090.png") if p and p.exists())
         out.append({"id": k, "scene": s["scene"], "dur": float(s["seconds"]), "kind": "still", "parts": [{"image": img, "dur": float(s["seconds"])}],
                     "narr": [{"wav": s["wav"], "at": 0.0, "scene": s["scene"]}], "subs": [{"at": 0.0, "dur": float(s["seconds"]), "text": s["text"]}]})
@@ -111,7 +113,7 @@ def make_seg(i: int, p: dict) -> Path:
         else:
             asrc = ["-ss", f"{part['ass']:.3f}", "-i", str(part["asrc"])] if part.get("asrc") else []
             run(["-i", str(part["file"]), *asrc, "-filter_complex",
-                 f"[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps={FPS},setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=2[v];"
+                 f"[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps={FPS},setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=20[v];"
                  f"[{1 if asrc else 0}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume={part['gain']},apad[a]",
                  "-map", "[v]", "-map", "[a]", "-frames:v", str(n), "-t", f"{n / FPS:.4f}", "-c:v", "libx264", "-crf", "17", "-preset", "medium",
                  "-c:a", "aac", "-b:a", "192k", "-ar", "48000", str(t)])
@@ -148,6 +150,11 @@ def ts(sec: float) -> str:
 def main() -> None:
     SEG.mkdir(parents=True, exist_ok=True); NARR.mkdir(exist_ok=True)
     ps = pieces()
+    for p in ps:   # a piece lasts until its narration is read: a longer line ran on over the next clip's own sound
+        need = max((nl["at"] + dur_of(narr_wav(nl["wav"])) + 0.15 for nl in p["narr"]), default=0.0)
+        have = sum(x["dur"] for x in p["parts"])
+        if need > have:   # the last picture holds (tpad clones the last frame)
+            p["parts"][-1]["dur"] += need - have; p["dur"] = need
     print(len(ps), "đoạn,", round(sum(p["dur"] for p in ps), 1), "giây", flush=True)
     t = 0.0; timeline = []
     for i, p in enumerate(ps):
@@ -161,7 +168,7 @@ def main() -> None:
         if i % 10 == 0:
             print(f"{i}/{len(ps)} {p['id']}", flush=True)
     total = t
-    # narration lines at their times (a line longer than its piece runs on; the next piece's sound sits under it)
+    # narration lines at their times (each piece was made long enough for its own lines)
     lines = []
     for e in timeline:
         for nl in e["p"]["narr"]:

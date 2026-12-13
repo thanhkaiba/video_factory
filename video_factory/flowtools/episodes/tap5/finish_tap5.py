@@ -89,7 +89,13 @@ def main() -> None:
     pic = wav_read(OUT / "_picture.mp4")[:n]
     nar = wav_read(OUT / "Tap5_narration.wav")[:n]
     pic = np.pad(pic, ((0, n - len(pic)), (0, 0))); nar = np.pad(nar, ((0, n - len(nar)), (0, 0)))
-    mus = wav_read(music(tl))[:n]; mus = np.pad(mus, ((0, n - len(mus)), (0, 0)))
+    mus = wav_read(music(tl))
+    if len(mus) < n - SR // 2:   # the episode grew (whole clips, owner 2026-12-13): the music made for the old length is
+        fit = OUT / "_music_fit.wav"   # slowed a little to the new one, not left silent at the end
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(OUT / "music.wav"), "-af", f"atempo={len(mus) / n:.5f}", "-ac", "2", "-ar", str(SR),
+                        "-c:a", "pcm_s16le", str(fit)], check=True)
+        mus = wav_read(fit)
+    mus = mus[:n]; mus = np.pad(mus, ((0, n - len(mus)), (0, 0)))
     # music lowered under every spoken line (narration and the characters'), eased in and out over 0.4 s
     talk = np.zeros(n, np.float32)
     for p in tl["pieces"]:
