@@ -60,6 +60,11 @@ class FlowDraw(unittest.TestCase):
     def test_the_images_step_runs_here(self):
         self.assertEqual(steps.needs("images", {"image_provider": "flow"}, {})["kinds"], ["local"])
 
+    def test_flow_settings_are_kept_when_a_channel_is_saved(self):
+        from app import db
+        for k in ("flow_url", "flow_tab", "flow_style_person", "flow_style_place"):
+            self.assertIn(k, db.CHANNEL_DEFAULTS)
+
 
 if __name__ == "__main__":
     unittest.main()

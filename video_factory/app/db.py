@@ -127,7 +127,11 @@ CHANNEL_DEFAULTS = {
     "gpu_provider": "", # Xưởng, rented: vast | runpod ("" = the machine's)
     "writer_provider": "",  # legacy (read as fallback)
     "reviewer_provider": "",  # legacy
-    "image_provider": "",  # "" | comfyui | placeholder | <image provider id from providers.json>
+    "image_provider": "",  # "" | comfyui | placeholder | flow | <image provider id from providers.json>
+    "flow_url": "",  # image_provider "flow": the Google Flow project the pictures are drawn in (app/flowdraw.py)
+    "flow_tab": "",  # and the name of the tool window's tab it draws in, when not the default
+    "flow_style_person": "",  # the channel's own style picture Flow draws a new person from (else an approved sheet)
+    "flow_style_place": "",  # and a new place from (else an approved place picture)
     "face_provider": "",  # "" = off | an image provider that accepts reference pictures: keeps each character's face the same
     "character_voices": True,  # quoted lines are read as their speaker (own engine voice, or the narrator shifted in pitch)
     "voice_pace": "",  # reading pace: calm | natural | brisk; empty = calm for stories, natural otherwise
