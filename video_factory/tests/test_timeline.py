@@ -219,9 +219,28 @@ def test_layers_subs_short():
     assert txt == "Mô tả\n\n0:00 A\n1:15 B\n2:10 C", txt
 
 
+def test_fault_and_prompt_fix():
+    """A fault with words per picture / clip; the AI's prompts used only when the owner says so, old ones kept."""
+    from app import tlfix
+
+    sid = T.get(VID)["shots"][0]["id"]
+    T.change(VID, sid, {"ok": {"picture": "bad"}, "notes": {"picture": "thừa một bàn tay"}})
+    s = T.shot(T.get(VID), sid)
+    assert s["ok"]["picture"] == "bad" and s["notes"]["picture"] == "thừa một bàn tay"
+    old = dict(s["prompt"])
+    d = T.get(VID)
+    T.shot(d, sid)["fix"] = {"kind": "picture", "note": "x", "picture": "both hands rest on the counter", "motion": "", "flow": "", "edit": "", "why": "", "old": old}
+    T.save(VID, d)
+    assert T.shot(T.get(VID), sid)["prompt"]["picture"] == old["picture"], "nothing changes before the owner says so"
+    tlfix.apply(VID, sid)
+    s = T.shot(T.get(VID), sid)
+    assert s["prompt"]["picture"] == "both hands rest on the counter" and s["prompt_history"][-1]["picture"] == old["picture"]
+    assert s["prompt"]["motion"] == old["motion"], "an empty rewrite keeps the old prompt"
+
+
 if __name__ == "__main__":
     try:
-        for f in (test_build_from_script, test_versions_and_verdicts, test_picture_tools, test_export_and_preview, test_editing_rows, test_layers_subs_short, test_api_serves_only_its_files):
+        for f in (test_build_from_script, test_versions_and_verdicts, test_picture_tools, test_export_and_preview, test_editing_rows, test_layers_subs_short, test_fault_and_prompt_fix, test_api_serves_only_its_files):
             f()
             print("PASS", f.__name__)
     finally:

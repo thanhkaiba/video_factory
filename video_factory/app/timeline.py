@@ -440,6 +440,9 @@ def change(vid: int, sid: str, what: dict) -> dict:
                 s.setdefault("ok", {})[kind] = v
         if "note" in what:
             s["note"] = str(what["note"])[:2000]
+        for kind, v in (what.get("notes") or {}).items():   # the owner's words on the picture, on the clip
+            if kind in ("picture", "clip"):
+                s.setdefault("notes", {})[kind] = str(v)[:2000]
         for kind, i in (what.get("cur") or {}).items():
             vs = (s.get(kind) or {}).get("versions") or []
             if kind in ("picture", "clip") and -1 <= int(i) < len(vs):

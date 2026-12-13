@@ -185,3 +185,18 @@ button.play .ic { width: 20px; height: 20px; fill: currentColor; }
 .warn .ic { width: 14px; height: 14px; }
 .item .ic { width: 12px; height: 12px; vertical-align: -2px; }
 .inspector h2 .ic, .drawer h2 .ic { width: 18px; height: 18px; }
+/* the right-click verdict menu and the AI's prompt fix (2026-12-13) */
+.ctx { position: fixed; z-index: 100; width: 330px; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; box-shadow: 0 10px 30px #000a; }
+.ctx-h { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.ctx .sp, .row .sp { flex: 1; }
+.ctx textarea { width: 100%; box-sizing: border-box; margin-top: 6px; }
+.chips2 { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.chips2 span { font-size: 11px; padding: 2px 7px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; color: var(--dim); }
+.chips2 span:hover { border-color: var(--acc); color: var(--acc); }
+.judgedrow { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.judged { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 6px; background: var(--panel2); cursor: context-menu; font-size: 12px; border-left: 3px solid var(--line); }
+.judged.ok { border-left-color: var(--ok); } .judged.ok > .ic:nth-of-type(2) { color: var(--ok); }
+.judged.bad { border-left-color: var(--bad); } .judged.bad > .ic:nth-of-type(2) { color: var(--bad); }
+.judged .jn { color: var(--text); opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fixbox { border: 1px solid #6b5a2a; background: #2a2416; border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
+.fixbox p { margin: 4px 0; font-size: 12px; }

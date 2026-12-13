@@ -202,6 +202,7 @@ def thumb(vid: int, sid: str, w: int = 320, kind: str = ""):
 class Change(BaseModel):
     ok: dict | None = None
     note: str | None = None
+    notes: dict | None = None
     cur: dict | None = None
     dur: float | None = None
     sound: dict | None = None
@@ -691,4 +692,31 @@ def put_chapters(vid: int):
     if not ch:
         raise HTTPException(400, "Chưa đủ chương cho YouTube: cần từ 3 chương, mỗi chương từ 10 giây")
     T.set_finish(vid, {"publish": {"description": T.with_chapters(doc["publish"].get("description") or "", ch)}})
+    return _view(vid, T.get(vid))
+
+
+@router.post("/api/timeline/{vid}/shot/{sid}/rewrite")
+def rewrite(vid: int, sid: str, body: dict):
+    """The fault marked (picture or clip, the owner's words), then the prompts rewritten by the AI to fix it."""
+    from . import tlfix
+
+    kind, note = body.get("kind") if body.get("kind") in ("picture", "clip") else "picture", (body.get("note") or "").strip()
+    if not note:
+        raise HTTPException(400, "Viết lỗi gì trước")
+    try:
+        T.change(vid, sid, {"ok": {kind: "bad"}, "notes": {kind: note}})
+    except KeyError as e:
+        raise HTTPException(404, "Không có cảnh này") from e
+    return tltasks.start("rewrite", vid, lambda log, tick: tlfix.rewrite(vid, sid, kind, note, log), sid=sid)
+
+
+@router.post("/api/timeline/{vid}/shot/{sid}/rewrite/apply")
+def rewrite_apply(vid: int, sid: str):
+    """The AI's prompts become the shot's prompts (and its Flow prompt file); the old ones are kept."""
+    from . import tlfix
+
+    try:
+        tlfix.apply(vid, sid)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
     return _view(vid, T.get(vid))

@@ -451,7 +451,7 @@
     const s = D.shots[shotAt(t)], kind = s.layers.includes("clip") ? "clip" : "picture";
     if (sel.type !== "shot" || sel.id !== s.id) select("shot", s.id);
     try { setDoc(await api(`/shot/${s.id}`, { ok: { [kind]: v } })); } catch (e) { return say(e.message, true); }
-    if (v === "bad") { tab = "shot"; drawInspector(); $("note")?.focus(); return say(`${s.id}: lỗi. Ghi chú lỗi rồi Enter`); }
+    if (v === "bad") { const it = document.querySelector(`.item[data-type=shot][data-id="${CSS.escape(s.id)}"][data-row="${kind === "clip" ? "vid" : "pic"}"]`); const r = (it || $("screen")).getBoundingClientRect(); return openCtx(s.id, kind, r.left + 20, r.top + 20, true); }
     const i = D.shots.findIndex((x, j) => j > shotAt(t) && status(x)[0] !== "ok");
     say(`${s.id}: đã duyệt`);
     if (i >= 0) go(i); else say("Đã duyệt tới cảnh cuối");
@@ -510,6 +510,108 @@
     return `<div class="row"><span class="meta" title="${n}">${ic(kind === "clip" ? "film" : "image")}</span><button class="ok ib${v === "ok" ? " on" : ""}" data-v="${kind}:ok" title="Duyệt ${n} (A)">${ic("check")}</button><button class="bad ib${v === "bad" ? " on" : ""}" data-v="${kind}:bad" title="Đánh lỗi ${n} (R)">${ic("x")}</button>` +
       (kind === "clip" && s.clip?.stale ? `<span class="warn" title="Ảnh đã sửa sau khi quay clip này">${ic("stale")} clip cũ</span>` : "") + "</div>";
   }
+  // ------------------------------------------------------------------ verdicts by right click (owner, 2026-12-13): a
+  // right click on a shot's picture or clip (or on the player) opens a small menu: approve, or mark a fault with words;
+  // then the AI rewrites the prompts to fix it, or the Flow prompt is copied to paste by hand.
+  const FAULTS = { picture: ["tay/chân thừa", "sai mặt", "sai trang phục", "sai tóc", "vật thừa", "thiếu vật", "người lạ", "sai chỗ đứng", "sai hướng nhìn", "chữ lạ", "sai bối cảnh"],
+    clip: ["miệng không khớp lời", "người đổi bên", "cử động lạ", "tay/chân thừa", "người lạ", "vật biến mất", "sai mặt", "giật hình", "sai lời"] };
+  function openCtx(sid, kind, x, y, fault = false) {
+    const s = D.shots.find((q) => q.id === sid); if (!s) return;
+    if (!(kind === "clip" ? s.has_clip : s.has_picture)) kind = kind === "clip" ? "picture" : "clip";
+    select("shot", s.id);
+    const v = (s.ok || {})[kind] || "", n = kind === "clip" ? "clip" : "ảnh", note = (s.notes || {})[kind] || (v === "bad" ? s.note || "" : "");
+    const el = $("ctx");
+    el.innerHTML = `<div class="ctx-h">${ic(kind === "clip" ? "film" : "image")} <b>${esc(s.id)}</b> <span class="meta">${n}</span>
+        <span class="sp"></span><button class="ib" data-cx="close" title="Đóng (Esc)">${ic("x")}</button></div>
+      <div class="row"><button class="ok ib${v === "ok" ? " on" : ""}" data-cx="ok" title="Duyệt ${n} (A)">${ic("check")}</button>
+        <button class="bad ib${v === "bad" ? " on" : ""}" data-cx="bad" title="Đánh lỗi ${n} (R)">${ic("x")}</button>
+        <button class="ib" data-cx="clear" title="Bỏ đánh giá">${ic("stale")}</button>
+        <span class="sp"></span>
+        <button class="ib" data-cx="copy" title="Copy prompt ${s.prompt?.flow ? "Flow" : "ảnh"} để tự dán">${ic("copy")}</button>
+        ${kind === "picture" ? `<button class="ib" data-cx="fixtab" title="Mở công cụ sửa ảnh">${ic("wand")}</button>` : ""}</div>
+      <div class="ctx-f" ${fault || v === "bad" ? "" : "hidden"}>
+        <textarea id="cx-note" rows="3" placeholder="Lỗi gì? (ví dụ: bà Sửu thừa một bàn tay trên quầy)">${esc(note)}</textarea>
+        <div class="chips2">${FAULTS[kind].map((f) => `<span data-fq="${esc(f)}">${esc(f)}</span>`).join("")}</div>
+        <div class="row"><button data-cx="save" title="Lưu lỗi">${ic("save")} Lưu</button>
+          <button class="primary" data-cx="ai" title="Lưu lỗi rồi để AI viết lại prompt sửa đúng lỗi này">${ic("sparkles")} AI viết lại</button></div></div>`;
+    el.hidden = false;
+    const place = () => { const w = el.offsetWidth, h = el.offsetHeight; el.style.left = Math.max(6, Math.min(innerWidth - w - 6, x)) + "px"; el.style.top = Math.max(6, Math.min(innerHeight - h - 6, y)) + "px"; };
+    place();
+    const area = $("cx-note"), shown = () => !el.querySelector(".ctx-f").hidden;
+    if (fault) setTimeout(() => area.focus(), 0);
+    el.querySelectorAll("[data-fq]").forEach((c) => (c.onclick = () => { area.value = (area.value.trim() ? area.value.trim() + ", " : "") + c.dataset.fq; area.focus(); }));
+    el.querySelectorAll("[data-cx]").forEach((b) => (b.onclick = async () => {
+      const a = b.dataset.cx;
+      try {
+        if (a === "close") return closeCtx();
+        if (a === "ok") { setDoc(await api(`/shot/${s.id}`, { ok: { [kind]: "ok" } })); say(`${s.id}: đã duyệt ${n}`); return closeCtx(); }
+        if (a === "clear") { setDoc(await api(`/shot/${s.id}`, { ok: { [kind]: "" } })); return closeCtx(); }
+        if (a === "bad") { if (!shown()) { el.querySelector(".ctx-f").hidden = false; place(); area.focus(); } return; }
+        if (a === "copy") { await navigator.clipboard.writeText(s.prompt?.flow || s.prompt?.picture || ""); return say("Đã copy prompt, dán vào Flow"); }
+        if (a === "fixtab") { tab = "fix"; drawInspector(); return closeCtx(); }
+        const txt = area.value.trim(); if (!txt) { area.focus(); return say("Viết lỗi gì trước", true); }
+        if (a === "save") { setDoc(await api(`/shot/${s.id}`, { ok: { [kind]: "bad" }, notes: { [kind]: txt } })); say(`${s.id}: đã ghi lỗi`); return closeCtx(); }
+        if (a === "ai") { await api(`/shot/${s.id}/rewrite`, { kind, note: txt }); say("AI đang viết lại prompt, xong sẽ hiện ở bảng bên phải"); closeCtx(); tab = "shot"; D = await api(""); drawAll(); watchTasks(); }
+      } catch (e) { say(e.message, true); }
+    }));
+    area.onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) el.querySelector('[data-cx="ai"]').click(); if (e.key === "Escape") closeCtx(); };
+  }
+  function closeCtx() { $("ctx").hidden = true; }
+  document.addEventListener("pointerdown", (e) => { if (!$("ctx").hidden && !e.target.closest("#ctx")) closeCtx(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeCtx(); });
+  $("rows").addEventListener("contextmenu", (e) => {
+    const it = e.target.closest(".item[data-type=shot]"), gh = e.target.closest("[data-ghost]");
+    if (!it && !gh) return;
+    e.preventDefault();
+    const row = (it || gh).dataset.row || (gh.closest(".lane")?.dataset.row);
+    openCtx((it || gh).dataset.id || gh.dataset.ghost, row === "vid" ? "clip" : "picture", e.clientX, e.clientY);
+  });
+  $("screen").addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const s = D.shots[shotAt(t)];
+    openCtx(s.id, s.layers.includes("clip") ? "clip" : "picture", e.clientX, e.clientY);
+  });
+  // the panel shows the verdicts and the owner's words; they are given by right click
+  function judgedHtml(s) {
+    const one = (kind) => {
+      if (!(kind === "clip" ? s.has_clip : s.has_picture)) return "";
+      const v = (s.ok || {})[kind] || "", note = (s.notes || {})[kind] || (v === "bad" ? s.note || "" : "");
+      return `<div class="judged ${v || "todo"}" data-ctx="${kind}" title="Chuột phải (hoặc bấm) để duyệt / đánh lỗi">${ic(kind === "clip" ? "film" : "image")}
+        ${v === "ok" ? ic("check") : v === "bad" ? ic("x") : `<span class="meta">chưa duyệt</span>`}${note ? `<span class="jn">${esc(note)}</span>` : ""}</div>`;
+    };
+    return `<div class="judgedrow">${one("picture")}${one("clip")}</div>` + (s.clip?.stale ? `<p class="warn">${ic("stale")} clip cũ: ảnh đã sửa sau khi quay</p>` : "");
+  }
+  function fixHtml(s) {
+    const f = s.fix; if (!f) return "";
+    const running = (D.tasks || []).some((x) => x.kind === "rewrite" && x.shot === s.id && x.state === "running");
+    const blk = (k, n) => f[k] && f[k] !== f.old?.[k] ? `<div class="prompt"><button class="copy ib" data-copy="${esc(f[k])}" title="Copy">${ic("copy")}</button><b>${n}</b>\n${esc(f[k])}</div>` : "";
+    return `<div class="fixbox"><div class="row">${ic("sparkles")}<b>AI sửa ${f.kind === "clip" ? "clip" : "ảnh"}</b>${f.applied ? `<span class="meta">${ic("check")} đã dùng</span>` : ""}</div>
+      <p class="meta">“${esc(f.note)}”</p><p>${esc(f.why)}</p>
+      ${blk("flow", "Prompt Flow")}${blk("picture", "Ảnh")}${blk("motion", "Chuyển động")}
+      ${f.edit ? `<div class="prompt"><button class="copy ib" data-copy="${esc(f.edit)}" title="Copy">${ic("copy")}</button><b>Sửa ảnh</b>\n${esc(f.edit)}</div>` : ""}
+      <div class="row">${f.applied ? "" : `<button class="primary" id="fx-apply" title="Dùng prompt mới cho cảnh này (bản cũ vẫn giữ)">${ic("check")} Dùng</button>`}
+        ${f.edit && s.has_picture ? `<button id="fx-edit" title="Sửa ảnh hiện tại trên Flow theo câu này (0 credit, ~1 phút)">${ic("wand")} Flow sửa ảnh</button>` : ""}
+        ${f.flow ? `<button id="fx-clip" title="Quay lại clip trên Flow bằng prompt mới (tốn credit, hỏi trước)">${ic("clapper")}</button>` : ""}
+        <button id="fx-pic" class="ib" title="Vẽ ảnh mới bằng máy vẽ của app với prompt ảnh mới">${ic("brush")}</button>
+        <button id="fx-redo" class="ib" title="AI viết lại lần nữa" ${running ? "disabled" : ""}>${ic("stale")}</button></div></div>`;
+  }
+  function wireFixBlock(s) {
+    const bx = $("inspector");
+    bx.querySelectorAll("[data-ctx]").forEach((d) => {
+      const go = (e) => { e.preventDefault(); const r = d.getBoundingClientRect(); openCtx(s.id, d.dataset.ctx, r.left, r.bottom + 4); };
+      d.oncontextmenu = go; d.onclick = go;
+    });
+    const f = s.fix; if (!f) return;
+    if ($("fx-apply")) $("fx-apply").onclick = async () => { try { setDoc(await api(`/shot/${s.id}/rewrite/apply`, {})); say("Đã dùng prompt mới; prompt cũ vẫn giữ"); } catch (e) { say(e.message, true); } };
+    if ($("fx-edit")) $("fx-edit").onclick = async () => {
+      const fd = new FormData(); fd.append("words", f.edit);
+      try { await api(`/shot/${s.id}/flow_edit`, undefined, fd); say("Đã gửi Flow sửa ảnh, khoảng 1 phút..."); watchTasks(); } catch (e) { say(e.message, true); }
+    };
+    if ($("fx-clip")) $("fx-clip").onclick = () => { if (!f.applied) return say("Bấm Dùng trước để clip quay bằng prompt mới", true); tab = "prompt"; drawInspector(); say("Đặt trần credit rồi bấm tạo clip"); };
+    if ($("fx-pic")) $("fx-pic").onclick = () => make("image", f.picture, { sid: s.id });
+    if ($("fx-redo")) $("fx-redo").onclick = async () => { try { await api(`/shot/${s.id}/rewrite`, { kind: f.kind, note: f.note }); say("AI đang viết lại..."); D = await api(""); drawAll(); watchTasks(); } catch (e) { say(e.message, true); } };
+  }
+
   function drawInspector() {
     if (sel.type === "audio") return drawItem(D.audio.find((x) => x.id === sel.id), "audio");
     if (sel.type === "fx") return drawItem(D.fx.find((x) => x.id === sel.id), "fx");
@@ -526,8 +628,7 @@
           <div class="row"><button class="ib" data-topq="full" title="Phủ kín khung">${ic("full")}</button><button class="ib" data-topq="tr" title="Góc phải trên">${ic("cornertr")}</button><button class="ib" data-topq="br" title="Góc phải dưới">${ic("cornerbr")}</button><button class="ib" data-topq="c" title="Giữa">${ic("center")}</button></div>` : "") +
         (s.layers.includes("picture") ? `<div class="row" title="Ảnh chuyển động">${ic("image", "dim")}<select id="motion">${Object.entries(MOTN).map(([k, n]) => `<option value="${k}" ${s.motion === k ? "selected" : ""}>${n}</option>`).join("")}</select></div>` : "") +
         (s.long ? `<p class="warn" title="Cân nhắc cắt đôi (S) hoặc rút ngắn">${ic("long")} ${s.dur.toFixed(1)} s > ${D.finish.pace_max} s</p>` : "");
-      body = `${verdict(s, "picture")}${s.clip?.versions?.length ? verdict(s, "clip") : ""}${lay}
-        <textarea id="note" rows="2" placeholder="Ghi chú lỗi cho cảnh này (ví dụ: tay thừa, sai áo)">${esc(s.note || "")}</textarea>
+      body = `${judgedHtml(s)}${fixHtml(s)}${lay}
         <div class="kv"><span>Dài</span><span><input type="number" id="s-dur" step="0.1" min="0.2" value="${s.dur.toFixed(2)}" style="width:80px"> s ${s.src_len ? `<span class="meta">(clip dài ${s.src_len.toFixed(1)} s, cắt từ ${(+s.cut_in || 0).toFixed(1)} s)</span>` : ""}</span>
           <span>Tiếng của clip</span><span><label><input type="checkbox" id="own" ${s.sound?.own !== false ? "checked" : ""}> dùng</label></span></div>
         <h3>Lời trong cảnh</h3>${lines}
@@ -549,11 +650,11 @@
   function wireShot(s) {
     const bx = $("inspector");
     bx.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { tab = b.dataset.tab; drawInspector(); }));
+    wireFixBlock(s);
     bx.querySelectorAll("[data-v]").forEach((b) => (b.onclick = async () => {
       const [kind, v] = b.dataset.v.split(":"); const cur = (s.ok || {})[kind];
       setDoc(await api(`/shot/${s.id}`, { ok: { [kind]: cur === v ? "" : v }, note: $("note")?.value }));
     }));
-    if ($("note")) $("note").onchange = async () => setDoc(await api(`/shot/${s.id}`, { note: $("note").value }));
     if ($("s-dur")) $("s-dur").onchange = () => edit("trim", { sid: s.id, cut_in: s.cut_in || 0, dur: +$("s-dur").value });
     bx.querySelectorAll(".ver").forEach((v) => (v.onclick = async () => setDoc(await api(`/shot/${s.id}`, { cur: { [v.dataset.kind]: +v.dataset.j } }))));
     bx.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => say("Đã copy"))));

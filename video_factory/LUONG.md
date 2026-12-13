@@ -100,8 +100,14 @@ Mở từ trang video của app, nút "🎞 Timeline".
 - "✨ Tạo mới bằng prompt": ảnh qua `images.generate` (máy này, máy mượn hay API là theo Thiết lập `image_backend`), tiếng động qua `sfx.make`, nhạc qua `music.generate`. Clip thì tạo trên Flow ở thẻ Prompt. Việc tạo không tự thuê máy.
 - Trang chỉ đọc được file ảnh, video, tiếng trong các thư mục trên (`tllibrary.allowed`), không đọc kịch bản hay khoá.
 
+**Duyệt bằng chuột phải:** chuột phải vào khối ảnh hoặc clip của cảnh (hoặc vào khung phát) mở menu nhỏ: duyệt, đánh lỗi, bỏ đánh giá, copy prompt Flow để tự dán, mở công cụ sửa ảnh. Đánh lỗi thì viết lỗi gì (có sẵn các lỗi hay gặp để bấm), rồi "Lưu" hoặc "AI viết lại" (Ctrl+Enter).
+- Lời chê lưu riêng cho ảnh và clip (`notes.picture`, `notes.clip`).
+- "AI viết lại" (`app/tlfix.py`, llm vai `visual`, nhìn cả ảnh): chỉ sửa chỗ gây lỗi, viết bằng câu khẳng định, kèm một câu sửa ảnh cho Flow nếu sửa trên ảnh được, và một câu giải thích tiếng Việt. Kết quả nằm ở `fix` của cảnh, chưa đổi gì.
+- Bảng bên phải hiện kết quả: copy từng prompt, "Dùng" (prompt mới thành prompt của cảnh, file `prompts/<cảnh>.txt` của Flow ghi mới, bản cũ chép vào `prompts/_orig/` và `prompt_history`), "Flow sửa ảnh" (0 credit), quay lại clip (thẻ Prompt, tốn credit, hỏi trước), vẽ ảnh mới, viết lại lần nữa.
+- Phím A: duyệt rồi sang cảnh chờ; R: mở menu đánh lỗi.
+
 **Thẻ "Cảnh":**
-- Duyệt hoặc đánh lỗi ảnh và clip, ghi chú.
+- Xem ảnh và clip đã duyệt hay bị lỗi, lời chê (bấm để mở menu duyệt), kết quả AI sửa.
 - Xem lời (nghe từng câu), các phiên bản (bấm để đổi bản đang dùng), phác hoạ.
 - Ô tải lên, công tắc "dùng tiếng của clip".
 
