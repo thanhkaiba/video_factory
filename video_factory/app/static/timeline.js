@@ -1,47 +1,58 @@
-// The timeline page (/timeline/<video>): the owner's editor for one video (2026-12-13). The shots in order with what is
-// seen (clip, else picture, else sketch) and heard (each shot's own sound, the recorded lines, music, effects), played
-// together; one shot open on the right: its lines, prompts (copy for Flow), versions, the owner's ok / fault mark, an
-// upload slot and the picture tools (erase, recolor, tone, Flow edit). Finishing (badge, subtitles, colour, music,
-// title) is previewed over the player exactly where the export puts it. Data: /api/timeline/<id> (app/timeline_api.py).
+// The timeline page (/timeline/<video>): the owner's editor for one video (2026-12-13), laid out like the big editors
+// (Premiere, DaVinci, CapCut): rows top to bottom Chồng 2, Chồng 1 (layers over the picture), Video, Ảnh, Hiệu ứng,
+// Lời, Tiếng động, Nhạc; a higher row covers a lower one; each row can be locked and hidden. Items are selected,
+// dragged, trimmed by their edges (snapping to cuts and the playhead), split (S), duplicated (Ctrl+D), deleted (Del),
+// every step undoable (Ctrl+Z / Ctrl+Y). I / O mark a stretch for a real test export. Layers are moved and scaled on
+// the player. The library adds pictures, clips, sounds and music from this machine, the web or made from words.
+// One shot open on the right: verdicts, lines, prompts (copy for Flow), versions, picture fixes.
+// Data: /api/timeline/<id> (app/timeline_api.py).
 (() => {
   const VID = Number(location.pathname.split("/").filter(Boolean).pop());
   const API = `/api/timeline/${VID}`;
+  const HEAD = 104;   // the rows' name column
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const mmss = (s) => { s = Math.max(0, s || 0); return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`; };
-  const say = (m, bad) => { const t = $("toast"); t.textContent = m; t.className = "toast" + (bad ? " bad" : ""); t.hidden = false; clearTimeout(say.k); say.k = setTimeout(() => (t.hidden = true), bad ? 7000 : 3500); };
+  const mmssf = (s) => `${mmss(s)}.${String(Math.floor(((s || 0) % 1) * 10))}`;
+  const say = (m, bad) => { const t = $("toast"); t.textContent = m; t.className = "toast" + (bad ? " bad" : ""); t.hidden = false; clearTimeout(say.k); say.k = setTimeout(() => (t.hidden = true), bad ? 7000 : 3000); };
   async function api(path, body, form) {
     const r = await fetch(API + path, body === undefined && !form ? {} : form ? { method: "POST", body: form } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.detail || r.statusText);
     return j;
   }
+  const edit = async (op, args = {}) => { try { setDoc(await api("/edit", { op, ...args })); return true; } catch (e) { say(e.message, true); return false; } };
 
-  let D = null;          // the timeline
-  let sel = 0;           // the open shot
-  let t = 0;             // the play position, seconds
-  let playing = false;
-  let pxs = 12;          // pixels per second on the timeline
-  let tab = "shot";
+  let D = null;            // the timeline
+  let sel = { type: "shot", id: null };   // the selected item: shot | audio | fx | ov
+  let t = 0, playing = false, pxs = 12, tab = "shot";
+  let mark = { a: null, b: null };        // I / O
   const V = $("v"), I = $("i");
-  const asrc = new Audio(); asrc.preload = "auto";     // a part drawn to another clip's sound (H3 to Flow's voices)
-  const music = new Audio(); music.preload = "auto";
-  const voices = new Map();                            // line url -> Audio
+  const asrc = new Audio(); asrc.preload = "auto";   // a part drawn to another clip's sound (H3 to Flow's voices)
+  const pool = new Map();                            // url -> Audio (lines, sound items)
+  const ROWS = [["ov2", "Chồng 2"], ["ov1", "Chồng 1"], ["vid", "Video"], ["pic", "Ảnh"], ["fx", "Hiệu ứng"], ["voice", "Lời"], ["sfx", "Tiếng động"], ["music", "Nhạc"]];
+  const shotIx = () => Math.max(0, D.shots.findIndex((s) => s.id === sel.id));
+  const curShot = () => D.shots[sel.type === "shot" ? shotIx() : shotAt(t)];
 
   // ------------------------------------------------------------------ loading
-  async function load(keepT = true) {
-    const d = await api("");
-    D = d;
+  async function load() {
+    D = await api("");
     document.title = `Timeline · ${D.publish.title || "video " + VID}`;
     $("title").textContent = D.publish.title || `Video ${VID}`;
     $("back").href = `/#/v/${VID}`;
-    if (D.music.url && music.src !== location.origin + D.music.url) music.src = D.music.url;
-    if (!keepT) t = 0;
-    drawTimeline(); drawChips(); openShot(Math.min(sel, D.shots.length - 1), false); drawWatermark(); paint(true);
-    watchTasks();
+    if (!sel.id) sel = { type: "shot", id: D.shots[0]?.id };
+    drawAll(); watchTasks();
   }
-  function setDoc(d) { D = d; drawTimeline(); drawChips(); openShot(sel, false); drawWatermark(); paint(true); }
-
+  function setDoc(d) {
+    D = d;
+    if (sel.type === "shot" && !D.shots.some((s) => s.id === sel.id)) sel = { type: "shot", id: D.shots[Math.min(D.shots.length - 1, shotAt(t))].id };
+    if (sel.type === "audio" && !D.audio.some((x) => x.id === sel.id)) sel = { type: "shot", id: curShot().id };
+    if (sel.type === "fx" && !D.fx.some((x) => x.id === sel.id)) sel = { type: "shot", id: curShot().id };
+    if (sel.type === "ov" && !D.overlays.some((x) => x.id === sel.id)) sel = { type: "shot", id: curShot().id };
+    t = Math.min(t, Math.max(0, D.total - 0.01));
+    drawAll();
+  }
+  function drawAll() { drawRows(); drawChips(); drawInspector(); drawWatermark(); paint(true); $("b-undo").disabled = !D.can_undo; $("b-redo").disabled = !D.can_redo; }
   function drawChips() {
     const s = D.summary;
     $("chips").innerHTML = `<span class="chip"><b>${s.shots}</b> cảnh · ${mmss(D.total)}</span><span class="chip"><b>${s.with_clip}</b> có clip</span>` +
@@ -49,142 +60,325 @@
       (s.stale ? `<span class="chip" style="color:var(--warn)"><b>${s.stale}</b> clip cũ</span>` : "");
   }
 
-  // ------------------------------------------------------------------ the timeline strip
+  // ------------------------------------------------------------------ the rows
   function status(s) {
     if (s.clip && s.clip.stale) return ["stale", "clip cũ"];
-    const k = s.media === "clip" ? "clip" : "picture";
+    const k = s.has_clip ? "clip" : "picture";
     const v = (s.ok || {})[k];
-    return v === "ok" ? ["ok", "✓"] : v === "bad" ? ["bad", "lỗi"] : ["todo", "chờ duyệt"];
+    return v === "ok" ? ["ok", "✓"] : v === "bad" ? ["bad", "lỗi"] : ["todo", "chờ"];
   }
   function shown(s) {
     const f = $("filter").value;
     if (f === "all") return true;
     const [st] = status(s);
-    return f === "todo" ? st === "todo" : f === "bad" ? st === "bad" : f === "stale" ? st === "stale" : s.media !== "clip";
+    return f === "todo" ? st === "todo" : f === "bad" ? st === "bad" : f === "stale" ? st === "stale" : !s.has_clip;
   }
-  function drawTimeline() {
-    const W = Math.ceil(D.total * pxs) + 200;
-    for (const id of ["lane-v", "lane-a", "lane-m"]) $(id).style.width = W + "px";
+  const isSel = (type, id) => sel.type === type && sel.id === id;
+  const box = (x, w) => `left:${x * pxs}px;width:${Math.max(3, w * pxs - 1)}px`;
+  function itemsOf(row) {
+    const tr = D.tracks[row] || {};
+    if (row === "pic" || row === "vid") return D.shots.map((s) => {
+      const wide = s.dur * pxs;
+      if (row === "vid" && !s.has_clip) return `<div class="gap" style="${box(s.start, s.dur)}"></div>`;
+      const [st, txt] = status(s);
+      const sk = row === "pic" && !(s.picture?.versions?.length);
+      return `<div class="item it-${row}${sk ? " sketch" : ""}${row === "vid" && s.clip?.stale ? " stale" : ""}${isSel("shot", s.id) ? " sel" : ""}" data-type="shot" data-id="${esc(s.id)}" data-row="${row}"
+        style="${box(s.start, s.dur)};background-image:url('${row === "vid" ? s.clip_thumb : s.pic_thumb}');${shown(s) ? "" : "opacity:.25"}" title="${esc(s.id)} · ${s.dur.toFixed(2)} s">
+        ${wide > 30 ? `<span class="tag">${esc(s.id)}</span>` : ""}${wide > 60 && row === (s.has_clip ? "vid" : "pic") ? `<span class="st ${st}">${txt}</span>` : ""}
+        ${tr.lock ? "" : `<span class="h l"></span><span class="h r"></span>`}</div>`;
+    }).join("");
+    if (row === "ov1" || row === "ov2") return D.overlays.filter((o) => `ov${o.lane || 1}` === row).map((o) =>
+      `<div class="item it-ov${isSel("ov", o.id) ? " sel" : ""}" data-type="ov" data-id="${o.id}" data-row="${row}" style="${box(o.at, o.dur)}">${o.kind === "video" ? "🎞" : "🖼"} ${esc(o.name || o.id)}${tr.lock ? "" : `<span class="h l"></span><span class="h r"></span>`}</div>`).join("");
+    if (row === "fx") return D.fx.map((e) =>
+      `<div class="item it-fx${isSel("fx", e.id) ? " sel" : ""}" data-type="fx" data-id="${e.id}" data-row="fx" style="${box(e.at, e.dur)}">${esc(FXN[e.kind] || e.kind)}${e.text ? ": " + esc(e.text) : ""}${tr.lock ? "" : `<span class="h l"></span><span class="h r"></span>`}</div>`).join("");
+    if (row === "voice") return D.voice.map((l) => `<div class="item it-voice${l.narr ? "" : " char"}" style="${box(l.at, l.dur)}" title="${l.narr ? "lời dẫn" : "lời nhân vật"}"></div>`).join("");
+    return D.audio.filter((e) => e.track === row).map((e) =>
+      `<div class="item it-${row}${isSel("audio", e.id) ? " sel" : ""}" data-type="audio" data-id="${e.id}" data-row="${row}" style="${box(e.at, e.len)}">${row === "music" ? "♪" : "🔊"} ${esc(e.name || e.id)} · ${Math.round(e.gain * 100)}%${tr.lock ? "" : `<span class="h l"></span><span class="h r"></span>`}</div>`).join("");
+  }
+  const FXN = { fade_in: "Hiện dần", fade_out: "Tối dần", dip: "Qua đen", flash: "Chớp trắng", text: "Chữ" };
+  function drawRows() {
+    const W = Math.ceil(D.total * pxs) + 300;
     $("ruler").style.width = W + "px";
-    const step = pxs > 30 ? 5 : pxs > 10 ? 15 : pxs > 4 ? 30 : 60;
-    let r = "";
+    const step = pxs > 40 ? 2 : pxs > 20 ? 5 : pxs > 8 ? 15 : pxs > 4 ? 30 : 60;
+    let r = `<div class="io" id="io"></div>`;
     for (let x = 0; x <= D.total; x += step) r += `<span style="left:${x * pxs}px">${mmss(x)}</span>`;
     $("ruler").innerHTML = r;
-    $("lane-v").innerHTML = D.shots.map((s, i) => {
-      const [st, txt] = status(s);
-      const kind = { clip: "🎞", picture: "🖼", sketch: "✏️", none: "∅" }[s.media];
-      return `<div class="clipcard${i === sel ? " sel" : ""}${shown(s) ? "" : " dim"}" data-i="${i}" style="left:${s.start * pxs}px;width:${Math.max(3, s.dur * pxs - 2)}px;background-image:url('${s.media === "none" ? "" : s.thumb}')" title="${esc(s.id)} · ${s.dur.toFixed(1)} s">` +
-        (s.dur * pxs > 34 ? `<span class="id">${esc(s.id)}</span><span class="kind">${kind}</span>` : "") + (s.dur * pxs > 60 ? `<span class="st ${st}">${txt}</span>` : "") + "</div>";
+    $("rows").innerHTML = ROWS.map(([k, n]) => {
+      const tr = D.tracks[k] || {};
+      const eye = ["voice", "sfx", "music"].includes(k) ? ["🔈", "🔇"] : ["👁", "🚫"];
+      return `<div class="row2 r-${k}${tr.lock ? " locked" : ""}${tr.hide ? " hidden" : ""}"><div class="head"><span>${n}</span>
+        <button data-tr="${k}" data-f="hide" class="${tr.hide ? "on" : ""}" title="${tr.hide ? "Đang ẩn / tắt tiếng: không xuất" : "Ẩn / tắt tiếng dòng này"}">${tr.hide ? eye[1] : eye[0]}</button>
+        ${k === "voice" ? "" : `<button data-tr="${k}" data-f="lock" class="${tr.lock ? "on" : ""}" title="${tr.lock ? "Đang khoá" : "Khoá dòng này"}">${tr.lock ? "🔒" : "🔓"}</button>`}</div>
+        <div class="lane" data-row="${k}" style="width:${W}px">${itemsOf(k)}</div></div>`;
     }).join("");
-    const narr = new Set(D.shots.flatMap((s) => (s.lines || []).filter((l) => l.narr).map((l) => l.url)));
-    $("lane-a").innerHTML = D.voice.map((l) => `<div class="vblock${narr.has(l.url) ? "" : " char"}" style="left:${l.at * pxs}px;width:${Math.max(2, l.dur * pxs)}px" title="${narr.has(l.url) ? "lời dẫn" : "lời nhân vật"}"></div>`).join("");
-    $("lane-m").innerHTML = (D.music.url ? `<div class="mblock" style="left:0;width:${D.total * pxs}px">♪ nhạc ${Math.round((D.music.level || 0) * 100)}%</div>` : "") +
-      (D.sfx || []).map((e) => `<div class="mblock fx" style="left:${e.at * pxs}px;width:${Math.max(30, 60)}px">tiếng động</div>`).join("");
+    $("rows").querySelectorAll("[data-tr]").forEach((b) => (b.onclick = () => edit("track", { track: b.dataset.tr, [b.dataset.f]: !D.tracks[b.dataset.tr][b.dataset.f] })));
+    drawIO();
   }
-  $("lane-v").addEventListener("click", (e) => { const c = e.target.closest(".clipcard"); if (c) { openShot(+c.dataset.i); seek(D.shots[+c.dataset.i].start + 0.01); } });
+  function drawIO() {
+    const el = $("io"); if (!el) return;
+    if (mark.a == null && mark.b == null) { el.style.display = "none"; return; }
+    const a = mark.a ?? 0, b = mark.b ?? D.total;
+    el.style.display = "block"; el.style.left = a * pxs + "px"; el.style.width = Math.max(2, (b - a) * pxs) + "px";
+  }
+
+  // dragging: move an item, trim it by an edge; a shot's body dragged onto another place reorders the shots
+  const edges = () => {
+    const xs = [0, D.total, t];
+    for (const s of D.shots) xs.push(s.start, s.start + s.dur);
+    for (const e of D.audio) xs.push(e.at, e.at + e.len);
+    for (const e of D.fx) xs.push(e.at, e.at + e.dur);
+    for (const e of D.overlays) xs.push(e.at, e.at + e.dur);
+    return xs;
+  };
+  const snap = (x, skip) => {
+    if (!$("snap").checked) return x;
+    let best = x, d = 8 / pxs;
+    for (const e of edges()) if (Math.abs(e - x) < d && !(skip && Math.abs(e - skip) < 1e-6)) { best = e; d = Math.abs(e - x); }
+    return best;
+  };
+  $("rows").addEventListener("pointerdown", (ev) => {
+    const it = ev.target.closest(".item[data-type]");
+    if (!it) { const lane = ev.target.closest(".lane"); if (lane) { const r = lane.getBoundingClientRect(); seek((ev.clientX - r.left) / pxs); } return; }
+    const type = it.dataset.type, id = it.dataset.id, row = it.dataset.row;
+    select(type, id);
+    if (D.tracks[row]?.lock) return;
+    const edge = ev.target.classList.contains("h") ? (ev.target.classList.contains("l") ? "l" : "r") : "";
+    const obj = type === "shot" ? D.shots.find((s) => s.id === id) : type === "audio" ? D.audio.find((x) => x.id === id) : type === "fx" ? D.fx.find((x) => x.id === id) : D.overlays.find((x) => x.id === id);
+    if (!obj) return;
+    const x0 = ev.clientX, len0 = type === "audio" ? obj.len : obj.dur, at0 = type === "shot" ? obj.start : obj.at, cut0 = obj.cut_in || 0;
+    let moved = false, res = null;
+    it.setPointerCapture(ev.pointerId);
+    it.onpointermove = (m) => {
+      const dx = (m.clientX - x0) / pxs;
+      if (Math.abs(m.clientX - x0) > 3) moved = true;
+      if (!moved) return;
+      if (type === "shot") {
+        const max = obj.src_len;
+        if (edge === "r") { let d = Math.max(0.2, snap(at0 + len0 + dx) - at0); if (max) d = Math.min(d, max - cut0); res = { op: "trim", sid: id, cut_in: cut0, dur: d }; it.style.width = d * pxs + "px"; }
+        else if (edge === "l") { let c = Math.max(0, cut0 + dx); c = Math.min(c, cut0 + len0 - 0.2); res = { op: "trim", sid: id, cut_in: c, dur: len0 - (c - cut0) }; it.style.left = (at0 + (c - cut0)) * pxs + "px"; it.style.width = res.dur * pxs + "px"; }
+        else { it.style.transform = `translateX(${dx * pxs}px)`; const mid = at0 + dx + len0 / 2; let to = D.shots.findIndex((s) => mid < s.start + s.dur / 2); if (to < 0) to = D.shots.length - 1; const from = D.shots.findIndex((s) => s.id === id); if (to > from) to -= 1; res = to === from ? null : { op: "move", sid: id, to }; }
+      } else {
+        const op = type === "audio" ? "audio_set" : type === "fx" ? "fx_set" : "ov_set";
+        if (edge === "r") { const d = Math.max(0.1, snap(at0 + len0 + dx) - at0); res = { op, id, dur: d }; it.style.width = d * pxs + "px"; }
+        else if (edge === "l") { let a = Math.min(snap(at0 + dx), at0 + len0 - 0.1); if (type !== "fx") a = Math.max(a, at0 - cut0); a = Math.max(0, a); res = { op, id, at: a, dur: len0 - (a - at0), ...(type !== "fx" ? { cut_in: cut0 + (a - at0) } : {}) }; it.style.left = a * pxs + "px"; it.style.width = res.dur * pxs + "px"; }
+        else {
+          const a = Math.max(0, snap(at0 + dx, at0)); res = { op, id, at: a }; it.style.left = a * pxs + "px";
+          if (type === "ov") { const lane = document.elementFromPoint(m.clientX, m.clientY)?.closest(".lane"); if (lane && /^ov[12]$/.test(lane.dataset.row)) res.lane = +lane.dataset.row.slice(2); }
+        }
+      }
+    };
+    it.onpointerup = () => {
+      it.onpointermove = it.onpointerup = null;
+      if (!moved) { if (type === "shot") seek(obj.start + 0.01); else seek(obj.at); return; }
+      if (res) { if (type === "audio" && res.dur != null) res.dur = +res.dur.toFixed(3); edit(res.op, res); } else drawRows();
+    };
+  });
+  function select(type, id) {
+    sel = { type, id };
+    document.querySelectorAll(".item.sel").forEach((x) => x.classList.remove("sel"));
+    document.querySelectorAll(`.item[data-type="${type}"][data-id="${CSS.escape(id)}"]`).forEach((x) => x.classList.add("sel"));
+    drawInspector(); paint(true);
+  }
   $("ruler").addEventListener("click", (e) => { const r = $("ruler").getBoundingClientRect(); seek((e.clientX - r.left) / pxs); });
-  $("zoom").addEventListener("input", (e) => { pxs = +e.target.value; drawTimeline(); paint(true); });
-  $("filter").addEventListener("change", drawTimeline);
-  // a picture or a clip dropped onto a shot goes up as its new version
-  $("lane-v").addEventListener("dragover", (e) => { const c = e.target.closest(".clipcard"); if (c) { e.preventDefault(); document.querySelectorAll(".clipcard.over").forEach((x) => x.classList.remove("over")); c.classList.add("over"); } });
-  $("lane-v").addEventListener("drop", (e) => { const c = e.target.closest(".clipcard"); if (!c) return; e.preventDefault(); c.classList.remove("over"); const f = e.dataTransfer.files[0]; if (f) upload(D.shots[+c.dataset.i].id, f); });
+  $("zoom").addEventListener("input", (e) => { const c = t; pxs = +e.target.value; drawRows(); paint(true); const tl = $("tl"); tl.scrollLeft = HEAD + c * pxs - tl.clientWidth / 2; });
+  $("filter").addEventListener("change", drawRows);
+  // a file dropped on a row goes there: a picture or clip onto a shot, a sound onto Tiếng động / Nhạc, anything onto Chồng
+  $("rows").addEventListener("dragover", (e) => e.preventDefault());
+  $("rows").addEventListener("drop", async (e) => {
+    e.preventDefault();
+    const f = e.dataTransfer.files[0], lane = e.target.closest(".lane"); if (!f || !lane) return;
+    const r = lane.getBoundingClientRect(), at = Math.max(0, (e.clientX - r.left) / pxs), row = lane.dataset.row;
+    const it = e.target.closest(".item[data-type=shot]");
+    if ((row === "pic" || row === "vid") && it) return upload(it.dataset.id, f);
+    if (row === "pic" || row === "vid") { const s = D.shots[shotAt(at)]; return upload(s.id, f); }
+    put(f, row === "music" || row === "sfx" ? "audio" : "overlay", { track: row, at, lane: row === "ov2" ? 2 : 1 });
+  });
+  async function put(f, kind, o = {}) {
+    const fd = new FormData(); fd.append("kind", kind); fd.append("file", f);
+    for (const [k, v] of Object.entries(o)) fd.append(k, v);
+    say("Đang thêm " + f.name + "...");
+    try { setDoc(await api("/put", undefined, fd)); say("Đã thêm " + f.name); } catch (e) { say(e.message, true); }
+  }
 
   // ------------------------------------------------------------------ playing
-  const shotAt = (x) => { let i = D.shots.findIndex((s) => x < s.start + s.dur); return i < 0 ? D.shots.length - 1 : i; };
+  const shotAt = (x) => { const i = D.shots.findIndex((s) => x < s.start + s.dur); return i < 0 ? D.shots.length - 1 : i; };
   function partAt(s, off) {
     let a = 0;
     for (const p of s.play) { if (off < a + p.dur || p === s.play[s.play.length - 1]) return [p, off - a]; a += p.dur; }
     return [null, 0];
   }
   const muted = (s, off) => (s.sound?.mute || []).some(([a, b]) => off >= a && off < b);
-  function seek(x) { t = Math.max(0, Math.min(D.total - 0.01, x)); for (const a of voices.values()) a.pause(); paint(true); }
-  function sync(el, want, hard) { if (hard || Math.abs(el.currentTime - want) > 0.3) { try { el.currentTime = want; } catch (e) { /* not loaded yet */ } } }
+  function seek(x) { t = Math.max(0, Math.min(D.total - 0.01, x)); for (const a of pool.values()) a.pause(); paint(true); }
+  function sync(el, want, hard) { if (hard || Math.abs(el.currentTime - want) > 0.3) { try { el.currentTime = want; } catch (e) { /* not loaded */ } } }
+  const talkingAt = (x) => D.shots.some((s) => (s.lines || []).some((l) => x >= s.start + l.at && x < s.start + l.at + l.dur));
+  function sound(url, want, vol, on, hard) {   // one sound of the pool kept in step with the play position
+    let a = pool.get(url);
+    if (!on) { if (a && !a.paused) a.pause(); return; }
+    if (!a) { a = new Audio(url); a.preload = "auto"; pool.set(url, a); }
+    a.volume = Math.max(0, Math.min(1, vol));
+    if (!playing) { if (!a.paused) a.pause(); return; }
+    if (a.paused) { sync(a, want, true); a.play().catch(() => {}); } else sync(a, want, hard);
+  }
   function paint(hard) {
     if (!D) return;
-    const i = shotAt(t), s = D.shots[i], off = t - s.start;
-    if (i !== sel && playing) openShot(i, false);
-    const [p, poff] = s.play.length ? partAt(s, off) : [null, 0];
+    const i = shotAt(t), s = D.shots[i], off = t - s.start, src = off + (s.cut_in || 0);
+    if (playing && sel.type === "shot" && sel.id !== s.id) { sel = { type: "shot", id: s.id }; drawInspector(); document.querySelectorAll(".item.sel").forEach((x) => x.classList.remove("sel")); document.querySelectorAll(`.item[data-type=shot][data-id="${CSS.escape(s.id)}"]`).forEach((x) => x.classList.add("sel")); }
+    const [p, poff] = s.play.length ? partAt(s, src) : [null, 0];
     const own = s.sound?.own !== false;
     if (p && !p.image) {
-      const src = location.origin + p.src;
-      if (V.src !== src) { V.src = p.src; hard = true; }
+      if (V.src !== location.origin + p.src) { V.src = p.src; hard = true; }
       V.style.display = ""; I.style.display = "none"; $("nomedia").style.display = "none";
       sync(V, Math.min(poff, Math.max(0, (V.duration || 99) - 0.05)), hard);
-      V.volume = own && !p.asrc && !muted(s, off) ? Math.min(1, p.gain ?? 1) : 0;
+      V.volume = own && !p.asrc && !muted(s, src) ? Math.min(1, p.gain ?? 1) : 0;
       if (playing && V.paused) V.play().catch(() => {}); if (!playing && !V.paused) V.pause();
     } else {
       if (!V.paused) V.pause();
       V.style.display = "none";
-      if (p) { if (I.getAttribute("src") !== p.src) I.src = p.src; I.style.display = ""; $("nomedia").style.display = "none"; const z = 1 + 0.06 * Math.min(1, off / Math.max(0.1, s.dur)); I.style.transform = `scale(${z})`; }
+      if (p) { if (I.getAttribute("src") !== p.src) I.src = p.src; I.style.display = ""; $("nomedia").style.display = "none"; I.style.transform = `scale(${1 + 0.06 * Math.min(1, off / Math.max(0.1, s.dur))})`; }
       else { I.style.display = "none"; $("nomedia").style.display = ""; }
     }
-    if (p && p.asrc && own) {   // the sound this part was drawn to
-      const src = location.origin + p.asrc;
-      if (asrc.src !== src) { asrc.src = p.asrc; hard = true; }
-      sync(asrc, p.ass + poff, hard); asrc.volume = muted(s, off) ? 0 : 1;
+    if (p && p.asrc && own) {
+      if (asrc.src !== location.origin + p.asrc) { asrc.src = p.asrc; hard = true; }
+      sync(asrc, p.ass + poff, hard); asrc.volume = muted(s, src) ? 0 : 1;
       if (playing && asrc.paused) asrc.play().catch(() => {});
     } else if (!asrc.paused) asrc.pause();
     if (!playing && !asrc.paused) asrc.pause();
-    // the recorded lines
-    for (const l of D.voice) {
-      const inside = t >= l.at && t < l.at + l.dur;
-      let a = voices.get(l.url);
-      if (inside && playing) {
-        if (!a) { a = new Audio(l.url); voices.set(l.url, a); }
-        if (a.paused) { sync(a, t - l.at, true); a.play().catch(() => {}); } else sync(a, t - l.at, hard);
-      } else if (a && !a.paused) a.pause();
+    const talk = talkingAt(t);
+    for (const l of D.voice) sound(l.url, l.skip + t - l.at, 1, !D.tracks.voice.hide && t >= l.at && t < l.at + l.dur, hard);
+    for (const e of D.audio) {
+      const inside = t >= e.at && t < e.at + e.len, loc = t - e.at;
+      let g = e.gain * (e.track === "music" ? 2.5 : 1);
+      if (e.fade_in) g *= Math.min(1, loc / e.fade_in);
+      if (e.fade_out) g *= Math.min(1, (e.len - loc) / e.fade_out);
+      if (talk && e.duck < 1) g *= e.duck;
+      sound(e.url, (e.cut_in || 0) + loc, g, !D.tracks[e.track].hide && inside, hard);
     }
-    // music, lowered under speech
-    if (D.music.url) {
-      const talking = D.shots.some((x) => (x.lines || []).some((l) => t >= x.start + l.at && t < x.start + l.at + l.dur));
-      music.volume = Math.min(1, (D.music.level || 0.16) * (talking ? D.music.duck || 0.45 : 1) * 2.5);
-      if (playing) { if (music.paused) { sync(music, t, true); music.play().catch(() => {}); } else sync(music, t, hard); } else if (!music.paused) music.pause();
-    }
-    // subtitles, as the export shows them
+    paintLayers(hard);
+    paintFx();
     const sub = D.finish.subs;
     let line = "";
     for (const x of D.shots) for (const l of x.lines || []) if (t >= x.start + l.at && t < x.start + l.at + l.dur) line = l.text;
-    const el = $("subs");
-    el.style.display = sub.on ? "" : "none";
-    el.textContent = line;
-    const box = $("screen").getBoundingClientRect(), fit = fitRect(box);
-    el.style.top = fit.y + fit.h * sub.y + "px"; el.style.fontSize = fit.h * sub.size + "px"; el.style.left = fit.x + fit.w * 0.05 + "px"; el.style.right = box.width - fit.x - fit.w * 0.95 + "px";
+    const el = $("subs"), fit = fitRect();
+    el.style.display = sub.on ? "" : "none"; el.textContent = line;
+    el.style.top = fit.y + fit.h * sub.y + "px"; el.style.fontSize = fit.h * sub.size + "px"; el.style.left = fit.x + fit.w * 0.05 + "px"; el.style.right = $("screen").clientWidth - fit.x - fit.w * 0.95 + "px";
     placeWatermark(fit);
-    $("time").textContent = `${mmss(t)} / ${mmss(D.total)}`;
+    $("time").textContent = `${mmssf(t)} / ${mmss(D.total)}`;
     $("shotlabel").textContent = `${s.id} · ${{ clip: "clip", picture: "ảnh", sketch: "phác hoạ", none: "trống" }[s.media]}${s.clip?.stale ? " · clip cũ" : ""}`;
-    $("playhead").style.left = 70 + t * pxs + "px";
-    if (playing) { const tl = $("tl"), x = 70 + t * pxs; if (x < tl.scrollLeft + 80 || x > tl.scrollLeft + tl.clientWidth - 80) tl.scrollLeft = x - 200; }
+    $("playhead").style.left = HEAD + t * pxs + "px";
+    if (playing) { const tl = $("tl"), x = HEAD + t * pxs; if (x < tl.scrollLeft + HEAD + 40 || x > tl.scrollLeft + tl.clientWidth - 80) tl.scrollLeft = x - HEAD - 200; }
     const c = D.finish.color, warm = c.warm || 0;
-    $("screen").style.filter = `brightness(${1 + (c.bright || 0)}) contrast(${c.contrast ?? 1}) saturate(${c.sat ?? 1})${warm > 0 ? ` sepia(${warm * 0.25})` : warm < 0 ? ` hue-rotate(${warm * 12}deg)` : ""}`;
+    for (const x of [V, I]) x.style.filter = `brightness(${1 + (c.bright || 0)}) contrast(${c.contrast ?? 1}) saturate(${c.sat ?? 1})${warm > 0 ? ` sepia(${warm * 0.25})` : warm < 0 ? ` hue-rotate(${warm * 12}deg)` : ""}`;
   }
-  function fitRect(box) {   // where a 16:9 picture sits inside the screen
-    const [W, H] = D.size || [1280, 720], k = Math.min(box.width / W, box.height / H);
-    return { x: (box.width - W * k) / 2, y: (box.height - H * k) / 2, w: W * k, h: H * k };
+  function fitRect() {   // where the 16:9 picture sits inside the screen
+    const sc = $("screen"), [W, H] = D.size || [1280, 720], k = Math.min(sc.clientWidth / W, sc.clientHeight / H);
+    return { x: (sc.clientWidth - W * k) / 2, y: (sc.clientHeight - H * k) / 2, w: W * k, h: H * k };
+  }
+  // the layers over the picture, as the export lays them: dragged to move, the corner to scale
+  function paintLayers(hard) {
+    const fit = fitRect(), host = $("layers");
+    const on = D.overlays.filter((o) => !D.tracks[`ov${o.lane || 1}`].hide && t >= o.at && t < o.at + o.dur).sort((a, b) => (a.lane || 1) - (b.lane || 1));
+    const keep = new Set(on.map((o) => o.id));
+    host.querySelectorAll(".layer").forEach((el) => { if (!keep.has(el.dataset.id)) el.remove(); });
+    for (const o of on) {
+      let el = host.querySelector(`.layer[data-id="${o.id}"]`);
+      if (!el) {
+        el = document.createElement("div"); el.className = "layer"; el.dataset.id = o.id;
+        el.innerHTML = (o.kind === "video" ? `<video src="${o.url}" muted playsinline preload="auto"></video>` : `<img src="${o.url}">`) + `<span class="grip"></span>`;
+        host.appendChild(el); wireLayer(el);
+      }
+      el.classList.toggle("sel", isSel("ov", o.id));
+      el.style.left = fit.x + fit.w * o.x + "px"; el.style.top = fit.y + fit.h * o.y + "px"; el.style.width = fit.w * o.scale + "px"; el.style.opacity = o.opacity;
+      el.style.zIndex = o.lane || 1;
+      const v = el.querySelector("video");
+      if (v) { sync(v, (o.cut_in || 0) + t - o.at, hard); v.volume = Math.min(1, o.gain || 0); v.muted = !(o.gain > 0); if (playing && v.paused) v.play().catch(() => {}); if (!playing && !v.paused) v.pause(); }
+    }
+  }
+  function wireLayer(el) {
+    el.addEventListener("pointerdown", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const o = D.overlays.find((x) => x.id === el.dataset.id); if (!o) return;
+      select("ov", o.id);
+      if (D.tracks[`ov${o.lane || 1}`].lock) return say("Dòng chồng đang khoá", true);
+      const fit = fitRect(), x0 = e.clientX, y0 = e.clientY, a = { ...o }, scale = e.target.classList.contains("grip");
+      el.setPointerCapture(e.pointerId);
+      el.onpointermove = (m) => {
+        if (scale) o.scale = Math.max(0.05, Math.min(2, a.scale + (m.clientX - x0) / fit.w));
+        else { o.x = a.x + (m.clientX - x0) / fit.w; o.y = a.y + (m.clientY - y0) / fit.h; }
+        paintLayers(false);
+      };
+      el.onpointerup = () => { el.onpointermove = el.onpointerup = null; edit("ov_set", { id: o.id, x: +o.x.toFixed(4), y: +o.y.toFixed(4), scale: +o.scale.toFixed(4) }); };
+    });
+  }
+  function paintFx() {
+    const lay = $("fxlayer"), txt = $("fxtext"), fit = fitRect();
+    let op = 0, color = "#000", text = "";
+    if (!D.tracks.fx.hide) for (const e of D.fx) {
+      if (t < e.at || t >= e.at + e.dur) continue;
+      const k = (t - e.at) / e.dur;
+      if (e.kind === "text") { text = e.text; txt.style.top = fit.y + fit.h * (e.y ?? 0.4) + "px"; txt.style.fontSize = fit.h * (e.size || 0.08) + "px"; continue; }
+      const v = e.kind === "fade_in" ? 1 - k : e.kind === "fade_out" ? k : 1 - Math.abs(k * 2 - 1);
+      if (v > op) { op = v; color = e.kind === "flash" ? "#fff" : "#000"; }
+    }
+    lay.style.opacity = op; lay.style.background = color; txt.textContent = text;
   }
   let last = 0;
   function loop(now) {
-    if (playing) { t += (now - last) / 1000; if (t >= D.total) { t = D.total - 0.01; play(false); } paint(false); }
+    if (playing) {
+      t += (now - last) / 1000;
+      const end = mark.b != null && t >= mark.b && t - (now - last) / 1000 < mark.b ? mark.b : D.total;
+      if (t >= end) { t = end - 0.01; play(false); }
+      paint(false);
+    }
     last = now; requestAnimationFrame(loop);
   }
   requestAnimationFrame((n) => { last = n; loop(n); });
   function play(on = !playing) {
     playing = on; $("b-play").textContent = on ? "⏸" : "▶";
-    if (!on) { V.pause(); asrc.pause(); music.pause(); for (const a of voices.values()) a.pause(); }
+    if (!on) { V.pause(); asrc.pause(); for (const a of pool.values()) a.pause(); document.querySelectorAll(".layer video").forEach((v) => v.pause()); }
     paint(true);
   }
   $("b-play").onclick = () => play();
-  $("b-prev").onclick = () => { const i = Math.max(0, shotAt(t) - (t - D.shots[shotAt(t)].start < 0.5 ? 1 : 0)); openShot(i); seek(D.shots[i].start + 0.01); };
-  $("b-next").onclick = () => { const i = Math.min(D.shots.length - 1, shotAt(t) + 1); openShot(i); seek(D.shots[i].start + 0.01); };
-  document.addEventListener("keydown", (e) => {
-    if (e.target.closest("input, textarea, select")) return;
-    if (e.code === "Space") { e.preventDefault(); play(); }
-    if (e.key === "ArrowLeft") $("b-prev").click();
-    if (e.key === "ArrowRight") $("b-next").click();
-  });
+  $("b-prev").onclick = () => { const i = Math.max(0, shotAt(t) - (t - D.shots[shotAt(t)].start < 0.5 ? 1 : 0)); select("shot", D.shots[i].id); seek(D.shots[i].start + 0.01); };
+  $("b-next").onclick = () => { const i = Math.min(D.shots.length - 1, shotAt(t) + 1); select("shot", D.shots[i].id); seek(D.shots[i].start + 0.01); };
   window.addEventListener("resize", () => paint(false));
 
+  // ------------------------------------------------------------------ the editing buttons and keys
+  function doSplit() {
+    const s = D.shots[shotAt(t)];
+    edit("split", { sid: s.id, at: +(t - s.start).toFixed(3) });
+  }
+  function doDup() {
+    if (sel.type === "shot") edit("dup", { sid: sel.id });
+    else edit({ audio: "audio_dup", fx: "fx_dup", ov: "ov_dup" }[sel.type], { id: sel.id });
+  }
+  function doDel() {
+    if (sel.type === "shot") { if (confirm(`Xoá cảnh ${sel.id} khỏi timeline? (Ctrl+Z để lấy lại)`)) edit("delete", { sid: sel.id }); }
+    else edit({ audio: "audio_del", fx: "fx_del", ov: "ov_del" }[sel.type], { id: sel.id });
+  }
+  $("b-split").onclick = doSplit; $("b-dup").onclick = doDup; $("b-del").onclick = doDel;
+  $("b-undo").onclick = () => edit("undo"); $("b-redo").onclick = () => edit("redo");
+  $("b-in").onclick = () => { mark.a = t; if (mark.b != null && mark.b <= t) mark.b = null; drawIO(); say(`Điểm vào ${mmssf(t)}`); };
+  $("b-out").onclick = () => { mark.b = t; if (mark.a != null && mark.a >= t) mark.a = null; drawIO(); say(`Điểm ra ${mmssf(t)}`); };
+  $("b-fx").onclick = () => { drawer("fx"); };
+  document.addEventListener("keydown", (e) => {
+    if (e.target.closest("input, textarea, select")) return;
+    const k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
+    if (e.code === "Space" || (k === "k" && !ctrl)) { e.preventDefault(); play(); }
+    else if (k === "l" && !ctrl) play(true);
+    else if (e.key === "ArrowLeft") { if (e.shiftKey) seek(t - 1); else $("b-prev").click(); }
+    else if (e.key === "ArrowRight") { if (e.shiftKey) seek(t + 1); else $("b-next").click(); }
+    else if (k === "s" && !ctrl) doSplit();
+    else if (k === "d" && ctrl) { e.preventDefault(); doDup(); }
+    else if (e.key === "Delete" || e.key === "Backspace") doDel();
+    else if (k === "z" && ctrl && !e.shiftKey) { e.preventDefault(); edit("undo"); }
+    else if ((k === "y" && ctrl) || (k === "z" && ctrl && e.shiftKey)) { e.preventDefault(); edit("redo"); }
+    else if (k === "i" && !ctrl) $("b-in").click();
+    else if (k === "o" && !ctrl) $("b-out").click();
+    else if (k === "x" && !ctrl) { mark = { a: null, b: null }; drawIO(); }
+  });
+
   // ------------------------------------------------------------------ the watermark, dragged where it goes
-  function drawWatermark() { const w = D.finish.watermark; $("wm").src = w.url || ""; }
+  function drawWatermark() { $("wm").src = D.finish.watermark.url || ""; }
   function placeWatermark(fit) {
     const w = D.finish.watermark, el = $("wm");
     if (!w.on || !w.url) { el.style.display = "none"; return; }
@@ -193,25 +387,18 @@
   }
   $("wm").addEventListener("pointerdown", (e) => {
     e.preventDefault(); const el = $("wm"); el.setPointerCapture(e.pointerId);
-    const fit = fitRect($("screen").getBoundingClientRect()), w = D.finish.watermark, x0 = e.clientX, y0 = e.clientY, a = w.x, b = w.y;
+    const fit = fitRect(), w = D.finish.watermark, x0 = e.clientX, y0 = e.clientY, a = w.x, b = w.y;
     el.onpointermove = (m) => { w.x = Math.max(0, Math.min(0.95, a + (m.clientX - x0) / fit.w)); w.y = Math.max(0, Math.min(0.95, b + (m.clientY - y0) / fit.h)); placeWatermark(fit); };
     el.onpointerup = () => { el.onpointermove = null; saveFinish({ finish: { watermark: { x: +w.x.toFixed(4), y: +w.y.toFixed(4) } } }, true); };
   });
 
-  // ------------------------------------------------------------------ the open shot
-  function openShot(i, scroll = true) {
-    sel = Math.max(0, i);
-    document.querySelectorAll(".clipcard.sel").forEach((c) => c.classList.remove("sel"));
-    const card = document.querySelector(`.clipcard[data-i="${sel}"]`);
-    if (card) { card.classList.add("sel"); if (scroll) { const tl = $("tl"); const x = card.offsetLeft; if (x < tl.scrollLeft || x > tl.scrollLeft + tl.clientWidth - 100) tl.scrollLeft = x - 150; } }
-    drawInspector();
-  }
+  // ------------------------------------------------------------------ the inspector: the selected item
   const tabs = [["shot", "Cảnh"], ["fix", "Sửa ảnh"], ["prompt", "Prompt"]];
   function verStrip(s, kind) {
     const k = s[kind] || { versions: [] };
     if (!k.versions.length) return `<div class="meta">chưa có</div>`;
     return `<div class="versions">` + k.versions.map((v, j) => `<div class="ver${j === k.cur ? " cur" : ""}" data-kind="${kind}" data-j="${j}" title="${esc(v.from)} ${esc(v.note || "")}">` +
-      (kind === "clip" ? `<img src="${s.thumb}">` : `<img src="${v.url}" loading="lazy">`) + `<span>${j + 1}. ${esc({ flow: "Flow", upload: "tải lên", erase: "xoá vật", recolor: "đổi màu", tone: "chỉnh màu", flow_edit: "sửa Flow", h3: "H3", app: "app", pictures: "ảnh" }[v.from] || v.from)}</span></div>`).join("") + "</div>";
+      (kind === "clip" ? `<img src="${s.clip_thumb}">` : `<img src="${v.url}" loading="lazy">`) + `<span>${j + 1}. ${esc({ flow: "Flow", upload: "tải lên", erase: "xoá vật", recolor: "đổi màu", tone: "chỉnh màu", flow_edit: "sửa Flow", h3: "H3", app: "app", pictures: "ảnh", library: "thư viện", made: "tạo mới" }[v.from] || v.from)}</span></div>`).join("") + "</div>";
   }
   function verdict(s, kind) {
     const v = (s.ok || {})[kind] || "";
@@ -219,44 +406,49 @@
       (kind === "clip" && s.clip?.stale ? `<span class="warn">ảnh đã sửa sau khi quay clip này</span>` : "") + "</div>";
   }
   function drawInspector() {
-    const s = D.shots[sel]; if (!s) return;
+    if (sel.type === "audio") return drawItem(D.audio.find((x) => x.id === sel.id), "audio");
+    if (sel.type === "fx") return drawItem(D.fx.find((x) => x.id === sel.id), "fx");
+    if (sel.type === "ov") return drawItem(D.overlays.find((x) => x.id === sel.id), "ov");
+    const s = D.shots[shotIx()]; if (!s) return;
     const lines = (s.lines || []).map((l) => `<div class="line"><div class="who">${esc(l.narr ? "Lời dẫn" : l.who)} · ${(+l.at).toFixed(1)} s</div>${esc(l.text)}${l.url ? ` <a href="#" data-say="${esc(l.url)}">▶</a>` : ""}</div>`).join("") || `<div class="meta">không có lời</div>`;
     let body = "";
     if (tab === "shot") {
       body = `${verdict(s, "picture")}${s.clip?.versions?.length ? verdict(s, "clip") : ""}
         <textarea id="note" rows="2" placeholder="Ghi chú lỗi cho cảnh này (ví dụ: tay thừa, sai áo)">${esc(s.note || "")}</textarea>
+        <div class="kv"><span>Dài</span><span><input type="number" id="s-dur" step="0.1" min="0.2" value="${s.dur.toFixed(2)}" style="width:80px"> s ${s.src_len ? `<span class="meta">(clip dài ${s.src_len.toFixed(1)} s, cắt từ ${(+s.cut_in || 0).toFixed(1)} s)</span>` : ""}</span>
+          <span>Tiếng của clip</span><span><label><input type="checkbox" id="own" ${s.sound?.own !== false ? "checked" : ""}> dùng</label></span></div>
         <h3>Lời trong cảnh</h3>${lines}
         <h3>Ảnh (${s.picture?.versions?.length || 0} bản)</h3>${verStrip(s, "picture")}
         <h3>Clip (${s.clip?.versions?.length || 0} bản)</h3>${verStrip(s, "clip")}
         ${s.sketch_url ? `<h3>Phác hoạ</h3><img src="${s.sketch_url}" style="width:100%;border-radius:6px" loading="lazy">` : ""}
-        <h3>Thêm ảnh / clip</h3><div class="drop" id="drop">Kéo thả ảnh hoặc clip vào đây (hoặc vào cảnh trên timeline), hay bấm để chọn file<input type="file" id="file" accept="image/*,video/*" hidden></div>
-        <div class="row meta">Dài ${s.dur.toFixed(2)} s · tiếng của clip: <label><input type="checkbox" id="own" ${s.sound?.own !== false ? "checked" : ""}> dùng</label></div>`;
+        <h3>Thêm ảnh / clip cho cảnh</h3><div class="drop" id="drop">Kéo thả ảnh hoặc clip vào đây, bấm để chọn file, hoặc <a href="#" id="fromlib">mở thư viện</a></div>`;
     } else if (tab === "prompt") {
       const blk = (name, txt) => txt ? `<h3>${name}</h3><div class="prompt"><button class="copy" data-copy="${esc(txt)}">Copy</button>${esc(txt)}</div>` : "";
       body = blk("Prompt Flow (cả clip)", s.prompt.flow) + blk("Ảnh", s.prompt.picture) + blk("Chuyển động", s.prompt.motion) +
         (s.prompt.flow ? `<h3>Tạo clip trên Flow</h3><div class="row"><span class="meta">Tốn credit. Trần:</span><input type="number" id="cap" value="${Math.ceil(s.dur * 3 * 1.2)}" style="width:70px"><button id="b-flowclip">🎬 Tạo clip</button></div>` : "") +
-        `<p class="meta">Tự vẽ trên Flow: copy prompt, dán vào Flow, tải ảnh/clip về rồi kéo thả vào cảnh này.</p>`;
+        `<h3>Vẽ ảnh mới từ prompt</h3><textarea id="genp" rows="3">${esc(s.prompt.picture || "")}</textarea><button id="b-genpic">🖌 Vẽ ảnh cho cảnh này</button> <span class="meta">bằng máy vẽ của app (máy này, máy mượn hoặc API theo Thiết lập)</span>
+        <p class="meta">Tự vẽ trên Flow: copy prompt, dán vào Flow, tải ảnh/clip về rồi kéo thả vào cảnh này.</p>`;
     } else if (tab === "fix") body = fixPanel(s);
     $("inspector").innerHTML = `<h2>${esc(s.id)} <span class="meta">· cảnh ${s.scenes.join(", ")} · ${mmss(s.start)}–${mmss(s.start + s.dur)}</span></h2><div class="meta">${esc(s.place || "")} ${s.chapter ? "· " + esc(s.chapter) : ""}</div>` +
       `<div class="tabs">${tabs.map(([k, n]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}">${n}</button>`).join("")}</div>` + body + tasksHtml(s.id);
-    wireInspector(s);
+    wireShot(s);
   }
-  function wireInspector(s) {
-    const box = $("inspector");
-    box.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { tab = b.dataset.tab; drawInspector(); }));
-    box.querySelectorAll("[data-v]").forEach((b) => (b.onclick = async () => {
+  function wireShot(s) {
+    const bx = $("inspector");
+    bx.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { tab = b.dataset.tab; drawInspector(); }));
+    bx.querySelectorAll("[data-v]").forEach((b) => (b.onclick = async () => {
       const [kind, v] = b.dataset.v.split(":"); const cur = (s.ok || {})[kind];
       setDoc(await api(`/shot/${s.id}`, { ok: { [kind]: cur === v ? "" : v }, note: $("note")?.value }));
     }));
     if ($("note")) $("note").onchange = async () => setDoc(await api(`/shot/${s.id}`, { note: $("note").value }));
-    box.querySelectorAll(".ver").forEach((v) => (v.onclick = async () => setDoc(await api(`/shot/${s.id}`, { cur: { [v.dataset.kind]: +v.dataset.j } }))));
-    box.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy).then(() => say("Đã copy")); }));
-    box.querySelectorAll("[data-say]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); new Audio(a.dataset.say).play(); }));
+    if ($("s-dur")) $("s-dur").onchange = () => edit("trim", { sid: s.id, cut_in: s.cut_in || 0, dur: +$("s-dur").value });
+    bx.querySelectorAll(".ver").forEach((v) => (v.onclick = async () => setDoc(await api(`/shot/${s.id}`, { cur: { [v.dataset.kind]: +v.dataset.j } }))));
+    bx.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => say("Đã copy"))));
+    bx.querySelectorAll("[data-say]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); new Audio(a.dataset.say).play(); }));
     if ($("own")) $("own").onchange = async () => setDoc(await api(`/shot/${s.id}`, { sound: { own: $("own").checked } }));
     const drop = $("drop");
     if (drop) {
-      drop.onclick = () => $("file").click();
-      $("file").onchange = () => $("file").files[0] && upload(s.id, $("file").files[0]);
+      drop.onclick = (e) => { if (e.target.id === "fromlib") { e.preventDefault(); drawer("lib", { kind: "image", to: "shot" }); return; } pick("image/*,video/*", (f) => upload(s.id, f)); };
       drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
       drop.ondragleave = () => drop.classList.remove("over");
       drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); e.dataTransfer.files[0] && upload(s.id, e.dataTransfer.files[0]); };
@@ -266,8 +458,48 @@
       if (!confirm(`Tạo clip ${s.id} trên Flow, tối đa ${cap} credit?`)) return;
       try { await api(`/shot/${s.id}/flow_clip`, { confirm: true, max_credits: cap }); say("Đã gửi lên Flow"); watchTasks(); } catch (e) { say(e.message, true); }
     };
+    if ($("b-genpic")) $("b-genpic").onclick = () => make("image", $("genp").value, { sid: s.id });
     if (tab === "fix") wireFix(s);
   }
+  function drawItem(e, type) {
+    if (!e) { sel = { type: "shot", id: curShot().id }; return drawInspector(); }
+    const num = (k, n, st = 0.1, extra = "") => `<span>${n}</span><span><input type="number" data-k="${k}" step="${st}" value="${(+e[k] || 0).toFixed(st < 0.1 ? 2 : 1)}" style="width:90px"> ${extra}</span>`;
+    const rng = (k, n, a, b, st, fmt) => `<span>${n}</span><span class="row" style="margin:0"><input type="range" data-k="${k}" min="${a}" max="${b}" step="${st}" value="${e[k] ?? 0}" style="flex:1"><em class="meta">${fmt(e[k] ?? 0)}</em></span>`;
+    const pct = (x) => Math.round(x * 100) + "%";
+    let h = "";
+    if (type === "audio") {
+      h = `<h2>${e.track === "music" ? "♪ Nhạc" : "🔊 Tiếng động"} <span class="meta">${esc(e.name || e.id)}</span></h2>
+        <div class="row"><button id="it-play">▶ Nghe</button><select id="it-track"><option value="sfx" ${e.track === "sfx" ? "selected" : ""}>Dòng Tiếng động</option><option value="music" ${e.track === "music" ? "selected" : ""}>Dòng Nhạc</option></select></div>
+        <div class="kv">${num("at", "Bắt đầu lúc", 0.1, "s")}${num("cut_in", "Cắt đầu file", 0.1, "s")}${num("dur", "Dài", 0.1, `s <span class="meta">(0 = hết file: ${e.len.toFixed(1)} s)</span>`)}
+        ${rng("gain", "Âm lượng", 0, 2, 0.01, pct)}${rng("duck", "Khi có lời còn", 0, 1, 0.05, pct)}${num("fade_in", "Hiện dần", 0.1, "s")}${num("fade_out", "Tắt dần", 0.1, "s")}</div>`;
+    } else if (type === "fx") {
+      h = `<h2>✦ Hiệu ứng</h2><div class="kv"><span>Loại</span><span><select data-k="kind">${Object.entries(FXN).map(([k, n]) => `<option value="${k}" ${e.kind === k ? "selected" : ""}>${n}</option>`).join("")}</select></span>
+        ${num("at", "Bắt đầu lúc", 0.1, "s")}${num("dur", "Dài", 0.1, "s")}
+        ${e.kind === "text" ? `<span>Chữ</span><span><input type="text" data-k="text" value="${esc(e.text)}" style="width:100%"></span>${rng("y", "Vị trí dọc", 0, 0.9, 0.01, pct)}${rng("size", "Cỡ chữ", 0.03, 0.2, 0.005, pct)}` : ""}</div>`;
+    } else {
+      h = `<h2>${e.kind === "video" ? "🎞" : "🖼"} Lớp chồng <span class="meta">${esc(e.name || e.id)}</span></h2>
+        <p class="meta">Kéo trên khung phát để đặt chỗ, kéo góc vàng để phóng to / thu nhỏ.</p>
+        <div class="kv"><span>Dòng</span><span><select data-k="lane"><option value="1" ${e.lane == 1 ? "selected" : ""}>Chồng 1</option><option value="2" ${e.lane == 2 ? "selected" : ""}>Chồng 2 (trên cùng)</option></select></span>
+        ${num("at", "Bắt đầu lúc", 0.1, "s")}${num("dur", "Dài", 0.1, "s")}${e.kind === "video" ? num("cut_in", "Cắt đầu clip", 0.1, "s") : ""}
+        ${rng("scale", "Cỡ", 0.05, 1.5, 0.01, pct)}${rng("x", "Ngang", -0.5, 1, 0.005, pct)}${rng("y", "Dọc", -0.5, 1, 0.005, pct)}${rng("opacity", "Độ rõ", 0, 1, 0.02, pct)}
+        ${e.kind === "video" ? rng("gain", "Tiếng của clip", 0, 1.5, 0.01, pct) : ""}</div>
+        <div class="row"><button id="it-full">Phủ kín khung</button><button id="it-corner">Góc phải trên</button></div>`;
+    }
+    const locked = D.tracks[type === "audio" ? e.track : type === "fx" ? "fx" : `ov${e.lane || 1}`].lock;
+    h += `<div class="row" style="margin-top:12px"><button id="it-dup">⧉ Nhân bản</button><button id="it-del" class="bad">🗑 Xoá</button>${locked ? `<span class="warn">dòng đang khoá</span>` : ""}</div>`;
+    $("inspector").innerHTML = h + tasksHtml("");
+    const op = { audio: "audio_set", fx: "fx_set", ov: "ov_set" }[type];
+    $("inspector").querySelectorAll("[data-k]").forEach((inp) => {
+      if (inp.type === "range") inp.oninput = () => { inp.nextElementSibling.textContent = Math.round(+inp.value * 100) + "%"; e[inp.dataset.k] = +inp.value; paint(true); };
+      inp.onchange = () => edit(op, { id: e.id, [inp.dataset.k]: inp.type === "text" || inp.tagName === "SELECT" && inp.dataset.k === "kind" ? inp.value : +inp.value });
+    });
+    if ($("it-track")) $("it-track").onchange = () => edit(op, { id: e.id, track: $("it-track").value });
+    if ($("it-play")) $("it-play").onclick = () => { const a = new Audio(e.url); a.currentTime = e.cut_in || 0; a.volume = Math.min(1, e.gain * (e.track === "music" ? 2.5 : 1)); a.play(); setTimeout(() => a.pause(), Math.min(10, e.len) * 1000); };
+    if ($("it-full")) $("it-full").onclick = () => edit(op, { id: e.id, x: 0, y: 0, scale: 1 });
+    if ($("it-corner")) $("it-corner").onclick = () => edit(op, { id: e.id, x: 0.62, y: 0.05, scale: 0.34 });
+    $("it-dup").onclick = doDup; $("it-del").onclick = doDel;
+  }
+  function pick(accept, fn) { const p = $("pick"); p.accept = accept; p.value = ""; p.onchange = () => p.files[0] && fn(p.files[0]); p.click(); }
   async function upload(sid, f) {
     const kind = f.type.startsWith("video") ? "clip" : "picture";
     const fd = new FormData(); fd.append("kind", kind); fd.append("file", f);
@@ -279,9 +511,9 @@
   let brush = 28, fixTool = "erase";
   function fixPanel(s) {
     const p = s.picture?.versions?.[s.picture.cur];
-    if (!p) return `<p class="meta">Cảnh này chưa có ảnh. Thêm ảnh ở thẻ Cảnh (kéo thả) rồi sửa ở đây.</p>`;
-    const T = [["erase", "🧽 Xoá vật"], ["recolor", "🎨 Đổi màu vùng"], ["flow", "✨ Sửa bằng lời (Flow)"], ["tone", "☀ Màu cả ảnh"]];
-    return `<div class="row">${T.map(([k, n]) => `<button data-tool="${k}" class="${fixTool === k ? "primary" : ""}">${n}</button>`).join("")}</div>
+    if (!p) return `<p class="meta">Cảnh này chưa có ảnh. Thêm ảnh ở thẻ Cảnh (kéo thả, thư viện) hoặc vẽ ở thẻ Prompt rồi sửa ở đây.</p>`;
+    const TT = [["erase", "🧽 Xoá vật"], ["recolor", "🎨 Đổi màu vùng"], ["flow", "✨ Sửa bằng lời (Flow)"], ["tone", "☀ Màu cả ảnh"]];
+    return `<div class="row">${TT.map(([k, n]) => `<button data-tool="${k}" class="${fixTool === k ? "primary" : ""}">${n}</button>`).join("")}</div>
       <div class="editor" id="ed"><img id="edimg" src="${p.url}"><canvas id="edcv"></canvas></div>
       ${fixTool === "tone" ? "" : `<div class="row"><span class="meta">Cọ</span><input type="range" id="brush" min="6" max="120" value="${brush}"><button id="b-clear">Xoá nét</button></div>`}
       ${fixTool === "erase" ? `<p class="meta">Tô lên vật cần xoá (tay thừa, người lạ, chữ...). Chạy trên máy này, vài giây.</p><button class="primary" id="b-apply">Xoá phần đã tô</button>` : ""}
@@ -348,16 +580,17 @@
     };
   }
 
-  // ------------------------------------------------------------------ background jobs (export, Flow, upload)
+  // ------------------------------------------------------------------ background jobs
   let watching = null;
+  const TASKN = { export: "Xuất video", preview: "Xuất thử", flow_edit: "Flow sửa ảnh", flow_clip: "Flow tạo clip", publish_youtube: "Đăng YouTube", publish_facebook: "Đăng Facebook",
+    make_image: "Vẽ ảnh", make_sfx: "Tạo tiếng động", make_music: "Tạo nhạc", add_web: "Tải tiếng động" };
   function tasksHtml(sid) {
     const ts = (D.tasks || []).filter((x) => !sid || x.shot === sid || !x.shot);
     return ts.length ? `<h3>Việc đang chạy</h3>` + ts.map(taskHtml).join("") : "";
   }
   function taskHtml(x) {
-    const name = { export: "Xuất video", preview: "Xem thử", flow_edit: "Flow sửa ảnh", flow_clip: "Flow tạo clip", publish_youtube: "Đăng YouTube", publish_facebook: "Đăng Facebook" }[x.kind] || x.kind;
     const res = x.result || {};
-    return `<div class="task"><b>${name}</b>${x.shot ? " · " + esc(x.shot) : ""} · ${x.state === "running" ? "đang chạy" : x.state === "done" ? "xong" : "<span style='color:var(--bad)'>lỗi</span>"}
+    return `<div class="task"><b>${TASKN[x.kind] || x.kind}</b>${x.shot ? " · " + esc(x.shot) : ""} · ${x.state === "running" ? "đang chạy" : x.state === "done" ? "xong" : "<span style='color:var(--bad)'>lỗi</span>"}
       <div class="bar"><i style="width:${Math.round(x.progress * 100)}%"></i></div>${x.error ? `<div style="color:var(--bad)">${esc(x.error)}</div>` : ""}
       ${res.url ? `<a class="dl" href="${esc(res.url)}" target="_blank">${esc(res.url)}</a>` : ""}<pre>${esc((x.log || []).slice(-4).join("\n"))}</pre></div>`;
   }
@@ -368,24 +601,46 @@
       const fresh = await api("").catch(() => null);
       if (!fresh) return;
       const was = new Set(ids), done = (fresh.tasks || []).filter((x) => was.has(x.id) && x.state !== "running");
-      D.tasks = fresh.tasks;
-      if (done.length) { setDoc(fresh); for (const x of done) say(x.state === "done" ? `${x.kind}: xong` : `${x.kind}: ${x.error}`, x.state !== "done"); if (!$("drawer").hidden) drawer(drawerKind); }
-      else { const box = $("inspector").querySelectorAll(".task"); if (box.length || D.tasks.length) drawInspector(); if (!$("drawer").hidden && drawerKind !== "finish") drawer(drawerKind); }
+      if (done.length) { setDoc(fresh); for (const x of done) say(x.state === "done" ? `${TASKN[x.kind] || x.kind}: xong` : `${TASKN[x.kind] || x.kind}: ${x.error}`, x.state !== "done"); if (!$("drawer").hidden && ["publish"].includes(drawerKind)) drawer(drawerKind); }
+      else { D.tasks = fresh.tasks; if (D.tasks.length) { const scroll = $("inspector").scrollTop; drawInspector(); $("inspector").scrollTop = scroll; } }
       if (!fresh.tasks.some((x) => x.state === "running")) { clearInterval(watching); watching = null; }
     }, 2500);
   }
 
-  // ------------------------------------------------------------------ finishing, export, publishing
-  let drawerKind = "";
+  // ------------------------------------------------------------------ drawers: library, effects, finishing, publishing
+  let drawerKind = "", lib = { kind: "image", to: "overlay", q: "", gen: false };
   async function saveFinish(body, quiet) { try { setDoc(await api("/finish", body)); if (!quiet) say("Đã lưu"); } catch (e) { say(e.message, true); } }
   function rng(path, name, a, b, st, v, fmt = (x) => x) { return `<label><span>${name}</span><input type="range" data-f="${path}" min="${a}" max="${b}" step="${st}" value="${v}"><em class="meta">${fmt(v)}</em></label>`; }
-  function drawer(kind) {
+  async function make(what, prompt, o = {}) {
+    if (!prompt.trim()) return say("Viết mô tả trước", true);
+    try { await api("/generate", { what, prompt, at: t, ...o }); say("Đã gửi yêu cầu tạo, xem tiến độ ở bảng bên phải"); watchTasks(); } catch (e) { say(e.message, true); }
+  }
+  async function drawer(kind, opt = {}) {
     drawerKind = kind;
-    const el = $("drawer"); el.hidden = false;
+    const el = $("drawer"); el.hidden = false; el.classList.toggle("wide", kind === "lib");
     const f = D.finish, p = D.publish, ex = D.exports;
     let h = `<button style="float:right" id="dclose">✕</button>`;
-    if (kind === "finish") {
-      h += `<h2>Hoàn thiện</h2><p class="meta">Xem ngay trên khung phát; xuất video dùng đúng các thông số này. Kéo logo trên khung phát để đặt chỗ.</p>
+    if (kind === "lib") {
+      Object.assign(lib, opt);
+      const to = lib.to === "shot" ? `ảnh / clip của cảnh ${esc(curShot().id)}` : lib.kind === "audio" ? `dòng ${lib.track === "music" ? "Nhạc" : "Tiếng động"} tại ${mmssf(t)}` : `dòng Chồng tại ${mmssf(t)}`;
+      h += `<h2>Thư viện</h2><div class="tabs">${[["image", "🖼 Ảnh"], ["video", "🎞 Video"], ["audio", "🔊 Tiếng động & nhạc"]].map(([k, n]) => `<button data-lk="${k}" class="${lib.kind === k ? "on" : ""}">${n}</button>`).join("")}</div>
+        <div class="row"><span class="meta">Thêm vào:</span><select id="lib-to">
+          ${lib.kind === "audio" ? `<option value="sfx" ${lib.track !== "music" ? "selected" : ""}>Dòng Tiếng động</option><option value="music" ${lib.track === "music" ? "selected" : ""}>Dòng Nhạc</option>`
+            : `<option value="overlay" ${lib.to === "overlay" ? "selected" : ""}>Dòng Chồng (lớp trên hình)</option><option value="shot" ${lib.to === "shot" ? "selected" : ""}>${lib.kind === "video" ? "Clip" : "Ảnh"} của cảnh ${esc(curShot().id)}</option>`}
+          </select><span class="meta">${to}</span></div>
+        <div class="row"><input type="text" id="lib-q" placeholder="Tìm theo tên..." value="${esc(lib.q)}" style="flex:1"><button id="lib-file">📁 Từ máy tính</button>${lib.kind === "audio" ? `<button id="lib-web">🌐 Tìm trên mạng</button>` : ""}</div>
+        <details id="lib-gen" ${lib.gen ? "open" : ""}><summary><b>✨ Tạo mới bằng prompt</b> <span class="meta">(máy này, máy mượn hoặc API theo Thiết lập)</span></summary>
+          <div class="row"><select id="gen-what">${lib.kind === "audio" ? `<option value="sfx">Tiếng động</option><option value="music">Nhạc</option>` : lib.kind === "image" ? `<option value="image">Ảnh</option>` : ""}</select>
+          ${lib.kind === "audio" ? `<input type="number" id="gen-sec" value="3" min="1" max="240" style="width:64px"> s` : ""}</div>
+          ${lib.kind === "video" ? `<p class="meta">Clip tạo trên Flow (tốn credit) ở thẻ Prompt của từng cảnh.</p>` : `<textarea id="gen-p" rows="2" placeholder="${lib.kind === "audio" ? "Ví dụ: tiếng gà gáy xa buổi sáng ở làng quê" : "Ví dụ: a close view of an old rotary telephone on a wooden counter"}"></textarea><button class="primary" id="gen-go">Tạo</button>`}</details>
+        <div id="lib-list" class="meta">Đang tải...</div>`;
+    } else if (kind === "fx") {
+      h += `<h2>Thêm hiệu ứng tại ${mmssf(t)}</h2><div class="row">${Object.entries(FXN).map(([k, n]) => `<button data-fxk="${k}">${n}</button>`).join("")}</div>
+        <label><span>Dài</span><input type="number" id="fx-dur" value="1" step="0.1" min="0.1" style="width:80px"> s</label>
+        <label><span>Chữ (cho "Chữ")</span><input type="text" id="fx-text" placeholder="Tiêu đề chương..." style="flex:1"></label>
+        <p class="meta">Hiện dần / tối dần: từ đen hoặc vào đen. Qua đen: tối rồi sáng lại (đặt ở chỗ chuyển cảnh). Chớp trắng: loé sáng. Chữ: tiêu đề giữa khung.</p>`;
+    } else if (kind === "finish") {
+      h += `<h2>Hoàn thiện</h2><p class="meta">Xem ngay trên khung phát; xuất video dùng đúng các thông số này. Kéo logo trên khung phát để đặt chỗ. Âm lượng nhạc, tiếng động: chọn khối trên dòng của nó.</p>
         <h3>Logo kênh</h3><label><span>Hiện logo</span><input type="checkbox" data-c="finish.watermark.on" ${f.watermark.on ? "checked" : ""}></label>
         ${rng("finish.watermark.h", "Cỡ", 0.04, 0.3, 0.01, f.watermark.h)}${rng("finish.watermark.opacity", "Độ rõ", 0.2, 1, 0.02, f.watermark.opacity)}
         <label><span>Logo khác (png)</span><input type="file" id="wmfile" accept=".png,.webp"></label>
@@ -394,8 +649,7 @@
         ${rng("finish.subs.size", "Cỡ chữ", 0.03, 0.09, 0.002, f.subs.size)}${rng("finish.subs.y", "Vị trí (dưới)", 0.6, 0.98, 0.005, f.subs.y)}
         <h3>Màu cả phim</h3>${rng("finish.color.bright", "Sáng", -0.3, 0.3, 0.01, f.color.bright)}${rng("finish.color.contrast", "Tương phản", 0.7, 1.4, 0.01, f.color.contrast)}
         ${rng("finish.color.sat", "Đậm màu", 0.5, 1.6, 0.02, f.color.sat)}${rng("finish.color.warm", "Ấm / lạnh", -1, 1, 0.05, f.color.warm)}
-        <h3>Âm thanh</h3>${rng("music.level", "Nhạc nền", 0, 0.5, 0.01, D.music.level, (x) => Math.round(x * 100) + "%")}${rng("music.duck", "Nhạc khi có lời", 0.1, 1, 0.05, D.music.duck, (x) => Math.round(x * 100) + "%")}
-        ${rng("finish.narr_lufs", "Độ to lời (LUFS)", -24, -12, 0.5, f.narr_lufs)}${rng("finish.loud", "Độ to cả phim", -20, -10, 0.5, f.loud)}
+        <h3>Độ to</h3>${rng("finish.narr_lufs", "Lời (LUFS)", -24, -12, 0.5, f.narr_lufs)}${rng("finish.loud", "Cả phim (LUFS)", -20, -10, 0.5, f.loud)}
         <h3>Đăng bài</h3><label><span>Tiêu đề</span><input type="text" id="p-title" value="${esc(p.title)}" style="flex:1"></label>
         <label><span>Mô tả</span><textarea id="p-desc" rows="5">${esc(p.description)}</textarea></label>
         <label><span>Tag (phẩy)</span><input type="text" id="p-tags" value="${esc((p.tags || []).join(", "))}" style="flex:1"></label>
@@ -411,10 +665,19 @@
         <div class="prompt"><button class="copy" data-copy="${esc(p.description)}">Copy</button><b>Mô tả</b>\n${esc(p.description)}</div>
         <div class="prompt"><button class="copy" data-copy="${esc((p.tags || []).join(", "))}">Copy</button><b>Tag</b>\n${esc((p.tags || []).join(", "))}</div>`;
     }
-    h += tasksHtml("");
+    if (kind !== "lib") h += tasksHtml("");
     el.innerHTML = h;
     $("dclose").onclick = () => (el.hidden = true);
     el.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => say("Đã copy"))));
+    if (kind === "lib") return wireLib();
+    if (kind === "fx") {
+      el.querySelectorAll("[data-fxk]").forEach((b) => (b.onclick = async () => {
+        const k = b.dataset.fxk, text = $("fx-text").value.trim();
+        if (k === "text" && !text) return say("Viết chữ trước", true);
+        if (await edit("fx_add", { kind: k, at: +t.toFixed(3), dur: +$("fx-dur").value || 1, text })) { sel = { type: "fx", id: D.fx[D.fx.length - 1].id }; drawAll(); el.hidden = true; }
+      }));
+      return;
+    }
     const setPath = (path, v) => { const ks = path.split("."), o = {}; let c = o; ks.slice(0, -1).forEach((k) => (c = c[k] = {})); c[ks.at(-1)] = v; return o; };
     const local = (path, v) => { const ks = path.split("."); let c = D; ks.slice(0, -1).forEach((k) => (c = c[k])); c[ks.at(-1)] = v; paint(true); };
     el.querySelectorAll("[data-f]").forEach((r) => {
@@ -432,12 +695,64 @@
     if ($("pub-yt")) $("pub-yt").onclick = () => pub("youtube");
     if ($("pub-fb")) $("pub-fb").onclick = () => pub("facebook");
   }
+  async function wireLib() {
+    const el = $("drawer");
+    el.querySelectorAll("[data-lk]").forEach((b) => (b.onclick = () => drawer("lib", { kind: b.dataset.lk, to: b.dataset.lk === "audio" ? "audio" : lib.to === "audio" ? "overlay" : lib.to })));
+    $("lib-to").onchange = () => { const v = $("lib-to").value; if (lib.kind === "audio") lib.track = v; else lib.to = v; drawer("lib"); };
+    $("lib-gen").ontoggle = () => (lib.gen = $("lib-gen").open);
+    let tq;
+    $("lib-q").oninput = () => { clearTimeout(tq); tq = setTimeout(() => { lib.q = $("lib-q").value; list(); }, 300); };
+    $("lib-file").onclick = () => pick(lib.kind === "audio" ? "audio/*" : lib.kind === "video" ? "video/*" : "image/*", (f) => place({ file: f }));
+    if ($("lib-web")) $("lib-web").onclick = web;
+    if ($("gen-go")) $("gen-go").onclick = () => {
+      const what = $("gen-what").value, o = lib.kind === "audio" ? { seconds: +$("gen-sec").value || 3 } : lib.to === "shot" ? { sid: curShot().id } : { lane: 1 };
+      make(what, $("gen-p").value, o);
+    };
+    async function place(it) {   // a library item (or a file from the computer) to where "Thêm vào" says
+      const where = lib.kind === "audio" ? { kind: "audio", track: lib.track || "sfx", at: t } : lib.to === "shot" ? { kind: lib.kind === "video" ? "clip" : "picture", sid: curShot().id } : { kind: "overlay", at: t, lane: 1 };
+      if (it.file) {
+        if (where.kind === "picture" || where.kind === "clip") return upload(where.sid, it.file);
+        return put(it.file, where.kind, where);
+      }
+      try { setDoc(await api("/add", { path: it.path, ...where })); say("Đã thêm " + (it.title || "")); } catch (e) { say(e.message, true); }
+    }
+    async function list() {
+      const box = $("lib-list"); if (!box) return;
+      try {
+        const r = await api(`/library?kind=${lib.kind}&q=${encodeURIComponent(lib.q)}`);
+        if (!r.items.length) { box.innerHTML = `<p class="meta">Không có gì${lib.q ? " khớp" : ""}.</p>`; return; }
+        const groups = [...new Set(r.items.map((x) => x.group))];
+        box.className = "";
+        box.innerHTML = groups.map((g) => `<h3>${esc(g)}</h3>` + (lib.kind === "audio"
+          ? `<div class="liblist">${r.items.filter((x) => x.group === g).map((x, i) => `<div class="la"><button data-play="${esc(x.url)}">▶</button><span title="${esc(x.path)}">${esc(x.title)}</span><small>${esc(x.tags || "").slice(0, 40)}</small><button data-add="${esc(x.path)}">＋ Thêm</button></div>`).join("")}</div>`
+          : `<div class="libgrid">${r.items.filter((x) => x.group === g).map((x) => `<div class="li" data-add="${esc(x.path)}" title="${esc(x.path)}">${lib.kind === "image" ? `<img src="${x.thumb}" loading="lazy">` : `<video src="${x.url}#t=0.5" preload="metadata" muted></video>`}<div>${esc(x.title)}</div></div>`).join("")}</div>`)).join("");
+        let au = null;
+        box.querySelectorAll("[data-play]").forEach((b) => (b.onclick = () => { if (au) au.pause(); au = new Audio(b.dataset.play); au.play(); setTimeout(() => au && au.pause(), 8000); }));
+        box.querySelectorAll("[data-add]").forEach((b) => (b.onclick = () => place({ path: b.dataset.add, title: b.textContent.trim().slice(0, 40) })));
+        box.querySelectorAll(".li video").forEach((v) => (v.style.cssText = "width:100%;height:70px;object-fit:cover;display:block;background:#000"));
+      } catch (e) { box.textContent = e.message; }
+    }
+    async function web() {
+      const q = $("lib-q").value.trim(); if (!q) return say("Gõ từ khoá (tiếng Anh tìm được nhiều hơn)", true);
+      const box = $("lib-list"); box.innerHTML = `<p class="meta">Đang tìm trên mạng (Freesound / Openverse / Commons, chỉ âm thanh tự do)...</p>`;
+      try {
+        const r = await api(`/library/web?q=${encodeURIComponent(q)}`);
+        box.innerHTML = `<h3>Trên mạng</h3><div class="liblist">` + (r.items.map((x, i) => `<div class="la">${x.preview ? `<button data-wp="${i}">▶</button>` : ""}<span>${esc(x.title)}</span><small>${esc(x.source)} · ${esc(x.license)} · ${(+x.seconds || 0).toFixed(1)} s</small><button data-wa="${i}">＋ Thêm</button></div>`).join("") || `<p class="meta">Không thấy.</p>`) + "</div>";
+        let au = null;
+        box.querySelectorAll("[data-wp]").forEach((b) => (b.onclick = () => { if (au) au.pause(); au = new Audio(r.items[+b.dataset.wp].preview); au.play(); }));
+        box.querySelectorAll("[data-wa]").forEach((b) => (b.onclick = async () => { try { await api("/add_web", { cand: r.items[+b.dataset.wa].cand, track: lib.track || "sfx", at: t }); say("Đang tải về..."); watchTasks(); } catch (e) { say(e.message, true); } }));
+      } catch (e) { box.textContent = e.message; }
+    }
+    list();
+  }
+  $("b-lib").onclick = () => ($("drawer").hidden || drawerKind !== "lib" ? drawer("lib") : ($("drawer").hidden = true));
   $("b-finish").onclick = () => ($("drawer").hidden || drawerKind !== "finish" ? drawer("finish") : ($("drawer").hidden = true));
   $("b-publish").onclick = () => ($("drawer").hidden || drawerKind !== "publish" ? drawer("publish") : ($("drawer").hidden = true));
   $("b-export").onclick = async () => { try { await api("/export", {}); say("Đang xuất video (vài phút)..."); watchTasks(); drawer("publish"); } catch (e) { say(e.message, true); } };
   $("b-preview").onclick = async () => {
+    const a = mark.a ?? t, b = mark.b ?? Math.min(D.total, a + 10);
     try {
-      const x = await api("/export", { start: t, end: t + 10 }); say("Đang xuất thử 10 giây...");
+      const x = await api("/export", { start: a, end: b }); say(`Đang xuất thử ${mmssf(a)}–${mmssf(b)}...`); watchTasks();
       const iv = setInterval(async () => {
         const r = await api(`/task/${x.id}`).catch(() => null); if (!r || r.state === "running") return; clearInterval(iv);
         if (r.state !== "done") return say(r.error, true);
@@ -446,5 +761,5 @@
     } catch (e) { say(e.message, true); }
   };
 
-  load(false).catch((e) => { document.body.innerHTML = `<p style="padding:20px">Không mở được timeline: ${esc(e.message)}</p>`; });
+  load().catch((e) => { document.body.innerHTML = `<p style="padding:20px">Không mở được timeline: ${esc(e.message)}</p>`; });
 })();

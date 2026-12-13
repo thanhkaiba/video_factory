@@ -38,44 +38,58 @@ def _url(vid: int, f: str) -> str:
 
 
 def _view(vid: int, doc: dict) -> dict:
-    """The timeline as the page needs it: start times, each shot's media and its file addresses."""
+    """The timeline as the page needs it: start times, each shot's media for the player (the Video row hidden: the
+    picture), its picture and clip rows apart, its lines after its trim, every item's file address and length."""
+    from .pipeline import tlrender
+
     total = T.layout(doc)
     out = json.loads(json.dumps(doc))
-    for s in out["shots"]:
-        kind, m = T.media(s)
+    k = int(time.time() // 60)
+    for s, s0 in zip(out["shots"], doc["shots"]):
+        kind, m = T.media(s0, doc)
         s["media"] = kind
-        s["thumb"] = f"/api/timeline/{vid}/thumb/{s['id']}?k={int(time.time() // 60)}"
+        s["has_clip"] = bool(T.current(s0, "clip"))
+        s["has_picture"] = bool(T.current(s0, "picture") or s0.get("sketch"))
+        s["thumb"] = f"/api/timeline/{vid}/thumb/{s['id']}?k={k}"
+        s["pic_thumb"] = f"/api/timeline/{vid}/thumb/{s['id']}?kind=picture&k={k}"
+        s["clip_thumb"] = f"/api/timeline/{vid}/thumb/{s['id']}?kind=clip&k={k}"
+        s["src_len"] = T.src_len(s0)
+        cut = float(s0.get("cut_in") or 0)
         if kind == "clip":
             s["play"] = [{"src": _url(vid, p.get("file") or p.get("image")), "image": bool(p.get("image")), "dur": p["dur"], "gain": p.get("gain", 1.0),
                           "asrc": _url(vid, p["asrc"]) if p.get("asrc") else "", "ass": p.get("ass") or 0} for p in (m.get("parts") or [])] \
-                or [{"src": _url(vid, m["file"]), "image": False, "dur": s["dur"], "gain": (s.get("sound") or {}).get("gain", 1.0), "asrc": "", "ass": 0}]
-        elif kind in ("picture", "sketch"):
-            s["play"] = [{"src": _url(vid, m), "image": True, "dur": s["dur"]}]
+                or [{"src": _url(vid, m["file"]), "image": False, "dur": T.src_len(s0) or cut + s["dur"], "gain": (s.get("sound") or {}).get("gain", 1.0), "asrc": "", "ass": 0}]
+        elif kind in ("picture", "sketch") and not doc["tracks"]["pic"]["hide"]:
+            s["play"] = [{"src": _url(vid, m), "image": True, "dur": cut + s["dur"]}]
         else:
             s["play"] = []
         if s.get("sketch"):
             s["sketch_url"] = _url(vid, s["sketch"])
-        for k in ("picture", "clip"):
-            for v in (s.get(k) or {}).get("versions") or []:
+        for kk in ("picture", "clip"):
+            for v in (s.get(kk) or {}).get("versions") or []:
                 v["url"] = _url(vid, v["file"]) if v.get("file") else ""
-        for l in s.get("lines") or []:
+        s["all_lines"] = s.get("lines") or []
+        s["lines"] = T.visible_lines(s0)
+        for l in s["lines"] + s["all_lines"]:
             l["url"] = _url(vid, l["wav"]) if l.get("wav") else ""
-    from .pipeline import tlrender
-
     heard = tlrender.lines_heard(doc)
-    out["voice"] = [{"at": l["at"], "url": _url(vid, l["wav"]), "dur": T.seconds(l["wav"]), "shot": l["shot"]} for l in heard]
+    out["voice"] = [{"at": l["at"], "url": _url(vid, l["wav"]), "dur": l["dur"], "skip": l["skip"], "shot": l["shot"],
+                     "narr": any(x.get("narr") and x.get("wav") == l["wav"] for x in T.shot(doc, l["shot"])["lines"])} for l in heard]
     out["total"] = total
     out["summary"] = T.summary(doc)
-    mu = out.get("music") or {}
-    mu["url"] = _url(vid, mu["file"]) if mu.get("file") else ""
-    for e in out.get("sfx") or []:
+    for e in out["audio"]:
         e["url"] = _url(vid, e["file"])
+        e["len"] = T.audio_len(e)
+    for o in out["overlays"]:
+        o["url"] = _url(vid, o["file"])
     mark = tlrender.badge(doc) if doc["finish"]["watermark"].get("on") else None
     out["finish"]["watermark"]["url"] = _url(vid, str(mark)) if mark else ""
     exp = T.work(vid) / "out"
-    out["exports"] = {k: (_url(vid, str(exp / f)) if (exp / f).exists() else "") for k, f in
+    out["exports"] = {kk: (_url(vid, str(exp / f)) if (exp / f).exists() else "") for kk, f in
                       (("video", "video.mp4"), ("srt", "video.srt"), ("fcpxml", "video.fcpxml"), ("preview", "preview.mp4"))}
     out["tasks"] = tltasks.running(vid)
+    out["can_undo"] = any(T._hist(vid, "undo").glob("*.json"))
+    out["can_redo"] = any(T._hist(vid, "redo").glob("*.json"))
     return out
 
 
@@ -100,8 +114,9 @@ def file(vid: int, p: str):
     mark = tlrender.badge(doc) if doc["finish"]["watermark"].get("on") else None
     if mark:
         allowed.add(str(mark))
-    inside = str(f.resolve()).startswith(str(T.work(vid).resolve()))
-    if str(f) not in allowed and not inside:
+    from . import tllibrary
+
+    if str(f) not in allowed and not tllibrary.allowed(doc, f):
         raise HTTPException(403, "Không phải file của timeline này")
     if not f.is_file():
         raise HTTPException(404, "Không thấy file")
@@ -109,13 +124,21 @@ def file(vid: int, p: str):
 
 
 @router.get("/api/timeline/{vid}/thumb/{sid}")
-def thumb(vid: int, sid: str, w: int = 320):
-    """A small picture of what the shot shows now (a clip's frame at 0.5 s), kept until the media changes."""
+def thumb(vid: int, sid: str, w: int = 320, kind: str = ""):
+    """A small picture of what the shot shows now (a clip's frame at 0.5 s), or of its picture row or clip row alone
+    (kind), kept until the media changes."""
     from PIL import Image
 
     doc = _doc(vid)
     s = T.shot(doc, sid)
-    kind, m = T.media(s)
+    if kind == "clip":
+        c = T.current(s, "clip")
+        kind, m = ("clip", c) if c else ("none", None)
+    elif kind == "picture":
+        p = T.current(s, "picture")
+        kind, m = ("picture", p["file"]) if p else (("sketch", s["sketch"]) if s.get("sketch") else ("none", None))
+    else:
+        kind, m = T.media(s, doc)
     if kind == "none":
         return Response(status_code=204)
     src = Path((m.get("parts") or [m])[0].get("file") or (m.get("parts") or [m])[0].get("image")) if kind == "clip" else Path(m)
@@ -123,10 +146,11 @@ def thumb(vid: int, sid: str, w: int = 320):
     d = T.work(vid) / "thumbs"
     d.mkdir(exist_ok=True)
     st = src.stat() if src.exists() else None
+    name = zlib.crc32(str(src).encode())
     key = zlib.crc32(f"{src}|{st.st_mtime_ns if st else 0}".encode())
-    dst = d / f"{sid}_{w}_{key}.jpg"
+    dst = d / f"{sid}_{w}_{name}x{key}.jpg"
     if not dst.exists():
-        for old in d.glob(f"{sid}_{w}_*.jpg"):
+        for old in d.glob(f"{sid}_{w}_{name}x*.jpg"):
             old.unlink(missing_ok=True)
         if src.suffix.lower() in VID:
             import subprocess
@@ -379,3 +403,156 @@ def rebuild(vid: int, body: dict | None = None):
     doc = T.build(vid, (body or {}).get("flow_dir") or None)
     T.save(vid, doc)
     return _view(vid, T.get(vid))
+
+
+# ---------------------------------------------------------------- editing like an editor, the library, making new things
+
+@router.post("/api/timeline/{vid}/edit")
+def edit(vid: int, body: dict):
+    """One editing step: trim, split, dup, delete, move (shots); audio_set/dup/del; fx_add/set/dup/del; ov_set/dup/del;
+    track (lock, hide); undo, redo."""
+    op = body.get("op") or ""
+    try:
+        if op in ("undo", "redo"):
+            if not T.undo(vid, redo=op == "redo"):
+                raise ValueError("Không còn bước nào để " + ("làm lại" if op == "redo" else "hoàn tác"))
+        else:
+            T.edit(vid, op, body)
+    except KeyError as e:
+        raise HTTPException(404, f"Không thấy {e}") from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return _view(vid, T.get(vid))
+
+
+def _put(vid: int, src: Path, kind: str, track: str, at: float, sid: str, lane: int, name: str) -> None:
+    """A file put where the owner asked: a shot's picture or clip, a sound on the music or effects row, or a layer."""
+    ext = src.suffix.lower()
+    try:
+        if kind in ("picture", "clip"):
+            if (kind == "picture" and ext not in PIC) or (kind == "clip" and ext not in VID):
+                raise HTTPException(400, "File không hợp với ô này")
+            T.add_version(vid, sid, kind, src, "library")
+        elif kind == "audio":
+            if ext not in (".mp3", ".wav", ".ogg", ".m4a", ".flac", ".opus"):
+                raise HTTPException(400, "Không phải file âm thanh")
+            T.add_audio(vid, src, "music" if track == "music" else "sfx", at, name)
+        elif kind == "overlay":
+            if ext not in PIC | VID:
+                raise HTTPException(400, "Lớp chồng phải là ảnh hoặc video")
+            T.add_overlay(vid, src, at, name, lane)
+        else:
+            raise HTTPException(400, "Đặt vào đâu?")
+    except (ValueError, KeyError) as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@router.post("/api/timeline/{vid}/put")
+async def put(vid: int, kind: str = Form(...), track: str = Form("sfx"), at: float = Form(0.0), sid: str = Form(""), lane: int = Form(1),
+              file: UploadFile = File(...)):
+    """A file from the owner's computer onto the timeline (a sound, a layer, a shot's picture or clip)."""
+    tmp = Path(tempfile.mkdtemp()) / Path(file.filename or "f").name
+    with tmp.open("wb") as f:
+        shutil.copyfileobj(file.file, f)
+    try:
+        _put(vid, tmp, kind, track, at, sid, lane, file.filename or tmp.name)
+    finally:
+        shutil.rmtree(tmp.parent, ignore_errors=True)
+    return _view(vid, T.get(vid))
+
+
+@router.get("/api/timeline/{vid}/library")
+def library(vid: int, kind: str = "image", q: str = ""):
+    from . import tllibrary
+
+    rows = tllibrary.items(vid, kind, q)
+    for r in rows:
+        r["url"] = _url(vid, r["path"])
+        if kind == "image":
+            r["thumb"] = f"/api/timeline/{vid}/lthumb?p=" + r["url"].split("p=", 1)[1]
+    return {"items": rows}
+
+
+@router.get("/api/timeline/{vid}/lthumb")
+def lthumb(vid: int, p: str):
+    """A small picture of a library picture (the page lists hundreds)."""
+    from PIL import Image
+
+    from . import tllibrary
+
+    doc = _doc(vid)
+    f = Path(p)
+    if not tllibrary.allowed(doc, f) and str(f) not in T.files_of(doc):
+        raise HTTPException(403, "Không phải file của thư viện")
+    if not f.is_file():
+        raise HTTPException(404, "Không thấy file")
+    d = T.work(vid) / "thumbs" / "lib"
+    d.mkdir(parents=True, exist_ok=True)
+    dst = d / f"{zlib.crc32(f'{f}|{f.stat().st_mtime_ns}'.encode())}.jpg"
+    if not dst.exists():
+        im = Image.open(f).convert("RGB")
+        im.thumbnail((240, 240))
+        im.save(dst, quality=80)
+    return FileResponse(dst, headers={"Cache-Control": "max-age=86400"})
+
+
+@router.post("/api/timeline/{vid}/add")
+def add(vid: int, body: dict):
+    """Something from the library onto the timeline."""
+    from . import tllibrary
+
+    doc = _doc(vid)
+    f = Path(body.get("path") or "")
+    if not f.is_file() or not (tllibrary.allowed(doc, f) or str(f) in T.files_of(doc)):
+        raise HTTPException(403, "Không phải file của thư viện")
+    _put(vid, f, body.get("kind") or "", body.get("track") or "sfx", float(body.get("at") or 0), body.get("sid") or "", int(body.get("lane") or 1), f.name)
+    return _view(vid, T.get(vid))
+
+
+@router.get("/api/timeline/{vid}/library/web")
+def library_web(vid: int, q: str):
+    from . import tllibrary
+
+    try:
+        return {"items": tllibrary.web_sounds(q)}
+    except Exception as e:  # noqa: BLE001 - the web is not always there
+        raise HTTPException(502, f"Không tìm được trên mạng: {e}") from e
+
+
+@router.post("/api/timeline/{vid}/add_web")
+def add_web(vid: int, body: dict):
+    """A public-domain sound found on the web, downloaded once into the sound library, then onto the timeline."""
+    from . import tllibrary
+
+    def run(log, tick):
+        log("Tải tiếng động về...")
+        f = tllibrary.fetch_web(body["cand"])
+        T.add_audio(vid, f, "music" if body.get("track") == "music" else "sfx", float(body.get("at") or 0), (body["cand"].get("title") or f.stem)[:60] + f.suffix)
+        return {"file": str(f)}
+
+    return tltasks.start("add_web", vid, run)
+
+
+@router.post("/api/timeline/{vid}/generate")
+def generate(vid: int, body: dict):
+    """A picture, a sound effect or music made from the owner's words (the app's picture backend: this machine, a
+    borrowed one or an API as Settings say), then put where asked (a layer, a shot's picture, a sound row)."""
+    from . import tllibrary
+
+    what, prompt = body.get("what"), (body.get("prompt") or "").strip()
+    if what not in ("image", "sfx", "music") or not prompt:
+        raise HTTPException(400, "Chọn loại và viết mô tả")
+    secs = float(body.get("seconds") or 3)
+
+    def run(log, tick):
+        f = tllibrary.generate(vid, what, prompt, secs, log)
+        if what == "image":
+            if body.get("sid"):
+                T.add_version(vid, body["sid"], "picture", f, "made", note=prompt)
+            else:
+                T.add_overlay(vid, f, float(body.get("at") or 0), f.name, int(body.get("lane") or 1))
+        else:
+            T.add_audio(vid, f, "music" if what == "music" else "sfx", float(body.get("at") or 0), prompt[:40] + f.suffix)
+        return {"file": str(f)}
+
+    return tltasks.start(f"make_{what}", vid, run)

@@ -13,8 +13,9 @@
   <h1 id="title">Timeline</h1>
   <div class="chips" id="chips"></div>
   <div class="spacer"></div>
-  <button id="b-finish" title="Logo, phụ đề, màu, nhạc, tiêu đề">🎨 Hoàn thiện</button>
-  <button id="b-preview" title="Xuất thật 10 giây từ chỗ đang xem, để kiểm tra">▶ Xem thử 10 s</button>
+  <button id="b-lib" title="Thêm ảnh, video, tiếng động, nhạc: từ thư viện, từ máy, hoặc tạo bằng prompt">＋ Thư viện</button>
+  <button id="b-finish" title="Logo, phụ đề, màu, độ to, chữ đăng bài">🎨 Hoàn thiện</button>
+  <button id="b-preview" title="Xuất thật đoạn I–O (hoặc 10 giây từ đầu phát) để kiểm tra">▶ Xuất thử</button>
   <button id="b-export" class="primary">⬇ Xuất video</button>
   <button id="b-publish">⬆ Đăng</button>
 </header>
@@ -25,19 +26,34 @@
       <video id="v" playsinline preload="auto"></video>
       <img id="i" alt="">
       <div class="nomedia" id="nomedia">Chưa có ảnh</div>
+      <div id="layers"></div>
+      <div class="fxlayer" id="fxlayer"></div>
+      <div class="fxtext" id="fxtext"></div>
       <img id="wm" class="wm" alt="" draggable="false">
       <div class="subs" id="subs"></div>
       <div class="shotlabel" id="shotlabel"></div>
     </div>
     <div class="transport">
       <button id="b-prev" title="Cảnh trước (←)">⏮</button>
-      <button id="b-play" class="play" title="Phát / dừng (cách)">▶</button>
+      <button id="b-play" class="play" title="Phát / dừng (Space, K)">▶</button>
       <button id="b-next" title="Cảnh sau (→)">⏭</button>
       <span class="time" id="time">0:00 / 0:00</span>
-      <label class="mini">Chỉ xem <select id="filter">
+      <span class="sep"></span>
+      <button id="b-split" title="Cắt đôi cảnh tại đầu phát (S)">✂ Cắt</button>
+      <button id="b-dup" title="Nhân bản mục đang chọn (Ctrl+D)">⧉ Nhân bản</button>
+      <button id="b-del" title="Xoá mục đang chọn (Delete)">🗑</button>
+      <button id="b-undo" title="Hoàn tác (Ctrl+Z)">↶</button>
+      <button id="b-redo" title="Làm lại (Ctrl+Y)">↷</button>
+      <span class="sep"></span>
+      <button id="b-in" title="Đặt điểm vào I">I</button>
+      <button id="b-out" title="Đặt điểm ra O">O</button>
+      <button id="b-fx" title="Thêm hiệu ứng tại đầu phát">✦ Hiệu ứng</button>
+      <span class="sep"></span>
+      <label class="mini"><input type="checkbox" id="snap" checked> Hút</label>
+      <label class="mini">Lọc <select id="filter">
         <option value="all">tất cả</option><option value="todo">chưa duyệt</option><option value="bad">bị đánh lỗi</option>
         <option value="stale">clip cũ</option><option value="noclip">chưa có clip</option></select></label>
-      <label class="mini">Thu phóng <input type="range" id="zoom" min="2" max="60" value="12"></label>
+      <label class="mini">Thu phóng <input type="range" id="zoom" min="2" max="80" value="12"></label>
     </div>
   </section>
 
@@ -45,15 +61,14 @@
 </main>
 
 <section class="tl" id="tl">
-  <div class="ruler" id="ruler"></div>
-  <div class="track vtrack"><span class="tname">Hình</span><div class="lane" id="lane-v"></div></div>
-  <div class="track atrack"><span class="tname">Lời</span><div class="lane" id="lane-a"></div></div>
-  <div class="track mtrack"><span class="tname">Nhạc · TĐ</span><div class="lane" id="lane-m"></div></div>
+  <div class="ruler" id="ruler"><div class="io" id="io"></div></div>
+  <div id="rows"></div>
   <div class="playhead" id="playhead"></div>
 </section>
 
 <div class="drawer" id="drawer" hidden></div>
 <div class="toast" id="toast" hidden></div>
+<input type="file" id="pick" hidden>
 <script src="/static/timeline.js"></script>
 </body>
 </html>

@@ -30,7 +30,8 @@ Tài liệu này cho phiên làm việc sau nắm được luồng làm phim kê
 
 | File | Việc |
 |---|---|
-| `app/timeline.py` | Dữ liệu: dựng từ kịch bản (`build`), phiên bản ảnh/clip (`add_version`), duyệt và ghi chú (`change`), thông số hoàn thiện (`set_finish`) |
+| `app/timeline.py` | Dữ liệu: dựng từ kịch bản (`build`), phiên bản ảnh/clip (`add_version`), duyệt và ghi chú (`change`), thông số hoàn thiện (`set_finish`), các bước sửa (`edit`), hoàn tác (`undo`), thêm tiếng (`add_audio`) và lớp chồng (`add_overlay`) |
+| `app/tllibrary.py` | Thư viện để thêm vào timeline, và tạo mới bằng prompt |
 | `app/pipeline/tlrender.py` | Xuất video. Thay hẳn `assemble_tap5.py` + `finish_tap5.py` |
 | `app/picfix.py` | Công cụ sửa ảnh |
 | `app/pipeline/inpaint.py` | Xoá vật bằng LaMa (onnxruntime) |
@@ -52,8 +53,12 @@ Tài liệu này cho phiên làm việc sau nắm được luồng làm phim kê
   - File tải lên hoặc sửa nằm ở `data/projects/<id>/timeline/pics|clips/`.
   - Đổi ảnh khi đã có clip thì clip thành `stale` ("clip cũ"). Quay lại clip là việc của chủ kênh vì tốn credit.
 - **Toàn video:**
-  - `music` (file, `level` 0.16, `duck` 0.45: còn 45 % khi có lời);
-  - `sfx` (tiếng động, mỗi cái đặt tại một thời điểm);
+  - `audio`: các khối tiếng trên dòng Nhạc (`music`) hoặc Tiếng động (`sfx`). Mỗi khối có file, `at` (đặt lúc), `cut_in` (cắt đầu file), `dur` (0 = hết file), `gain`, `duck` (còn bao nhiêu khi có lời), `fade_in`, `fade_out`. Timeline cũ có `music`/`sfx` được tự chuyển sang (`_migrate`).
+  - `overlays`: lớp chồng (ảnh hoặc video) trên dòng Chồng 1 / Chồng 2, có `x`, `y`, `scale` (theo tỉ lệ khung), `opacity`, `gain` (tiếng của video chồng).
+  - `fx`: hiệu ứng trên dòng Hiệu ứng: `fade_in`, `fade_out`, `dip` (qua đen), `flash` (chớp trắng), `text` (chữ giữa khung).
+  - `tracks`: mỗi dòng có `lock` (khoá: không sửa được) và `hide` (ẩn hoặc tắt tiếng: không xuất). Ẩn dòng Video thì cảnh dùng ảnh.
+  - Mỗi cảnh có thêm `cut_in`: cắt đầu clip (kéo mép trái khối cảnh).
+  - Mỗi bước sửa lưu bản trước vào `timeline/history/undo` (giữ 200 bước), nên hoàn tác và làm lại được.
   - `finish`: logo (x, y, h theo tỉ lệ khung hình, độ rõ), phụ đề (hiện, in cứng, cỡ, vị trí), màu cả phim, độ to lời -16 LUFS, độ to cả phim -14;
   - `publish`: tiêu đề, mô tả, tag, chế độ, id YouTube và Facebook;
   - `flow`: thư mục Flow và địa chỉ project.
@@ -63,7 +68,9 @@ Tài liệu này cho phiên làm việc sau nắm được luồng làm phim kê
 - Cắt từng cảnh thành 1280x720, 24 fps, có tiếng của cảnh. Cảnh nào không đổi thì dùng lại bản đã cắt.
 - Lời dẫn luôn đặt lên track giọng. Lời nhân vật chỉ đặt khi cảnh không tự nói: cảnh là ảnh, phác hoạ, hoặc clip đã tắt `own`.
 - Mỗi câu được nâng bằng **một mức đo sẵn** (`render.level_line`). Không dùng loudnorm cho câu ngắn, vì câu dưới 3 giây sẽ bị nhỏ.
-- Nhạc được hạ khi có lời. Sau đó thêm tiếng động, rồi loudnorm -14 cho cả phim.
+- Các khối Nhạc và Tiếng động được đặt theo `at`, `cut_in`, `gain` và fade; khối nào có `duck` dưới 1 thì được hạ khi có lời. Tiếng của video chồng thêm theo `gain`. Rồi loudnorm -14 cho cả phim.
+- Lượt mã hoá cuối: màu, lớp chồng (Chồng 1 rồi Chồng 2), hiệu ứng, phụ đề, logo.
+- Dòng bị ẩn không được xuất. Cắt đầu (`cut_in`) được tính cho cả hình, tiếng clip, lời và phụ đề (`T.visible_lines`).
 - Màu (eq/colorbalance), logo (overlay) và phụ đề in cứng (ASS, font Be Vietnam Pro) được làm trong một lượt mã hoá cuối.
 - Ra kèm `video.srt` và `video.fcpxml`, mở được bằng DaVinci (File > Import > Timeline) hoặc Premiere.
 - `export(vid, start=a, end=b)` xuất thử đúng một đoạn. Lưu ý độ to của đoạn thử được đo trên riêng đoạn đó.
@@ -73,11 +80,20 @@ Tài liệu này cho phiên làm việc sau nắm được luồng làm phim kê
 
 Mở từ trang video của app, nút "🎞 Timeline".
 
-**Khung phát và dải cảnh:**
-- Khung phát phát tất cả cùng lúc: clip, hoặc ảnh với hiệu ứng đẩy nhẹ; tiếng của clip, hoặc tiếng clip Flow mà cảnh H3 được vẽ theo; lời; nhạc đã hạ khi có lời.
-- Phụ đề, logo và màu hiện đúng chỗ bản xuất sẽ đặt. Kéo logo trên khung để đặt chỗ.
-- Dải cảnh: rộng theo độ dài, có ảnh nhỏ, nhãn duyệt / lỗi / clip cũ, bộ lọc "chưa duyệt / lỗi / clip cũ / chưa có clip".
-- Kéo thả ảnh hoặc clip vào một cảnh thì thành bản mới của cảnh đó.
+**Khung phát:** phát tất cả cùng lúc, đúng như bản xuất: clip, hoặc ảnh với hiệu ứng đẩy nhẹ; tiếng của clip, hoặc tiếng clip Flow mà cảnh H3 được vẽ theo; lời; nhạc và tiếng động; lớp chồng; hiệu ứng; phụ đề; logo; màu. Kéo logo hoặc lớp chồng trên khung để đặt chỗ; kéo góc vàng của lớp chồng để phóng to, thu nhỏ.
+
+**Các dòng** (trên che dưới): Chồng 2, Chồng 1, Video, Ảnh, Hiệu ứng, Lời, Tiếng động, Nhạc. Mỗi dòng có nút 👁/🔈 (ẩn, tắt tiếng) và 🔒 (khoá).
+- Bấm khối để chọn; bảng bên phải đổi theo khối (cảnh, tiếng, hiệu ứng, lớp chồng).
+- Kéo thân khối để dời (khối cảnh: đổi thứ tự cảnh). Kéo mép để cắt (trim). Có "Hút" vào mép khối khác và đầu phát.
+- Thả file từ máy vào một dòng: ảnh/clip vào cảnh, tiếng vào Tiếng động/Nhạc, ảnh/video vào Chồng.
+- Phím: Space/K phát, ←/→ cảnh trước/sau (Shift: 1 giây), S cắt đôi cảnh, Ctrl+D nhân bản, Delete xoá, Ctrl+Z/Ctrl+Y hoàn tác/làm lại, I/O đặt đoạn (X bỏ). "Xuất thử" xuất đúng đoạn I–O.
+- Bộ lọc "chưa duyệt / lỗi / clip cũ / chưa có clip" làm mờ các cảnh khác.
+
+**Thư viện** (nút "＋ Thư viện"): ba thẻ Ảnh, Video, Tiếng động & nhạc. "Thêm vào" chọn đích: dòng Chồng tại đầu phát, ảnh/clip của cảnh đang chọn, hoặc dòng Tiếng động/Nhạc.
+- Nguồn có sẵn: ảnh và clip của video, thư mục Flow (`stills`, `fixed`, `clips`, `h3v2`…), phác hoạ, `data/media`, kho tiếng động đi kèm app (`sfx_pack`), tiếng của chủ kênh (`data/sfx`), tiếng đã tải, `data/music`, file đã tải lên.
+- "📁 Từ máy tính" và "🌐 Tìm trên mạng" (tiếng động tự do: Freesound/Openverse/Commons qua `sfx.search`, tải về một lần vào `data/sfx/web`).
+- "✨ Tạo mới bằng prompt": ảnh qua `images.generate` (máy này, máy mượn hay API là theo Thiết lập `image_backend`), tiếng động qua `sfx.make`, nhạc qua `music.generate`. Clip thì tạo trên Flow ở thẻ Prompt. Việc tạo không tự thuê máy.
+- Trang chỉ đọc được file ảnh, video, tiếng trong các thư mục trên (`tllibrary.allowed`), không đọc kịch bản hay khoá.
 
 **Thẻ "Cảnh":**
 - Duyệt hoặc đánh lỗi ảnh và clip, ghi chú.
@@ -98,7 +114,7 @@ Mở từ trang video của app, nút "🎞 Timeline".
 | Sửa bằng lời qua Flow | `edit_image.py`, Nano Banana, 0 credit. Có tô vùng thì chỉ lấy kết quả trong vùng đó (phần còn lại giữ điểm ảnh gốc, mặt không bị đổi). Không tô thì lấy cả ảnh, đưa về cỡ ảnh và xoá dấu sao góc phải dưới | ~1 phút |
 
 **Hai bảng kéo ra:**
-- "Hoàn thiện": logo, phụ đề, màu cả phim, nhạc, độ to, chữ đăng bài.
+- "Hoàn thiện": logo, phụ đề, màu cả phim, độ to, chữ đăng bài. Âm lượng nhạc và tiếng động chỉnh ở từng khối.
 - "Đăng": tải video, srt, fcpxml; đăng YouTube (riêng tư mặc định) hoặc Facebook Page; đăng thủ công bằng cách copy tiêu đề, mô tả, tag.
 
 **Việc nặng** (xuất, Flow, đăng) chạy nền, trang tự hỏi tiến độ.
@@ -141,6 +157,7 @@ Mở từ trang video của app, nút "🎞 Timeline".
 ## Chưa làm / việc tiếp
 
 - Nút "vẽ ảnh mới trên Flow từ prompt": Flow chỉ có lối sửa ảnh có sẵn (`edit_image.py`). Muốn vẽ từ đầu thì dùng ảnh nơi chốn hoặc phác hoạ làm ảnh gốc (`flowtools/episodes/tap5/still_pictures.py` làm như vậy), cần đưa thành công cụ chung.
-- Track tiếng động mới chỉ có dạng "file + thời điểm". Chuông điện thoại Tập 5 do `finish_tap5.py` tạo; tạo tiếng động từ kịch bản (MMAudio) chưa nối vào timeline.
+- Tiếng động tự tìm theo kịch bản (`sfx.find` / MMAudio cho cả tập) chưa nối vào timeline; mới có thêm từng cái bằng tay hoặc bằng prompt.
+- Độ dài file được nhớ ở `data/timeline_lengths.json`, nên lần mở trang đầu sau khi khởi động không phải dò lại hơn 100 clip (trước đó mất 30–50 giây).
 - Đăng Facebook cần kết nối Page của kênh trong Thiết lập (Meta app id/secret hoặc token).
 - Bộ test đầy đủ cần pytest; máy 1660 chưa cài, nên các test mới viết để chạy thẳng được.

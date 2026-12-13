@@ -38,6 +38,12 @@ FINISH = {   # what the export puts over the pictures and under them; the previe
 }
 
 
+# the rows of the editor, top to bottom as drawn: what is higher covers what is lower (owner, 2026-12-13: "ảnh 1 dòng
+# riêng, video 1 dòng riêng ... chồng ảnh hay video lên trên ... nút lock từng dòng"). A hidden row is left out of the
+# export too (hiding Video shows the pictures under the clips); a locked row cannot be changed.
+TRACKS = ("ov2", "ov1", "vid", "pic", "fx", "voice", "sfx", "music")
+
+
 def _file(vid: int) -> Path:
     return config.DATA / "projects" / str(vid) / "timeline.json"
 
@@ -49,11 +55,33 @@ def work(vid: int) -> Path:
     return d
 
 
+_LEN: dict[str, float] = {}
+
+
 def seconds(f: Path | str) -> float:
-    """How long a sound or video file plays (0 when it cannot be read)."""
+    """How long a sound or video file plays (0 when it cannot be read); remembered until the file changes (the page
+    asks for every clip's length each time it loads)."""
     f = Path(f)
     if not f.is_file():
         return 0.0
+    key = f"{f}|{f.stat().st_mtime_ns}"
+    if not _LEN:
+        try:
+            _LEN.update(json.loads((config.DATA / "timeline_lengths.json").read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            _LEN["_"] = 0.0
+    if key not in _LEN:
+        _LEN[key] = _seconds(f)
+        try:   # kept on disk: the first page load after a restart does not probe a hundred clips again
+            tmp = config.DATA / "timeline_lengths.json.tmp"
+            tmp.write_text(json.dumps(_LEN), encoding="utf-8")
+            tmp.replace(config.DATA / "timeline_lengths.json")
+        except OSError:
+            pass
+    return _LEN[key]
+
+
+def _seconds(f: Path) -> float:
     if f.suffix.lower() == ".wav":
         try:
             with wave.open(str(f)) as w:
@@ -82,14 +110,65 @@ def load(vid: int) -> dict | None:
     return json.loads(f.read_text(encoding="utf-8"))
 
 
-def save(vid: int, doc: dict) -> None:
-    """Written whole to a side file first: a crash mid-write never leaves half a timeline."""
+def _hist(vid: int, kind: str) -> Path:
+    d = work(vid) / "history" / kind
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def save(vid: int, doc: dict, undoable: bool = True) -> None:
+    """Written whole to a side file first: a crash mid-write never leaves half a timeline. The timeline as it was goes
+    on the undo list first (the last 200), and anything undone before is forgotten, as in every editor."""
     with _lock:
         f = _file(vid)
         f.parent.mkdir(parents=True, exist_ok=True)
+        if undoable and f.exists():
+            u = _hist(vid, "undo")
+            shutil.copyfile(f, u / f"{time.time_ns()}.json")
+            for old in sorted(u.glob("*.json"))[:-200]:
+                old.unlink(missing_ok=True)
+            for old in _hist(vid, "redo").glob("*.json"):
+                old.unlink(missing_ok=True)
         tmp = f.with_suffix(".tmp")
         tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
         tmp.replace(f)
+
+
+def undo(vid: int, redo: bool = False) -> bool:
+    """One step back (or forward again). False when there is nothing to undo."""
+    with _lock:
+        src, dst = (_hist(vid, "redo"), _hist(vid, "undo")) if redo else (_hist(vid, "undo"), _hist(vid, "redo"))
+        snaps = sorted(src.glob("*.json"))
+        if not snaps:
+            return False
+        f = _file(vid)
+        shutil.copyfile(f, dst / f"{time.time_ns()}.json")
+        snaps[-1].replace(f)
+        return True
+
+
+def _migrate(doc: dict) -> None:
+    """Older timelines kept one music file and a list of effects: now every sound is an item on its own track
+    (music, sfx), each with its place, trim, level and fades, and the picture effects have a track of their own."""
+    if "audio" not in doc:
+        items = []
+        mu = doc.get("music") or {}
+        if mu.get("file"):
+            items.append({"id": "m1", "track": "music", "file": mu["file"], "at": 0.0, "cut_in": 0.0, "dur": 0.0, "gain": float(mu.get("level", 0.16)),
+                          "duck": float(mu.get("duck", 0.45)), "fade_in": 2.0, "fade_out": 4.0, "name": Path(mu["file"]).name})
+        for k, e in enumerate(doc.get("sfx") or [], 1):
+            items.append({"id": f"x{k}", "track": "sfx", "file": e["file"], "at": float(e["at"]), "cut_in": 0.0, "dur": 0.0, "gain": float(e.get("gain", 1.0)),
+                          "duck": 1.0, "fade_in": 0.0, "fade_out": 0.0, "name": Path(e["file"]).name})
+        doc["audio"] = items
+    doc.pop("music", None)
+    doc.pop("sfx", None)
+    doc.setdefault("fx", [])
+    doc.setdefault("overlays", [])
+    tr = doc.setdefault("tracks", {})
+    for k in TRACKS:
+        tr.setdefault(k, {"lock": False, "hide": False})
+    for s in doc.get("shots") or []:
+        s.setdefault("cut_in", 0.0)
 
 
 def get(vid: int) -> dict:
@@ -98,7 +177,9 @@ def get(vid: int) -> dict:
         doc = load(vid)
         if doc is None:
             doc = build(vid)
-            save(vid, doc)
+            _migrate(doc)
+            save(vid, doc, undoable=False)
+        _migrate(doc)
         for k, v in FINISH.items():   # settings added after the timeline was made
             if isinstance(v, dict):
                 doc.setdefault("finish", {}).setdefault(k, {})
@@ -230,10 +311,11 @@ def current(s: dict, kind: str) -> dict | None:
     return v[i] if 0 <= i < len(v) else None
 
 
-def media(s: dict) -> tuple[str, dict | str | None]:
-    """What the viewer sees in a shot: its clip, else its picture, else its sketch, else nothing."""
+def media(s: dict, doc: dict | None = None) -> tuple[str, dict | str | None]:
+    """What the viewer sees in a shot: its clip (unless the Video row is hidden), else its picture, else its sketch,
+    else nothing."""
     c = current(s, "clip")
-    if c:
+    if c and not (doc and (doc.get("tracks") or {}).get("vid", {}).get("hide")):
         return "clip", c
     p = current(s, "picture")
     if p:
@@ -260,10 +342,10 @@ def files_of(doc: dict) -> set[str]:
                     for k in ("file", "image", "asrc"):
                         if p.get(k):
                             out.add(str(p[k]))
-    for k in ((doc.get("music") or {}).get("file"), (doc.get("finish") or {}).get("watermark", {}).get("file")):
-        if k:
-            out.add(k)
-    for e in doc.get("sfx") or []:
+    wm = (doc.get("finish") or {}).get("watermark", {}).get("file")
+    if wm:
+        out.add(wm)
+    for e in (doc.get("audio") or []) + (doc.get("overlays") or []):
         out.add(e["file"])
     return {str(Path(f)) for f in out}
 
@@ -340,11 +422,6 @@ def set_finish(vid: int, what: dict) -> dict:
                         doc["finish"][k][kk] = vv
             elif k in FINISH and isinstance(v, (int, float)):
                 doc["finish"][k] = float(v)
-        for k, v in (what.get("music") or {}).items():
-            if k in ("level", "duck") and isinstance(v, (int, float)):
-                doc["music"][k] = float(v)
-            if k == "file" and isinstance(v, str):
-                doc["music"]["file"] = v
         for k, v in (what.get("publish") or {}).items():
             if k in ("title", "description", "privacy") and isinstance(v, str):
                 doc["publish"][k] = v
@@ -363,3 +440,231 @@ def summary(doc: dict) -> dict:
     bad = sum(1 for s in doc["shots"] if "bad" in (s.get("ok") or {}).values())
     stale = sum(1 for s in doc["shots"] if (s.get("clip") or {}).get("stale"))
     return {"shots": n, "with_picture": pic, "with_clip": clip, "ok": ok, "bad": bad, "stale": stale}
+
+
+# ---------------------------------------------------------------- editing, as in a video editor (owner, 2026-12-13:
+# "nhạc, sound effect, effect tách riêng ra, có cả tính năng đặt các trim point hay duplicate nữa, tham khảo các top
+# editor"): trim a shot's head and tail, split it at the playhead, duplicate, delete, move; sound items (music, effects)
+# placed, trimmed, levelled and faded on their own tracks; picture effects (dip to black, flash, a title) on theirs.
+# Every change can be undone (save keeps the history).
+
+FX_KINDS = ("fade_in", "fade_out", "dip", "flash", "text")
+
+
+def src_len(s: dict) -> float | None:
+    """How long the shot's media runs before trimming: a clip's length (its parts together), None for a still picture
+    (it lasts as long as it is asked to)."""
+    kind, m = media(s)
+    if kind != "clip":
+        return None
+    if m.get("parts"):
+        return sum(float(p["dur"]) for p in m["parts"])
+    n = seconds(m["file"])
+    return n or None
+
+
+def visible_lines(s: dict) -> list[dict]:
+    """The shot's lines as they fall after its trim: times from the shot's start, those cut away left out (a line cut
+    in the middle keeps its part: `skip` says how much of its recording is cut off the front)."""
+    cut = float(s.get("cut_in") or 0)
+    out = []
+    for i, l in enumerate(s.get("lines") or []):
+        a = float(l["at"]) - cut
+        d = float(l.get("dur") or 0)
+        if a + d <= 0.05 or a >= float(s["dur"]) - 0.05:
+            continue
+        out.append(dict(l, at=max(0.0, a), dur=min(d + min(0.0, a), float(s["dur"]) - max(0.0, a)), skip=max(0.0, -a), i=i))
+    return out
+
+
+def audio_len(e: dict) -> float:
+    """How long a sound item plays: its own length after its trim, unless it was given one."""
+    if float(e.get("dur") or 0) > 0:
+        return float(e["dur"])
+    return max(0.0, seconds(e["file"]) - float(e.get("cut_in") or 0))
+
+
+def _new_id(taken: set, base: str) -> str:
+    for k in range(2, 999):
+        n = f"{base}_{k}"
+        if n not in taken:
+            return n
+    raise ValueError("hết tên")
+
+
+def edit(vid: int, op: str, a: dict) -> dict:
+    """One editing step on the timeline; returns the timeline after it."""
+    import copy
+
+    with _lock:
+        doc = get(vid)
+        shots = doc["shots"]
+        ids = {x["id"] for x in shots}
+        tr = doc["tracks"]
+        row = {"audio_set": None, "audio_dup": None, "audio_del": None}.get(op, "")
+        if op.startswith("audio_"):
+            e0 = next((x for x in doc["audio"] if x["id"] == a.get("id")), None)
+            row = (e0 or {}).get("track") or "sfx"
+        elif op.startswith("fx_"):
+            row = "fx"
+        elif op.startswith("ov_"):
+            e0 = next((x for x in doc["overlays"] if x["id"] == a.get("id")), None)
+            row = f"ov{(e0 or {}).get('lane', 1)}"
+        elif op in ("trim", "split", "dup", "delete", "move"):
+            row = "pic" if tr["pic"]["lock"] else "vid"
+        if row and tr.get(row, {}).get("lock"):
+            raise ValueError("Dòng này đang khoá: mở khoá để sửa")
+        if op == "track":
+            k = a.get("track")
+            if k not in TRACKS:
+                raise ValueError("Không có dòng này")
+            for f in ("lock", "hide"):
+                if f in a:
+                    tr[k][f] = bool(a[f])
+        elif op in ("trim", "split", "dup", "delete", "move"):
+            i = next((k for k, x in enumerate(shots) if x["id"] == a.get("sid")), None)
+            if i is None:
+                raise KeyError(a.get("sid"))
+            s = shots[i]
+            full = src_len(s)
+            if op == "trim":
+                cut = max(0.0, float(a.get("cut_in", s.get("cut_in") or 0)))
+                dur = max(0.2, float(a.get("dur", s["dur"])))
+                if full:
+                    cut = min(cut, max(0.0, full - 0.2))
+                    dur = min(dur, full - cut)
+                s["cut_in"], s["dur"] = round(cut, 3), round(dur, 3)
+            elif op == "split":
+                at = float(a["at"])
+                if not 0.2 <= at <= float(s["dur"]) - 0.2:
+                    raise ValueError("Đặt đầu phát vào giữa cảnh để cắt")
+                b = copy.deepcopy(s)
+                b["id"] = _new_id(ids, s["id"])
+                b["cut_in"] = round(float(s.get("cut_in") or 0) + at, 3)
+                b["dur"] = round(float(s["dur"]) - at, 3)
+                s["dur"] = round(at, 3)
+                shots.insert(i + 1, b)
+            elif op == "dup":
+                b = copy.deepcopy(s)
+                b["id"] = _new_id(ids, s["id"])
+                shots.insert(i + 1, b)
+            elif op == "delete":
+                if len(shots) == 1:
+                    raise ValueError("Không xoá cảnh cuối cùng")
+                shots.pop(i)
+            elif op == "move":
+                to = max(0, min(len(shots) - 1, int(a["to"])))
+                shots.insert(to, shots.pop(i))
+        elif op in ("audio_set", "audio_dup", "audio_del"):
+            e = next((x for x in doc["audio"] if x["id"] == a.get("id")), None)
+            if e is None:
+                raise KeyError(a.get("id"))
+            if op == "audio_set":
+                for k in ("at", "cut_in", "dur", "gain", "duck", "fade_in", "fade_out"):
+                    if k in a:
+                        e[k] = round(max(0.0, float(a[k])), 3)
+                if a.get("track") in ("music", "sfx"):
+                    e["track"] = a["track"]
+                n = seconds(e["file"])
+                if n:
+                    e["cut_in"] = min(e["cut_in"], max(0.0, n - 0.1))
+                    if e["dur"]:
+                        e["dur"] = min(e["dur"], n - e["cut_in"])
+            elif op == "audio_dup":
+                b = dict(e, id=_new_id({x["id"] for x in doc["audio"]}, e["id"]), at=round(e["at"] + audio_len(e), 3))
+                doc["audio"].append(b)
+            else:
+                doc["audio"].remove(e)
+        elif op in ("fx_add", "fx_set", "fx_dup", "fx_del"):
+            if op == "fx_add":
+                if a.get("kind") not in FX_KINDS:
+                    raise ValueError("Không có hiệu ứng này")
+                taken = {x["id"] for x in doc["fx"]}
+                n = next(k for k in range(1, 9999) if f"f{k}" not in taken)
+                doc["fx"].append({"id": f"f{n}", "kind": a["kind"], "at": round(max(0.0, float(a.get("at", 0))), 3),
+                                  "dur": round(max(0.1, float(a.get("dur", 1.0))), 3), "text": str(a.get("text") or "")[:200],
+                                  "y": float(a.get("y", 0.4)), "size": float(a.get("size", 0.08))})
+            else:
+                e = next((x for x in doc["fx"] if x["id"] == a.get("id")), None)
+                if e is None:
+                    raise KeyError(a.get("id"))
+                if op == "fx_set":
+                    for k in ("at", "dur", "y", "size"):
+                        if k in a:
+                            e[k] = round(max(0.0 if k != "dur" else 0.1, float(a[k])), 3)
+                    if "text" in a:
+                        e["text"] = str(a["text"])[:200]
+                    if a.get("kind") in FX_KINDS:
+                        e["kind"] = a["kind"]
+                elif op == "fx_dup":
+                    taken = {x["id"] for x in doc["fx"]}
+                    doc["fx"].append(dict(e, id=_new_id(taken, e["id"]), at=round(e["at"] + e["dur"], 3)))
+                else:
+                    doc["fx"].remove(e)
+        elif op in ("ov_set", "ov_dup", "ov_del"):
+            e = next((x for x in doc["overlays"] if x["id"] == a.get("id")), None)
+            if e is None:
+                raise KeyError(a.get("id"))
+            if op == "ov_set":
+                for k, lo, hi in (("at", 0, 1e6), ("dur", 0.1, 1e6), ("cut_in", 0, 1e6), ("x", -1, 1), ("y", -1, 1), ("scale", 0.05, 2.0),
+                                  ("opacity", 0, 1), ("gain", 0, 2)):
+                    if k in a:
+                        e[k] = round(min(hi, max(lo, float(a[k]))), 4)
+                if a.get("lane") in (1, 2, "1", "2"):
+                    lane = int(a["lane"])
+                    if tr[f"ov{lane}"]["lock"]:
+                        raise ValueError("Dòng đó đang khoá")
+                    e["lane"] = lane
+                if e["kind"] == "video":
+                    n = seconds(e["file"])
+                    if n:
+                        e["cut_in"] = min(e["cut_in"], max(0.0, n - 0.1))
+                        e["dur"] = min(e["dur"], n - e["cut_in"])
+            elif op == "ov_dup":
+                doc["overlays"].append(dict(e, id=_new_id({x["id"] for x in doc["overlays"]}, e["id"]), at=round(e["at"] + e["dur"], 3)))
+            else:
+                doc["overlays"].remove(e)
+        else:
+            raise ValueError(f"Không biết thao tác {op}")
+        save(vid, doc)
+        return doc
+
+
+def add_overlay(vid: int, src: Path, at: float, name: str = "", lane: int = 1) -> dict:
+    """A picture or a clip laid over the shots (picture-in-picture, a logo, an insert) from `at`: a third of the frame
+    wide in the top-right corner to start; the owner drags and scales it on the player."""
+    with _lock:
+        doc = get(vid)
+        if doc["tracks"][f"ov{lane}"]["lock"]:
+            raise ValueError("Dòng chồng này đang khoá")
+        d = work(vid) / "overlays"
+        d.mkdir(exist_ok=True)
+        dst = d / f"{time.strftime('%Y%m%d_%H%M%S')}_{Path(name or src.name).name}"
+        shutil.copyfile(src, dst)
+        video = dst.suffix.lower() in (".mp4", ".mov", ".webm", ".m4v")
+        dur = (seconds(dst) or 3.0) if video else 3.0
+        taken = {x["id"] for x in doc["overlays"]}
+        n = next(k for k in range(1, 9999) if f"o{k}" not in taken)
+        doc["overlays"].append({"id": f"o{n}", "kind": "video" if video else "image", "file": str(dst), "name": Path(name or src.name).name,
+                                "lane": lane, "at": round(max(0.0, at), 3), "dur": round(dur, 3), "cut_in": 0.0,
+                                "x": 0.62, "y": 0.05, "scale": 0.34, "opacity": 1.0, "gain": 0.0})
+        save(vid, doc)
+        return doc
+
+
+def add_audio(vid: int, src: Path, track: str, at: float, name: str = "") -> dict:
+    """A sound file put on the music or effects track at `at` seconds, copied into the timeline's folder."""
+    with _lock:
+        doc = get(vid)
+        d = work(vid) / "audio"
+        d.mkdir(exist_ok=True)
+        dst = d / f"{time.strftime('%Y%m%d_%H%M%S')}_{Path(name or src.name).name}"
+        shutil.copyfile(src, dst)
+        taken = {x["id"] for x in doc["audio"]}
+        pre = "m" if track == "music" else "x"
+        n = next(k for k in range(1, 9999) if f"{pre}{k}" not in taken)
+        doc["audio"].append({"id": f"{pre}{n}", "track": track, "file": str(dst), "at": round(max(0.0, at), 3), "cut_in": 0.0, "dur": 0.0,
+                             "gain": 0.16 if track == "music" else 1.0, "duck": 0.45 if track == "music" else 1.0,
+                             "fade_in": 1.0 if track == "music" else 0.0, "fade_out": 2.0 if track == "music" else 0.0, "name": Path(name or src.name).name})
+        save(vid, doc)
+        return doc

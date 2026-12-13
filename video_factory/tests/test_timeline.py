@@ -136,9 +136,50 @@ def test_api_serves_only_its_files():
     assert c.get(f"/api/timeline/{VID}/thumb/c002").status_code == 200
 
 
+def test_editing_rows():
+    """Trim, split, duplicate, move, undo; locked rows refuse; sound items, layers and effects go into the export."""
+    T.edit(VID, "track", {"track": "pic", "lock": False})
+    d = T.get(VID)
+    n0, tot0 = len(d["shots"]), T.layout(d)
+    T.edit(VID, "split", {"sid": "c001", "at": 1.0})
+    d = T.get(VID)
+    assert len(d["shots"]) == n0 + 1 and abs(T.layout(d) - tot0) < 0.01, "a split keeps the length"
+    assert T.undo(VID) and len(T.get(VID)["shots"]) == n0
+    assert T.undo(VID, redo=True) and len(T.get(VID)["shots"]) == n0 + 1
+    T.undo(VID)
+    T.edit(VID, "dup", {"sid": "c002"})
+    assert len(T.get(VID)["shots"]) == n0 + 1
+    T.undo(VID)
+    T.edit(VID, "track", {"track": "pic", "lock": True})
+    try:
+        T.edit(VID, "split", {"sid": "c001", "at": 1.0})
+        raise AssertionError("a locked row was edited")
+    except ValueError:
+        pass
+    T.edit(VID, "track", {"track": "pic", "lock": False})
+    tone = TMP / "tone.wav"
+    _ff("-f", "lavfi", "-i", "sine=frequency=300:duration=6", "-ac", "2", "-ar", "48000", str(tone))
+    T.add_audio(VID, tone, "music", 0.0, "nhạc")
+    T.add_audio(VID, tone, "sfx", 1.0, "chuông")
+    d = T.get(VID)
+    sx = [e for e in d["audio"] if e["track"] == "sfx"][0]
+    T.edit(VID, "audio_set", {"id": sx["id"], "cut_in": 1.0, "dur": 1.5, "gain": 0.5})
+    T.edit(VID, "audio_dup", {"id": sx["id"]})
+    assert len([e for e in T.get(VID)["audio"] if e["track"] == "sfx"]) == 2
+    T.add_overlay(VID, TMP / "p.png", 0.5, "logo", 2)
+    T.edit(VID, "fx_add", {"kind": "dip", "at": 1.5, "dur": 0.8})
+    T.edit(VID, "fx_add", {"kind": "text", "at": 0.2, "dur": 1.0, "text": "Chương một"})
+    r = tlrender.export(VID, log=lambda m: None)
+    assert abs(r["seconds"] - T.layout(T.get(VID))) < 0.15
+    T.edit(VID, "track", {"track": "music", "hide": True})
+    T.edit(VID, "track", {"track": "vid", "hide": True})
+    p = tlrender.export(VID, log=lambda m: None, start=0.0, end=2.0)
+    assert abs(T.seconds(p["file"]) - 2.0) < 0.15
+
+
 if __name__ == "__main__":
     try:
-        for f in (test_build_from_script, test_versions_and_verdicts, test_picture_tools, test_export_and_preview, test_api_serves_only_its_files):
+        for f in (test_build_from_script, test_versions_and_verdicts, test_picture_tools, test_export_and_preview, test_editing_rows, test_api_serves_only_its_files):
             f()
             print("PASS", f.__name__)
     finally:
