@@ -2,6 +2,8 @@
 @font-face { font-family: "Source Sans 3"; font-weight: 400; src: url("fonts/ss3-latin-400.woff2") format("woff2"); }
 @font-face { font-family: "Source Sans 3"; font-weight: 700; src: url("fonts/ss3-vietnamese-700.woff2") format("woff2"); unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB; }
 @font-face { font-family: "Source Sans 3"; font-weight: 700; src: url("fonts/ss3-latin-700.woff2") format("woff2"); }
+/* the subtitles on the page in the export's own font (tlrender's ASS styles: Be Vietnam Pro, bold) */
+@font-face { font-family: "Be Vietnam Pro"; font-weight: 700; src: url("fonts/BeVietnamPro-Bold.ttf") format("truetype"); }
 :root { --bg: #161616; --panel: #212121; --panel2: #2a2a2a; --line: #393939; --text: #eee; --dim: #a3a3a3; --acc: #e8b44c; --ok: #4caf6e; --bad: #e0574f; --warn: #d9973a; --blue: #4a8fe0; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 "Source Sans 3", "Segoe UI", system-ui, sans-serif; }
@@ -200,3 +202,6 @@ button.play .ic { width: 20px; height: 20px; fill: currentColor; }
 .judged .jn { color: var(--text); opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fixbox { border: 1px solid #6b5a2a; background: #2a2416; border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
 .fixbox p { margin: 4px 0; font-size: 12px; }
+
+/* the page's subtitles look as the export burns them: Be Vietnam Pro bold, a thin dark outline */
+.subs, .subs * { font-family: "Be Vietnam Pro", "Source Sans 3", sans-serif !important; font-weight: 700; }
