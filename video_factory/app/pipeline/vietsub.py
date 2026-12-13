@@ -153,17 +153,50 @@ def _explain(tail: str) -> str:
 
 
 # --- sources ------------------------------------------------------------------
+VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".m4v", ".flv", ".avi")
+
+
+def local(src: str) -> Path | None:
+    """A source line that is a file or folder on this machine (the creator's own files, e.g. saved from Douyin), else None."""
+    s = (src or "").strip().strip('"')
+    if not s or re.match(r"https?://", s):
+        return None
+    p = Path(s)
+    return p if p.exists() else None
+
+
 def source_urls(cfg: dict) -> list[str]:
-    return [u.strip() for u in str(cfg.get("sources") or "").splitlines() if re.match(r"https?://", u.strip())]
+    """The channel's sources: links, and folders or files on this machine."""
+    return [u.strip().strip('"') for u in str(cfg.get("sources") or "").splitlines() if re.match(r"https?://", u.strip()) or local(u)]
+
+
+def _file_entry(f: Path) -> dict:
+    st = f.stat()
+    try:
+        dur = probe(f)[2]
+    except Exception:  # noqa: BLE001 - a file that is not a video is skipped by the caller
+        dur = 0
+    return {"id": f"{f.stem}-{st.st_size}", "url": str(f), "title": f.stem, "duration": dur, "uploader": "", "platform": "file", "description": ""}
 
 
 def list_source(url: str, limit: int, work: Path) -> list[dict]:
-    """Newest videos of a channel / playlist page (or the single video behind the URL)."""
+    """Newest videos of a channel / playlist page (or the single video behind the URL); for a folder on this machine,
+    its video files, oldest first (a creator's series goes out in the order it was made)."""
+    here = local(url)
+    if here:
+        files = [here] if here.is_file() else sorted((f for f in here.iterdir() if f.is_file() and f.suffix.lower() in VIDEO_EXT), key=lambda f: f.stat().st_mtime)
+        return [e for e in (_file_entry(f) for f in files[: max(1, limit) * 4]) if e["duration"]]
     return _worker({"mode": "list", "url": url, "limit": limit}, work).get("entries", [])
 
 
 def download(url: str, out: Path, tick=lambda n: None) -> dict:
     ff = config.find_tool("ffmpeg")
+    here = local(url)
+    if here and here.is_file():   # a file on this machine: copied in as mp4 (the picture and sound as they are)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        run([ff, "-y", "-v", "error", "-i", str(here), "-map", "0:v:0", "-map", "0:a?", "-c", "copy", "-movflags", "+faststart", str(out)])
+        tick(100)
+        return _file_entry(here)
     info = _worker({"mode": "download", "url": url, "out": str(out), "max_height": 1080, "ffmpeg": str(Path(ff).parent) if ff else ""}, out.parent, tick)
     if not out.exists():  # yt-dlp may have kept another container
         other = next((p for p in out.parent.glob(out.stem + ".*") if p.suffix.lower() in (".mkv", ".webm", ".mov", ".flv")), None)
@@ -211,8 +244,22 @@ META_SCHEMA = {
 }
 
 
-def translate(segments: list[dict], source: dict, lang: str, log=print, tick=lambda n: None) -> list[str]:
-    """One translated subtitle per source segment, in order. Batches keep earlier lines as context."""
+DUB_CPS = 13.0   # characters a second the Edge voice reads Vietnamese at its own pace (measured: 44 in 3.4 s of speech)
+
+
+def slots(segments: list[dict], total: float) -> list[float]:
+    """Seconds each line may be spoken in: from its start to the next line's start (the gap after it is borrowed),
+    the last one to the end of the video."""
+    out = []
+    for k, seg in enumerate(segments):
+        nxt = float(segments[k + 1]["start"]) if k + 1 < len(segments) else max(total, float(seg["end"]))
+        out.append(max(0.4, nxt - float(seg["start"])))
+    return out
+
+
+def translate(segments: list[dict], source: dict, lang: str, log=print, tick=lambda n: None, budget: list[int] | None = None) -> list[str]:
+    """One translated subtitle per source segment, in order. Batches keep earlier lines as context. `budget`: for a
+    dubbed video, the most characters each line may have so that it can be SPOKEN in its time."""
     name = TARGETS[lang][1]
     system = (
         f"You translate video subtitles into natural, native {name} for viewers who do not understand the original. "
@@ -222,13 +269,14 @@ def translate(segments: list[dict], source: dict, lang: str, log=print, tick=lam
         "media writes them; keep a term consistent once you have chosen it. Speech recognition makes mistakes: when a "
         "line is garbled, use the lines around it to give what was most likely said, and never invent content. "
         "Return exactly one item per input line with the same number `i`; an empty string only for noise that is not speech."
-    )
+    ) + (" These lines are also SPOKEN as a voice-over in the same time as the original: each line shows its limit "
+         "(max N chars) - stay within it, saying the gist naturally rather than every word; never cut a line off mid-thought." if budget else "")
     out: dict[int, str] = {}
     size = 60
     for a in range(0, len(segments), size):
         block = segments[a : a + size]
         before = "\n".join(f"{segments[k]['text']} => {out.get(k, '')}" for k in range(max(0, a - 6), a))
-        listing = "\n".join(f"{a + k} [{s['start']:.1f}-{s['end']:.1f}s] {s['text']}" for k, s in enumerate(block))
+        listing = "\n".join(f"{a + k} [{s['start']:.1f}-{s['end']:.1f}s{f', max {budget[a + k]} chars' if budget else ''}] {s['text']}" for k, s in enumerate(block))
         res = llm.ask(system, f"Video: {source.get('title', '')}\nChannel: {source.get('uploader', '')}\n"
                       + (f"\nThe lines just before (already translated, for context):\n{before}\n" if before else "")
                       + f"\nTRANSLATE THESE LINES\n{listing}", TRANSLATE_SCHEMA, max_tokens=16000)
@@ -328,8 +376,8 @@ def probe(video: Path) -> tuple[int, int, float]:
     return int(st["width"]), int(st["height"]), float(data["format"].get("duration") or 0)
 
 
-def burn(project: Path, video: Path, evs: list[tuple[float, float, str]], cfg: dict, credit_line: str, tick=lambda f: None) -> tuple[Path, float]:
-    """source video + Vietnamese subtitles + the credit in a corner -> final.mp4 (original sound kept)."""
+def burn(project: Path, video: Path, evs: list[tuple[float, float, str]], cfg: dict, credit_line: str, tick=lambda f: None, audio: Path | None = None) -> tuple[Path, float]:
+    """source video + Vietnamese subtitles + the credit in a corner -> final.mp4 (original sound kept, or `audio`: the dub mix)."""
     w, h, dur = probe(video)
     if min(w, h) > 1080:  # keep uploads light: the short side at most 1080 (a vertical 1080x1920 stays as it is)
         k = 1080 / min(w, h)
@@ -355,7 +403,8 @@ def burn(project: Path, video: Path, evs: list[tuple[float, float, str]], cfg: d
     out = project / "final.mp4"
     tmp = project / "final.tmp.mp4"
     ff = config.find_tool("ffmpeg")
-    cmd = [ff, "-y", "-v", "error", "-progress", "pipe:1", "-i", str(video), "-vf", f"scale={w}:{h},ass=subs.ass:fontsdir=../../fonts", *render._venc(20), "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "final.tmp.mp4"]
+    sound = ["-i", str(audio), "-map", "0:v:0", "-map", "1:a:0"] if audio else []
+    cmd = [ff, "-y", "-v", "error", "-progress", "pipe:1", "-i", str(video), *sound, "-vf", f"scale={w}:{h},ass=subs.ass:fontsdir=../../fonts", *render._venc(20), "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "final.tmp.mp4"]
     errlog = open(project / "ffmpeg.log", "w", encoding="utf-8", errors="replace")
     proc = subprocess.Popen(cmd, cwd=project, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errlog, text=True, encoding="utf-8", errors="replace")
     _track(proc)

@@ -7,6 +7,11 @@
   transcribe  {"mode": "transcribe", "audio": path, "lang": "" | "zh" | "ru" ..., "model": "small", "models": dir, "result": path}
               -> {"language": "ru", "segments": [{"start", "end", "text"}]}
 
+  tts         {"mode": "tts", "lines": [{"i", "text"}], "voice": "vi-VN-HoaiMyNeural", "rate": "+0%", "out_dir": dir, "result": path}
+              -> {"files": {"<i>": mp3 path}, "failed": [i...]}   (Edge TTS; its service drops connections now and then)
+  separate    {"mode": "separate", "audio": wav, "out_dir": dir, "models": dir, "model": "UVR-MDX-NET-Inst_HQ_3.onnx", "result": path}
+              -> {"background": wav path}   (the speech taken out, the music and sound effects kept)
+
 Prints "DONE <n>" lines as progress (percent for download and transcribe).
 """
 import json
@@ -109,9 +114,60 @@ def do_transcribe(job: dict) -> dict:
     return {"language": info.language, "segments": out}
 
 
+def do_tts(job: dict) -> dict:
+    import asyncio
+    import os
+
+    import edge_tts
+
+    lines = job["lines"]
+    os.makedirs(job["out_dir"], exist_ok=True)
+    files, failed = {}, []
+
+    async def one(item) -> None:
+        path = os.path.join(job["out_dir"], f"line_{int(item['i']):04d}.mp3")
+        for attempt in range(4):   # the service closes connections now and then (edge-tts 7.4 says so: retry)
+            try:
+                await edge_tts.Communicate(item["text"], job.get("voice") or "vi-VN-HoaiMyNeural", rate=job.get("rate") or "+0%",
+                                           max_retries=3, retry_delay=1.5).save(path)
+                if os.path.getsize(path) > 0:
+                    files[str(item["i"])] = path
+                    return
+            except Exception:  # noqa: BLE001
+                await asyncio.sleep(2 + 3 * attempt)
+        failed.append(int(item["i"]))
+
+    async def run() -> None:
+        sem = asyncio.Semaphore(4)
+
+        async def guarded(k, item):
+            async with sem:
+                await one(item)
+            print(f"DONE {int(100 * (k + 1) / max(1, len(lines)))}", flush=True)
+
+        await asyncio.gather(*(guarded(k, x) for k, x in enumerate(lines)))
+
+    asyncio.run(run())
+    return {"files": files, "failed": sorted(failed)}
+
+
+def do_separate(job: dict) -> dict:
+    from audio_separator.separator import Separator
+
+    sep = Separator(output_dir=job["out_dir"], model_file_dir=job.get("models") or None, output_single_stem="Instrumental", output_format="WAV")
+    sep.load_model(model_filename=job.get("model") or "UVR-MDX-NET-Inst_HQ_3.onnx")
+    print("DONE 10", flush=True)
+    out = sep.separate(job["audio"])
+    import os
+
+    files = [f if os.path.isabs(f) else os.path.join(job["out_dir"], f) for f in out]
+    print("DONE 100", flush=True)
+    return {"background": files[0]}
+
+
 def main() -> None:
     job = json.loads(open(sys.argv[1], encoding="utf-8").read())
-    result = {"list": do_list, "download": do_download, "transcribe": do_transcribe}[job["mode"]](job)
+    result = {"list": do_list, "download": do_download, "transcribe": do_transcribe, "tts": do_tts, "separate": do_separate}[job["mode"]](job)
     with open(job["result"], "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False)
 

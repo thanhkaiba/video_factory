@@ -94,6 +94,10 @@ CHANNEL_DEFAULTS = {
     "title_style": "",  # "" = auto (book: episode, else hook) | episode | chapter | free | hook | clickbait | question | emotional | quote | number | seo
     "title_rules": "",  # the owner's own rules for titles, in their words
     "cite_sources": False,  # the pages the research drew on are listed in the description (a news channel always does)
+    "dub": False,  # Vietsub channels: the translation is also SPOKEN (Edge TTS) over the video, timed to each line
+    "dub_voice": "vi-VN-HoaiMyNeural",  # Edge voice of the dub (vi-VN-HoaiMyNeural | vi-VN-NamMinhNeural)
+    "dub_rate": 0,  # the dub's reading pace, percent faster (+) or slower (-) than the voice's own
+    "source_audio": "separate",  # the original sound under a dub: separate (speech taken out, music and effects kept) | duck | mute
     "rights_ok": False,  # the owner confirms they may republish the videos of these sources
     "niche": "",
     "topics": "",  # content pillars, one per line: what the AI picks from and researches when it chooses the topic itself

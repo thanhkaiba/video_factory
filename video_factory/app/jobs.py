@@ -782,8 +782,8 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
     meta = dict(db.get_video(vid)["meta"])
     source = dict(meta.get("source") or {})
     if not source.get("url"):
-        if not re.match(r"https?://", v["topic"].strip()):
-            raise RuntimeError("Video phụ đề cần link video nguồn (bắt đầu bằng http). Dán link ở trang Video của kênh, hoặc dùng nút Quét nguồn.")
+        if not re.match(r"https?://", v["topic"].strip()) and not (vietsub.local(v["topic"]) or Path()).is_file():
+            raise RuntimeError("Video phụ đề cần link video nguồn (bắt đầu bằng http) hoặc đường dẫn file video trên máy. Dán ở trang Video của kênh, hoặc dùng nút Quét nguồn.")
         source = {"url": v["topic"].strip()}
     progress = lambda lo, hi: (lambda n: (_check(vid), db.update_video(vid, progress=lo + (hi - lo) * min(100, n) / 100)))  # noqa: E731
 
@@ -819,7 +819,8 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
     vi_file = proj / "subs_vi.json"
     if not vi_file.exists():
         log(f"Dịch {len(segments)} câu phụ đề sang {vietsub.TARGETS[vietsub.target(cfg)][0]} ({llm.describe('writer')})...")
-        lines = vietsub.translate(segments, source, vietsub.target(cfg), log, progress(0.55, 0.68))
+        budget = [max(6, int(x * vietsub.DUB_CPS * 1.1)) for x in vietsub.slots(segments, dur)] if cfg.get("dub") else None
+        lines = vietsub.translate(segments, source, vietsub.target(cfg), log, progress(0.55, 0.68), budget)
         vi_file.write_text(json.dumps(lines, ensure_ascii=False), encoding="utf-8")
     lines = json.loads(vi_file.read_text(encoding="utf-8"))
     sb = load_storyboard(vid)
@@ -854,8 +855,21 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
         tcfg = vietsub.thumb_cfg(cfg)  # None: this script cannot be drawn here - a clean frame beats broken letters
         compose_thumb(sb if tcfg else {**sb, "thumbnail_lines": []}, {**(tcfg or cfg), "format": "short" if h > w else "long"}, bg, thumb)
 
-    # 5. burn the subtitles in
-    stage("render", 0.74)
+    # 5. the dub: the translation spoken over the video, the original speech taken out or turned down
+    sound = None
+    if cfg.get("dub"):
+        from .pipeline import dub
+
+        stage("dub", 0.72)
+        sound = proj / "dub" / "dub.wav"
+        spoken = proj / "dub" / "spoken.json"
+        if not (sound.exists() and spoken.exists()):
+            sound, lines = dub.build(proj, src, segments, lines, cfg, dur, log, lambda f: (_check(vid), db.update_video(vid, progress=0.72 + 0.1 * f)))
+        else:
+            lines = json.loads(spoken.read_text(encoding="utf-8"))
+
+    # 6. burn the subtitles in
+    stage("render", 0.82)
     evs = vietsub.events(segments, lines)
     if not evs:
         raise RuntimeError("Không có dòng phụ đề nào sau khi dịch.")
@@ -863,7 +877,7 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
     gpu_done(vid)
     with _render_lock:
         _check(vid)
-        vietsub.burn(proj, src, evs, cfg, credit_line, lambda f: (_check(vid), db.update_video(vid, progress=0.74 + 0.25 * f)))
+        vietsub.burn(proj, src, evs, cfg, credit_line, lambda f: (_check(vid), db.update_video(vid, progress=0.82 + 0.17 * f)), sound)
         problems = _final_check(vid, proj / "final.mp4", dur, cfg, log)
     _check(vid)
     meta = dict(db.get_video(vid)["meta"])
@@ -874,7 +888,7 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
     db.update_video(vid, status="review", stage="", progress=1.0, meta=meta)
     log("Xong. Video đã gắn phụ đề, đang chờ bạn duyệt.")
     db.notify(vid, "done", f"Đã gắn phụ đề xong: {db.get_video(vid)['title']}")
-    if cfg.get("auto_publish") and ch["yt_connected"]:
+    if cfg.get("auto_publish") and (ch["yt_connected"] or facebook.info(ch["id"])["connected"]):
         publish(vid)
 
 
@@ -4516,6 +4530,14 @@ def publish(vid: int) -> None:
         cfg = _publish_cfg(ch["config"], v)
         proj = project_dir(vid)
         uploaded = False
+        if not ch.get("yt_connected") and facebook.info(ch["id"])["connected"]:   # a Page-only channel (a reup Page)
+            db.update_video(vid, status="uploading", progress=0, error="")
+            publish_facebook(vid)
+            got = (db.get_video(vid)["meta"].get("fb") or {}).get("video_id")
+            db.update_video(vid, status="published" if got else (v["status"] if v["status"] != "uploading" else "review"), stage="", progress=1.0 if got else 0,
+                            error="" if got else f"Đăng Facebook lỗi: {db.get_video(vid)['meta'].get('fb_error', '')}",
+                            meta={**db.get_video(vid)["meta"], "published_at": time.time()} if got else db.get_video(vid)["meta"])
+            return
         try:
             now = bool(v["meta"].get("publish_now"))   # the owner wants this one out at once, not at the channel's time
             publish_at = None if now else v["publish_at"]
@@ -4991,7 +5013,11 @@ def publish_facebook(vid: int, publish_at: str | None = None) -> None:
         return
     try:
         db.log(vid, "Đăng lên Trang Facebook...")
-        got = facebook.upload(ch["id"], proj / "final.mp4", v["title"], full_description(v["meta"]), proj / "thumbnail.jpg", publish_at, lambda m: db.log(vid, m))
+        w, h, dur = vietsub.probe(proj / "final.mp4")
+        if h > w and dur <= 90 and not publish_at:   # a vertical clip (Douyin, Shorts): a Reel, where the Page's short videos are watched
+            got = facebook.upload_reel(ch["id"], proj / "final.mp4", f"{v['title']}\n\n{full_description(v['meta'])}", lambda m: db.log(vid, m))
+        else:
+            got = facebook.upload(ch["id"], proj / "final.mp4", v["title"], full_description(v["meta"]), proj / "thumbnail.jpg", publish_at, lambda m: db.log(vid, m))
         meta = {k: val for k, val in db.get_video(vid)["meta"].items() if k != "fb_error"}
         db.update_video(vid, meta={**meta, "fb": got})
         db.log(vid, f"Đã đăng lên Facebook: {got['url']}")

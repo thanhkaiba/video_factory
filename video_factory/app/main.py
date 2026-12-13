@@ -1569,7 +1569,7 @@ def video_step_run(vid: int, body: dict):
     db.log(vid, f"Bạn cho chạy bước {steps.TITLE[step]} trên {steps.label(machine)}.")
     if step == "publish":   # the last stop is the review of the finished video: publishing it is this step
         ch = db.get_channel(v["channel_id"]) or {}
-        if v["status"] == "review" and ch.get("yt_connected") and (jobs.project_dir(vid) / "final.mp4").exists():
+        if v["status"] == "review" and (ch.get("yt_connected") or (ch and facebook.info(ch["id"])["connected"])) and (jobs.project_dir(vid) / "final.mp4").exists():
             db.update_video(vid, status="uploading", progress=0, error="")
             steps.done(vid, "publish")
             jobs.publish(vid)
@@ -2836,8 +2836,8 @@ def video_action(vid: int, action: str, body: dict | None = None):
         jobs.publish(vid)
     elif action == "publish":
         ch = db.get_channel(v["channel_id"])
-        if not ch or not ch["yt_connected"]:
-            _fail(ValueError("Kênh chưa kết nối YouTube."))
+        if not ch or not (ch["yt_connected"] or facebook.info(ch["id"])["connected"]):   # a Page-only channel posts to its Page
+            _fail(ValueError("Kênh chưa kết nối YouTube hay Trang Facebook."))
         if v["status"] != "review" or not (jobs.project_dir(vid) / "final.mp4").exists():
             _fail(ValueError("Video chưa sẵn sàng để đăng."))
         pv = str((body or {}).get("privacy") or "")   # who can see this one (and its Short), chosen when publishing
