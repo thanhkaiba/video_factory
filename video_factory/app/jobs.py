@@ -4827,7 +4827,8 @@ def short_step(vid: int) -> bool:
             m.pop(k, None)
         db.update_video(vid, status=final, stage="", progress=1.0, error="", meta=m)
 
-    if meta.get("teaser_id"):
+    want_more = max(1, min(5, int(db.get_channel(v["channel_id"])["config"].get("shorts_count") or 1))) - 1
+    if meta.get("teaser_id") and len(meta.get("shorts_more") or []) >= want_more:
         finish()
         return True
     publish_at = v.get("publish_at") if final == "scheduled" else None
@@ -4839,7 +4840,9 @@ def short_step(vid: int) -> bool:
             publish_at = None
     db.update_video(vid, status="uploading", stage="short", progress=0.0, error="", meta={**meta, "short_for": final})
     try:
-        post_teaser(vid, v["youtube_id"], publish_at)
+        if not db.get_video(vid)["meta"].get("teaser_id"):
+            post_teaser(vid, v["youtube_id"], publish_at)
+        more_shorts(vid, v["youtube_id"], publish_at)
     except Exception as e:  # noqa: BLE001
         m = dict(db.get_video(vid)["meta"])
         tries = int(m.get("short_retries") or 0) + 1
@@ -4921,6 +4924,13 @@ def _teaser_window(vid: int, proj: Path, cfg: dict, secs: int, title: str) -> tu
     first, last = int(got.get("first", -1)), int(got.get("last", -1))
     if not (0 <= first <= last < len(items)):
         return 0.0, float(secs), "", ""
+    t0, length = _fit_run(items, first, last, secs, lo)
+    hook = re.sub(r"\s+", " ", str(got.get("hook") or "")).strip().strip('"\u201c\u201d')[:70]
+    return t0, length, str(got.get("why") or "")[:200], hook
+
+
+def _fit_run(items: list[dict], first: int, last: int, secs: float, lo: float) -> tuple[float, float]:
+    """(start, length) of a picked run of lines, made to fit a Short: never longer than `secs`, never under `lo`."""
     end = lambda k: items[k]["start"] + items[k]["dur"]  # noqa: E731
     while last > first and end(last) - items[first]["start"] > secs - 0.5:
         last -= 1   # longer than a Short may be: end a line earlier
@@ -4928,8 +4938,7 @@ def _teaser_window(vid: int, proj: Path, cfg: dict, secs: int, title: str) -> tu
         last += 1   # too short to carry anything: take the next line too
     t0 = max(0.0, items[first]["start"] - 0.12)   # the hook from its first syllable: no silence before it
     length = min(float(secs), end(last) + 0.35 - t0)   # and the last word whole, with a breath
-    hook = re.sub(r"\s+", " ", str(got.get("hook") or "")).strip().strip('"\u201c\u201d')[:70]
-    return t0, length, str(got.get("why") or "")[:200], hook
+    return t0, length
 
 
 # The Short's layout, in its 1080 x 1920 frame. YouTube lays its own controls over a Short - the channel, the description
@@ -5069,6 +5078,18 @@ def cut_teaser(vid: int) -> dict:
     # words at its edges stay whole)
     # the lines said in it, large and lit word by word, in the band under the picture; the long video's own small
     # subtitles at the bottom of its picture are cut off so the words are not shown twice
+    db.log(vid, f"Cắt Shorts {length:.0f} giây " + (f"từ phút {int(t0 // 60)}:{int(t0 % 60):02d} (AI chọn: {why})" if t0 > 0.5 else "từ đầu tập") + (f", hook: \"{hook}\"" if hook else "") + "...")
+    _cut_vertical(proj, cfg, src, t0, length, headline, cta, "teaser.mp4")
+    info = {"headline": headline, "t0": round(t0, 2), "length": round(length, 2), "at": time.time(), "of": (proj / "final.mp4").stat().st_mtime}
+    db.update_video(vid, meta={**db.get_video(vid)["meta"], "teaser_cut": info})
+    return info
+
+
+def _cut_vertical(proj: Path, cfg: dict, src: Path, t0: float, length: float, headline: str, cta: str, out: str) -> None:
+    """t0..t0+length of `src` as a vertical Short (1080 x 1920): the picture in the middle over a blurred copy of itself,
+    the headline above, the lines below lit word by word, the call to the full episode at the end."""
+    from .proc import run
+
     burned = cfg.get("subtitle_enabled", True) and src.name == "final.mp4"
     events = []
     if (proj / "subs.json").exists():
@@ -5077,12 +5098,79 @@ def cut_teaser(vid: int) -> dict:
     keep = "crop=iw:ih*0.78:0:0," if burned and events and caps else ""
     vf = ("[0:v]split=2[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=28:3,eq=brightness=-0.22[bg];"
           f"[b]{keep}scale=1080:{TEASER['pic_h']}:force_original_aspect_ratio=decrease,setsar=1[fg];[bg][fg]overlay=(W-w)/2:{TEASER['pic_y']}+({TEASER['pic_h']}-h)/2{caps}[v]")
-    db.log(vid, f"Cắt Shorts {length:.0f} giây " + (f"từ phút {int(t0 // 60)}:{int(t0 % 60):02d} (AI chọn: {why})" if t0 > 0.5 else "từ đầu tập") + (f", hook: \"{hook}\"" if hook else "") + "...")
     run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{t0:.2f}", "-t", f"{length:.2f}", "-i", str(src), "-filter_complex", vf, "-map", "[v]", "-map", "0:a?",
-         "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "teaser.mp4"], cwd=proj, timeout=900)
-    info = {"headline": headline, "t0": round(t0, 2), "length": round(length, 2), "at": time.time(), "of": (proj / "final.mp4").stat().st_mtime}
-    db.update_video(vid, meta={**db.get_video(vid)["meta"], "teaser_cut": info})
-    return info
+         "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out], cwd=proj, timeout=900)
+
+
+def more_shorts(vid: int, full_id: str, publish_at: str | None = None) -> int:
+    """The channel's further Shorts (shorts_count, the owner for Đèn Dầu 2026-12-13: "cái nào cũng cắt 3 short"): each
+    from another strong stretch the AI picks, never overlapping one already cut, posted like the first with the way to
+    the full episode in its description and in a comment. Kept in meta shorts_more, so a retry makes only what is
+    missing. Returns how many were posted now."""
+    v = db.get_video(vid)
+    ch = db.get_channel(v["channel_id"])
+    cfg = _publish_cfg(ch["config"], v)
+    want = max(1, min(5, int(cfg.get("shorts_count") or 1))) - 1
+    have = list(v["meta"].get("shorts_more") or [])
+    proj = project_dir(vid)
+    if len(have) >= want or not (proj / "subs.json").exists() or not script.has_key():
+        return 0
+    items = _sentences(json.loads((proj / "subs.json").read_text(encoding="utf-8")))
+    secs = max(20, min(59, int(cfg.get("shorts_seconds") or 50)))
+    lo = max(20.0, secs * 0.6)
+    cut = v["meta"].get("teaser_cut") or {}
+    used = [(float(cut.get("t0") or 0), float(cut.get("t0") or 0) + float(cut.get("length") or 0))] if cut else []
+    used += [(x["t0"], x["t0"] + x["length"]) for x in have]
+    clean = proj / "teaser_src.mp4"
+    src = clean if clean.exists() else proj / "final.mp4"
+    title = (v["title"] or "")[:80]
+    lang = cfg.get("language") or "vi"
+    cta = languages.text(lang, "teaser_cta")
+    made = 0
+    while len(have) < want:
+        free = lambda it: all(it["start"] + it["dur"] <= a - 1 or it["start"] >= b + 1 for a, b in used)  # noqa: E731
+        blocks, cur = [], []
+        for it in items:
+            if free(it):
+                cur.append(it)
+            elif cur:
+                blocks.append(cur)
+                cur = []
+        blocks += [cur] if cur else []
+        blocks = [b for b in blocks if b[-1]["start"] + b[-1]["dur"] - b[0]["start"] >= lo]
+        if not blocks:
+            db.log(vid, "Shorts: không còn đoạn nào đủ dài mà chưa cắt.")
+            break
+        block = max(blocks, key=lambda b: b[-1]["start"] + b[-1]["dur"] - b[0]["start"])
+        with llm.channel(cfg):
+            got = script.pick_teaser(block, lo, float(secs), title, languages.get(lang)["name"])
+        first, last = int(got.get("first", -1)), int(got.get("last", -1))
+        if not (0 <= first <= last < len(block)):
+            first, last = 0, len(block) - 1
+        t0, length = _fit_run(block, first, last, secs, lo)
+        hook = re.sub(r"\s+", " ", str(got.get("hook") or "")).strip().strip('"\u201c\u201d')[:70] or title
+        k = len(have) + 2
+        out = f"short{k}.mp4"
+        db.log(vid, f"Cắt Short thứ {k} ({length:.0f} giây từ phút {int(t0 // 60)}:{int(t0 % 60):02d}), hook: \"{hook}\"...")
+        _cut_vertical(proj, cfg, src, t0, length, hook, cta, out)
+        desc = f"{cta.rstrip(' »')}: https://youtu.be/{full_id}\n{title}\n\n{_whole_sentences(v['meta'].get('description') or '', 600)}\n\n#shorts"
+        sid = youtube.upload(ch["id"], proj / out, f"{hook} #shorts"[:100], desc, v["meta"].get("tags", [])[:10], cfg, publish_at, None, None,
+                             lambda m, k=k: db.log(vid, f"Short {k}: {m}"), lambda f: None)
+        entry = {"id": sid, "t0": round(t0, 2), "length": round(length, 2), "headline": hook}
+        if cfg.get("teaser_comment") is not False:
+            try:
+                link = f"https://youtu.be/{full_id}"
+                own = str(cfg.get("teaser_comment_text") or "").strip()
+                text = (own.replace("{link}", link) if "{link}" in own else f"{own} {link}") if own else {"vi": f"Cảm ơn bạn đã xem! Tập đầy đủ ở đây nhé 👉 {link}"}.get(lang, f"{cta.rstrip(' »')}: {link}")
+                entry["comment_id"] = youtube.post_comment(ch["id"], sid, text)
+            except Exception as e:  # noqa: BLE001 - the Short stands without it
+                db.log(vid, f"Short {k}: chưa đăng được bình luận dẫn về tập ({str(e)[:160]}).")
+        have.append(entry)
+        used.append((t0, t0 + length))
+        db.update_video(vid, meta={**db.get_video(vid)["meta"], "shorts_more": have})
+        db.log(vid, f"Đã đăng Short thứ {k}: https://youtube.com/shorts/{sid}")
+        made += 1
+    return made
 
 
 def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:

@@ -73,6 +73,38 @@ class AudioStory(unittest.TestCase):
         self.assertEqual(args[args.index("-i") + 1], str(proj / "teaser_src.mp4"))
         self.assertNotIn("crop=iw:ih*0.78", " ".join(args))
 
+    def test_further_shorts_never_overlap_and_are_made_once(self):
+        from app import jobs
+
+        proj = self.dir
+        subs = [[i * 5.0, i * 5.0 + 4.5, f"Câu {i}."] for i in range(120)]   # ten minutes, a sentence every 5 s
+        (proj / "subs.json").write_text(json.dumps(subs), encoding="utf-8")
+        (proj / "teaser_src.mp4").write_bytes(b"x")
+        state = {"meta": {"teaser_cut": {"t0": 290.0, "length": 58.0}, "description": "Mô tả.", "tags": []}}
+        video = lambda vid: {"id": 1, "channel_id": 55, "title": "Truyện", "meta": dict(state["meta"])}  # noqa: E731
+        upd = lambda vid, **k: state.update(meta=k["meta"]) if "meta" in k else None  # noqa: E731
+        cuts, ups = [], []
+        pick = lambda block, lo, hi, title, lang: {"first": 0, "last": len(block) - 1, "hook": f"Hook {block[0]['start']:.0f}", "why": ""}  # noqa: E731
+        with mock.patch.object(jobs.db, "get_video", side_effect=video), \
+             mock.patch.object(jobs.db, "get_channel", return_value={"id": 55, "config": {"language": "vi", "shorts_count": 3, "shorts_seconds": 59}}), \
+             mock.patch.object(jobs.db, "update_video", side_effect=upd), mock.patch.object(jobs.db, "log"), \
+             mock.patch.object(jobs, "project_dir", return_value=proj), mock.patch.object(jobs.script, "has_key", return_value=True), \
+             mock.patch.object(jobs.script, "pick_teaser", side_effect=pick), \
+             mock.patch.object(jobs, "_cut_vertical", side_effect=lambda proj, cfg, src, t0, length, *a: cuts.append((t0, t0 + length, src.name))), \
+             mock.patch.object(jobs.youtube, "upload", side_effect=lambda *a, **k: ups.append(a[3]) or f"S{len(ups)}"), \
+             mock.patch.object(jobs.youtube, "post_comment", return_value="C"):
+            self.assertEqual(jobs.more_shorts(1, "FULL"), 2)
+            self.assertEqual(jobs.more_shorts(1, "FULL"), 0)   # a retry makes nothing twice
+        self.assertEqual(len(cuts), 2)
+        spans = [(290.0, 348.0)] + [(a, b) for a, b, _ in cuts]
+        for i, (a, b) in enumerate(spans):
+            self.assertLessEqual(b - a, 59.0)
+            for c, d in spans[i + 1:]:
+                self.assertTrue(b <= c or d <= a, spans)
+        self.assertTrue(all(n == "teaser_src.mp4" for _, _, n in cuts))
+        self.assertTrue(all("https://youtu.be/FULL" in d for d in ups))
+        self.assertEqual([x["id"] for x in state["meta"]["shorts_more"]], ["S1", "S2"])
+
 
 if __name__ == "__main__":
     unittest.main()
