@@ -238,6 +238,39 @@ def test_fault_and_prompt_fix():
     assert s["prompt"]["motion"] == old["motion"], "an empty rewrite keeps the old prompt"
 
 
+def test_loudness_keeps_every_sample():
+    """The episode's sound is levelled on its own and comes out as long as it went in: no run of it dropped."""
+    import wave
+
+    import numpy as np
+
+    d = Path(tempfile.mkdtemp())
+    try:
+        sr, secs = 48000, 20
+        t = np.arange(sr * secs) / sr
+        x = (0.2 * np.sin(2 * np.pi * 220 * t) * (1 + 0.8 * np.sin(2 * np.pi * 0.3 * t))).astype(np.float32)
+        x[sr * 5: sr * 8] = 0   # a quiet stretch, as under a still with no line
+        with wave.open(str(d / "in.wav"), "wb") as w:
+            w.setnchannels(2); w.setsampwidth(2); w.setframerate(sr)
+            w.writeframes((np.repeat(x[:, None], 2, axis=1) * 32767).astype(np.int16).tobytes())
+        tlrender.loudness(d / "in.wav", d / "out.wav", -14)
+        with wave.open(str(d / "out.wav")) as w:
+            assert w.getframerate() == sr and w.getnchannels() == 2
+            assert abs(w.getnframes() - sr * secs) <= sr // 50, w.getnframes()
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def test_short_hook_wraps():
+    """A long hook is broken into lines that fit the tall frame, none lost."""
+    from app import config
+
+    font = config.DATA / "fonts" / "BeVietnamPro-Bold.ttf"
+    hook = "Nhà trai nói gì mà cả làng đồn từ hôn?"
+    lines = tlrender.hook_lines(hook, font, 78, 1080 * 0.86)
+    assert len(lines) >= 2 and " ".join(lines) == hook
+
+
 def test_finish_follows_the_channel():
     """A new timeline burns subtitles and puts the badge on when its channel has them on (Tập 5 went out bare)."""
     from app import db
@@ -254,7 +287,7 @@ def test_finish_follows_the_channel():
 
 if __name__ == "__main__":
     try:
-        for f in (test_build_from_script, test_versions_and_verdicts, test_picture_tools, test_export_and_preview, test_editing_rows, test_layers_subs_short, test_fault_and_prompt_fix, test_finish_follows_the_channel, test_api_serves_only_its_files):
+        for f in (test_build_from_script, test_versions_and_verdicts, test_picture_tools, test_export_and_preview, test_editing_rows, test_layers_subs_short, test_fault_and_prompt_fix, test_loudness_keeps_every_sample, test_short_hook_wraps, test_finish_follows_the_channel, test_api_serves_only_its_files):
             f()
             print("PASS", f.__name__)
     finally:

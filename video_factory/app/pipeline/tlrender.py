@@ -112,6 +112,25 @@ def _zoompan(motion: str, n: int, W: int, H: int, fps: int) -> str:
             f":d={n}:s={W}x{H}:fps={fps}")
 
 
+def loudness(src: Path, dst: Path, lufs: float) -> None:
+    """src brought to `lufs` (true peak -1.5 dB) in two passes, measured then corrected in one linear gain (render.mix's
+    way), written as a 48 kHz stereo wav whose samples run without a gap."""
+    ff = config.find_tool("ffmpeg") or "ffmpeg"
+    target = f"I={lufs}:TP=-1.5:LRA=11"
+    r = subprocess.run([ff, "-hide_banner", "-nostats", "-i", str(src), "-af", f"loudnorm={target}:print_format=json", "-f", "null", "-"],
+                       capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    norm = f"loudnorm={target}"
+    try:
+        m = json.loads(r.stderr[r.stderr.rindex("{"): r.stderr.rindex("}") + 1])
+        if all(float(m[k]) not in (float("inf"), float("-inf")) for k in ("input_i", "input_tp", "input_lra", "input_thresh")):
+            norm += (f":measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}"
+                     f":measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true")
+    except (ValueError, KeyError):
+        pass   # one pass then
+    _ff(["-i", str(src), "-af", f"aformat=sample_fmts=fltp:channel_layouts=stereo,{norm},aresample=48000,asetpts=N/SR/TB",
+         "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(dst)])
+
+
 def _seg(s: dict, doc: dict, d: Path, W: int, H: int, fps: int) -> Path:
     """One shot cut to its whole frames, W x H at fps, with its own sound (silence for a picture); a shot of two
     layers gets its upper one laid over, where and as big as the owner placed it, the sound from the clip. Kept by
@@ -149,14 +168,19 @@ def _cut(s: dict, doc: dict, d: Path, W: int, H: int, fps: int, layer: tuple | N
     """One layer of a shot cut to its whole frames (tag: "" a one-layer shot, "b" / "t" the bottom / top of two)."""
     parts = _parts(s, doc, layer)
     own = (s.get("sound") or {}).get("own", True)
-    key = _sig([p.get("file") or p.get("image") or "" for p in parts], [p.get("asrc") or "" for p in parts], parts, own, W, H, fps, 4)
+    # the last number is the cut's recipe: 5 since stills zoom on a 4x canvas (a clip's cut did not change, so stays 4)
+    key = _sig([p.get("file") or p.get("image") or "" for p in parts], [p.get("asrc") or "" for p in parts], parts, own, W, H, fps,
+               5 if any(p.get("image") for p in parts) else 4)
     name = f"{s['id']}{'_' + tag if tag else ''}"
     dst = d / f"{name}_{key}.mp4"
     if dst.exists():
         return dst
     _drop_old(d, name)
     tmp = []
-    big = f"{W * 2}:{H * 2}"
+    # zoompan crops at whole pixels of its input: on a 2x canvas a slow zoom stepped half an output pixel at a time and the
+    # picture shook (owner, 2026-12-13); on a 4x canvas (3x above 1080p) a step is a quarter pixel, as render.scene_clip does
+    up = 4 if max(W, H) <= 1920 else 3
+    big = f"{W * up}:{H * up}"
     for j, p in enumerate(parts):
         t = d / f"_tmp_{name}_{j}.mp4"
         n = max(1, round(float(p["dur"]) * fps))
@@ -165,7 +189,7 @@ def _cut(s: dict, doc: dict, d: Path, W: int, H: int, fps: int, layer: tuple | N
             _ff(["-f", "lavfi", "-i", f"color=c=black:s={W}x{H}:r={fps}", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v", "-map", "1:a", "-pix_fmt", "yuv420p", *enc])
         elif p.get("image"):   # a slow push-in, 1.0 -> 1.06, centred
             _ff(["-loop", "1", "-i", str(p["image"]), "-f", "lavfi", "-t", f"{n / fps:.4f}", "-i", "anullsrc=r=48000:cl=stereo", "-filter_complex",
-                 f"[0]scale={big}:force_original_aspect_ratio=increase,crop={big},{_zoompan(p.get('motion') or 'push_in', n, W, H, fps)},setsar=1,format=yuv420p[v]",
+                 f"[0]scale={big}:force_original_aspect_ratio=increase:flags=lanczos,crop={big},{_zoompan(p.get('motion') or 'push_in', n, W, H, fps)},setsar=1,format=yuv420p[v]",
                  "-map", "[v]", "-map", "1:a", *enc])
         else:
             gain = float(p.get("gain", 1.0)) if own else 0.0
@@ -515,8 +539,11 @@ def export(vid: int, log=print, tick=lambda f: None, start: float | None = None,
         graph.append(f"[{k}:v]scale=-1:{max(8, round(H * float(wm['h'])))},format=rgba,colorchannelmixer=aa={float(wm['opacity']):.2f}[wm]")
         graph.append(f"{cur}[wm]overlay={round(W * float(wm['x']))}:{round(H * float(wm['y']))}:shortest=1[b0]"); cur = "[b0]"
         k += 1
-    loud = float(doc["finish"].get("loud") or -14)
-    afc = f"[1:a]aformat=sample_fmts=fltp:channel_layouts=stereo,loudnorm=I={loud}:TP=-1.5:LRA=11,aresample=48000,aformat=channel_layouts=stereo[a]"
+    # the sound brought to its loudness on its own, before the picture: loudnorm inside the picture's filter graph dropped
+    # ~3 s runs of sound all through the episode (32 holes in Tập 5, owner 2026-12-13)
+    loudness(out_d / f"_{name}_mix.wav", out_d / f"_{name}_loud.wav", float(doc["finish"].get("loud") or -14))
+    inputs[3] = f"_{name}_loud.wav"
+    afc = "[1:a]anull[a]"
     trim = ["-ss", f"{start - t0:.3f}", "-t", f"{end - start:.3f}"] if preview else []
     if not graph and not preview:   # nothing over the cut: the picture is copied as it is
         _ff([*inputs, "-filter_complex", afc, "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest",
@@ -578,6 +605,24 @@ def fcpxml(doc: dict, shots: list[dict], segs: list[Path], f: Path, lufs: float,
                  + "".join(clips) + "</spine></sequence></project></event></library>\n</fcpxml>\n", encoding="utf-8")
 
 
+def hook_lines(text: str, font: Path, size: int, width: float) -> list[str]:
+    """A Short's hook broken at spaces into lines no wider than `width` pixels in that font (at most 3)."""
+    from PIL import ImageFont
+
+    try:
+        f = ImageFont.truetype(str(font), size)
+        wide = f.getlength
+    except OSError:
+        wide = lambda t: len(t) * size * 0.55   # noqa: E731 - no font file: a rough width
+    lines: list[str] = []
+    for w in text.split():
+        if lines and wide(lines[-1] + " " + w) <= width:
+            lines[-1] += " " + w
+        else:
+            lines.append(w)
+    return lines[:3]
+
+
 def short(vid: int, start: float, end: float, mode: str = "crop", x: float = 0.5, hook: str = "", log=print, tick=lambda f: None) -> dict:
     """A YouTube Short from the stretch start..end: 1080x1920, the picture cropped to the tall frame around `x` (0 left
     .. 1 right) or (mode "fit") whole in the middle over a blurred copy of itself; subtitles larger, in short cues, in
@@ -605,12 +650,15 @@ def short(vid: int, start: float, end: float, mode: str = "crop", x: float = 0.5
         graph.append(f"{cur}ass=_short.ass:fontsdir='{fonts}'[s0]"); cur = "[s0]"
     if hook.strip():
         font = config.DATA / "fonts" / "BeVietnamPro-Bold.ttf"
-        (out_d / "_hook.txt").write_text(hook.strip(), encoding="utf-8")
         fnt = ""
         if font.exists():
             shutil.copyfile(font, out_d / "_font.ttf"); fnt = "fontfile=_font.ttf:"
-        graph.append(f"{cur}drawtext={fnt}textfile=_hook.txt:fontcolor=white:fontsize=78:box=1:boxcolor=black@0.55:boxborderw=24:"
-                     f"x=(w-tw)/2:y=h*0.12:enable='lt(t,3)'[h0]"); cur = "[h0]"
+        # the hook in as many centred lines as it needs: one drawtext never wraps, and a long question ran off both
+        # sides of the 1080-wide frame (owner, 2026-12-13)
+        for n, line in enumerate(hook_lines(hook, font, 78, W * 0.86)):
+            (out_d / f"_hook{n}.txt").write_text(line, encoding="utf-8")
+            graph.append(f"{cur}drawtext={fnt}textfile=_hook{n}.txt:fontcolor=white:fontsize=78:box=1:boxcolor=black@0.55:boxborderw=20:"
+                         f"x=(w-tw)/2:y=h*0.10+{n * 118}:enable='lt(t,3)'[h{n}]"); cur = f"[h{n}]"
     mark = badge(doc)
     if mark:
         shutil.copyfile(mark, out_d / "_badge.png")
