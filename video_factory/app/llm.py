@@ -655,11 +655,17 @@ def _work_dir(images: list[Path]) -> Path:
 
 
 # --- Claude Code CLI ----------------------------------------------------------
+CLI_MIN_OUT = 32000   # the Claude Code CLI's answer cap is a ceiling for the whole run, not a length to aim at
+
+
 def _ask_claude_code(system: str, prompt: str, schema: dict, model: str, images: list[Path], max_tokens: int = 32000) -> dict:
     exe = _exe("claude")
     # the CLI keeps its own cap on an answer's length, not the call's max_tokens: raised to the largest asked for (a
     # cap only - an answer ends when it is done). The director's plan of an episode part asks for 50000 (owner, 2026-12-07)
-    want = max(int(max_tokens or 0), int(os.environ.get("CLAUDE_CODE_MAX_OUTPUT_TOKENS") or 0))
+    # Never below CLI_MIN_OUT: a call asking for 4000 in a freshly started app set the cap to 4000, and an outline a
+    # little longer failed outright ("response exceeded the 4000 output token maximum", Tập 6, 2026-12-13) where the
+    # API would only have trimmed it
+    want = max(CLI_MIN_OUT, int(max_tokens or 0), int(os.environ.get("CLAUDE_CODE_MAX_OUTPUT_TOKENS") or 0))
     os.environ["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = str(want)
     if not exe:
         raise LLMError(available("claude_code")[1])
