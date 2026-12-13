@@ -21,8 +21,19 @@ from pathlib import Path
 from .. import config, db
 
 VERSION = "v27.0"
-SCOPES = ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "pages_read_user_content", "pages_manage_engagement",
-          "read_insights", "ads_management", "ads_read", "pages_manage_ads"]
+PAGE_SCOPES = ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "pages_read_user_content", "pages_manage_engagement",
+               "read_insights"]
+ADS_SCOPES = ["ads_management", "ads_read", "pages_manage_ads"]
+SCOPES = PAGE_SCOPES + ADS_SCOPES
+
+
+def scopes_for(cid: int) -> list[str]:
+    """What the login asks for: the Page's permissions, and the ads' only for a channel that boosts (an ad account set or
+    boosting on). A Meta app made for the "Manage everything on your Page" use case has no ads permissions, and asking
+    for them fails the whole login with "Invalid Scopes" (owner, 2026-12-13)."""
+    cfg = (db.get_channel(cid) or {}).get("config") or {}
+    ads = bool(str(cfg.get("fb_ad_account") or "").strip()) or str(cfg.get("fb_boost") or "off") != "off"
+    return PAGE_SCOPES + (ADS_SCOPES if ads else [])
 _pending: dict[str, dict] = {}  # login state -> {"cid", "at", "user_token", "expires", "pages"}
 
 
@@ -174,7 +185,7 @@ def auth_url(cid: int) -> str:
         raise FacebookError("Chưa nhập App ID và App Secret của ứng dụng Meta (trang Cài đặt), hoặc dùng cách dán token.")
     state = secrets.token_urlsafe(18)
     _pending[state] = {"cid": cid, "at": time.time()}
-    q = urllib.parse.urlencode({"client_id": app_id, "redirect_uri": _redirect(), "state": state, "scope": ",".join(SCOPES), "response_type": "code"})
+    q = urllib.parse.urlencode({"client_id": app_id, "redirect_uri": _redirect(), "state": state, "scope": ",".join(scopes_for(cid)), "response_type": "code"})
     return f"https://www.facebook.com/{VERSION}/dialog/oauth?{q}"
 
 
