@@ -8,6 +8,9 @@ import wave
 from pathlib import Path
 from unittest import mock
 
+import subprocess
+
+from app import config
 from app.pipeline import audiostory as AS
 
 
@@ -110,3 +113,35 @@ class AudioStory(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MusicAndPicture(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_music_sits_under_the_voice(self):
+        ff = config.find_tool("ffmpeg")
+        subprocess.run([ff, "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=220:d=12", "-af", "volume=0.5", "-ar", "48000", "-ac", "2",
+                        str(self.dir / "narration.wav")], check=True)
+        music = self.dir / "music.wav"
+        subprocess.run([ff, "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=660:d=5", "-ar", "44100", str(music)], check=True)
+        mix = AS._with_music(self.dir, music, 12.0, ff, 0)
+        self.assertAlmostEqual(AS._seconds(mix), 12.0, delta=0.2)      # as long as the voice: the 5 s track looped
+        self.assertFalse((self.dir / "_music_turn.wav").exists())
+
+    def test_music_file_and_loop_mode(self):
+        with mock.patch.object(config, "DATA", self.dir):
+            self.assertIsNone(AS.music_file(9))
+            (self.dir / "channels" / "9").mkdir(parents=True)
+            (self.dir / "channels" / "9" / "music.mp3").write_bytes(b"x")
+            self.assertEqual(AS.music_file(9).name, "music.mp3")
+        from PIL import Image
+        bg = self.dir / "background.png"
+        Image.new("RGB", (64, 36), (10, 20, 40)).save(bg)
+        bg.with_suffix(".json").write_text('{"mode": "free"}', encoding="utf-8")
+        with mock.patch.object(AS, "_loop_free") as free, mock.patch.object(AS.subprocess, "run"):
+            AS.make_loop(bg, self.dir / "loop.mp4", self.dir / "_frames")
+        free.assert_called_once()

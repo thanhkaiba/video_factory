@@ -36,6 +36,19 @@ BREATH = 0.3                   # and between two parts of one paragraph
 PART_CHARS = 250
 DEFAULT_VOICE = "650OdfTU3yEYxJJsEO0f"   # "Minh An - Warm & Soothing Storyteller" (Voice Library), close to the source's voice
 DEFAULT_MODEL = "eleven_flash_v2_5"
+MUSIC_LUFS = -35.0             # the channel's lullaby under the voice (read at -20): soft, there all along
+# the light and framing of each story's picture, one picked at random per video (owner 2026-12-14: "random ảnh nền cho
+# video các tập" - every story its own picture, not the same window again)
+LOOKS = (
+    "seen from inside a dark room through an open wooden window, an oil lamp glowing on the sill at the lower left",
+    "a wide quiet landscape under a deep night sky full of stars, one small warm light far away",
+    "a cosy corner of an old room at night, a candle on a small table at the lower left",
+    "under a full moon behind thin clouds, its silver light on everything",
+    "in gentle rain at night, a paper lantern glowing at the lower left",
+    "in softly falling snow at night, a lantern glowing at the lower left",
+    "at the blue hour just after dusk, the first stars coming out",
+    "by a still lake at night, the moon and a few stars reflected in the water",
+)
 # where things are on the channel's picture, as fractions of it (its window panes, the lamp's flame): the repainted
 # background keeps the same layout, so the snow and the glow fall in the same places
 PANES = [(0.066, 0.0, 0.190, 0.296), (0.206, 0.0, 0.310, 0.318), (0.068, 0.348, 0.194, 0.783), (0.211, 0.362, 0.322, 0.766)]
@@ -149,9 +162,9 @@ def write_meta(paras: list[str], source: dict, ch: dict, lang_name: str) -> dict
         "emphasis). `story_title`: the story's own name. `description`: 2-3 short paragraphs - a warm line to the "
         "listener, what the story is about without its ending, the channel in one line, and that the story is "
         "translated and retold from Chinese. `tags`: 10-15 search phrases. `hashtags`: 4-6. `thumbnail_lines`: the story's "
-        "name in 2-3 short lines for the thumbnail. `scene`: in ENGLISH, one or two sentences for what is seen through "
-        "an old wooden window at night that belongs to THIS story (its place, season, weather, one or two of its "
-        "objects on the sill beside an oil lamp) - calm and sleepy, no people, no text."
+        "name in 2-3 short lines for the thumbnail. `scene`: in ENGLISH, one or two sentences for a calm place at night "
+        "that belongs to THIS story (its setting, season, weather, one or two of its objects) - sleepy, no people, no "
+        "text."
     )
     text = "\n\n".join(paras)
     with llm.channel(cfg):
@@ -162,31 +175,43 @@ def write_meta(paras: list[str], source: dict, ch: dict, lang_name: str) -> dict
 
 
 # ------------------------------------------------------------------------------------------------ 3. the background
-def background(cid: int, cfg: dict, scene: str, out: Path, log=print) -> Path:
-    """This story's picture: the channel's own repainted on Flow (free Edit) with what this story shows through its
-    window; the channel's picture as it is when Flow cannot draw it."""
+def background(cid: int, cfg: dict, scene: str, out: Path, log=print, seed: int = 0) -> Path:
+    """This story's own picture (background.png), drawn on Flow (free Edit) in the channel picture's style with a light
+    and framing picked at random (LOOKS); the channel's picture as it is when Flow cannot draw it. background.json
+    says which: "free" (any composition) or "window" (the channel's window, whose panes and lamp make_loop knows)."""
     from PIL import Image
 
     base = base_picture(cid)
     if base is None:
         raise AudioStoryError("Kênh chưa có ảnh nền (data/channels/<id>/background.png).")
+    mode = "window"
     if scene.strip() and cfg.get("flow_url"):
         from .. import flowdraw, picfix
 
-        words = ("Repaint this picture keeping EXACTLY its composition, soft watercolour style, colours and darkness: the "
-                 "same wooden window in the same place, the same brass oil lamp glowing on the sill at the lower left, the "
-                 "whole right half dark, plain and empty. Change only what is seen through the window panes and add one or "
-                 f"two small objects on the sill beside the lamp, for this story: {scene.strip()} Gentle falling snow or "
-                 "night sky through the glass, no people, no text, no letters.")
+        look = random.Random(seed).choice(LOOKS)
+        words = ("Paint a NEW picture in exactly the soft watercolour style, brushwork, colours and darkness of this "
+                 "reference - but a different place and composition: do not copy its window, sill or lamp. "
+                 f"The place: {scene.strip()} Framing and light: {look}. Calm, dim and sleepy, a few small warm lights "
+                 "against deep blue night. Keep the WHOLE right half of the picture dark, plain and empty (night sky, "
+                 "a dark wall or deep shadow, nothing in it); every detail in the left half. No people, no text, no "
+                 "letters, no frame.")
         try:
             raw = out.with_name("background_flow.png")
             flowdraw.draw(cid, cfg, words, 2720, 1530, raw, refs=[base], log=log)
             picfix.unmark(raw, out, (2720, 1530))
-            return out
+            mode = "free"
         except Exception as e:  # noqa: BLE001 - the channel's own picture is always there
             log(f"Flow chưa vẽ được nền cho truyện này ({str(e)[:160]}); dùng ảnh nền của kênh.")
-    Image.open(base).convert("RGB").save(out)
+    if mode == "window":
+        Image.open(base).convert("RGB").save(out)
+    out.with_suffix(".json").write_text(json.dumps({"mode": mode}), encoding="utf-8")
     return out
+
+
+def music_file(cid: int) -> Path | None:
+    """The channel's lullaby (data/channels/<id>/music.mp3|wav|m4a), played softly under every story; None: no music."""
+    folder = config.DATA / "channels" / str(cid)
+    return next((folder / f"music{x}" for x in (".mp3", ".wav", ".m4a") if (folder / f"music{x}").exists()), None)
 
 
 # ------------------------------------------------------------------------------------------------ 4. the voice
@@ -312,12 +337,48 @@ def write_ass(subs: list[list], out: Path, font: str = "Palatino Linotype") -> N
     out.write_text("\n".join(rows), encoding="utf-8-sig")
 
 
+def _loop_free(img0, frames: Path, seed: int) -> None:
+    """A picture of any composition: a slow breathing push-in and a few warm motes drifting on the left, every
+    movement a whole number of turns in LOOP seconds so the loop joins seamlessly."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    rnd = random.Random(seed)
+    motes = [(rnd.uniform(0.04, 0.5) * W, rnd.uniform(0.1, 0.92) * H, rnd.uniform(1.2, 2.6), rnd.uniform(12, 40), rnd.uniform(8, 30),
+              rnd.choice([1, 1, 2]), rnd.uniform(0, 6.28), rnd.randint(60, 150)) for _ in range(36)]
+    warm = Image.new("RGB", (W, H), (255, 214, 150))
+    for k in range(LOOP * FPS):
+        t = k / FPS
+        z = 1.035 + 0.02 * math.sin(2 * math.pi * t / LOOP)          # 1.015 .. 1.055
+        cx, cy = W * 0.42, H * 0.5                                    # towards the picture's details, on the left
+        img = img0.transform((W, H), Image.AFFINE, (1 / z, 0, cx - cx / z, 0, 1 / z, cy - cy / z), resample=Image.BICUBIC)
+        m = Image.new("L", (W, H), 0)
+        dm = ImageDraw.Draw(m)
+        for x0, y0, r, ax, ay, n, ph, a in motes:
+            w = 2 * math.pi * n * t / LOOP + ph
+            x, y = x0 + ax * math.sin(w), y0 + ay * math.cos(w)
+            dm.ellipse((x - r, y - r, x + r, y + r), fill=int(a * (0.6 + 0.4 * math.sin(2 * w + ph))))
+        img = Image.composite(warm, img, m.filter(ImageFilter.GaussianBlur(1.4)))
+        img.save(frames / f"{k:04d}.png")
+
+
 def make_loop(bg: Path, out: Path, frames: Path, seed: int = 7) -> None:
-    """LOOP seconds that join seamlessly: snow falling behind the window panes (each flake goes round a whole number of
-    times), the lamp's glow breathing gently."""
+    """LOOP seconds that join seamlessly. The channel's window (background.json "window", or none): snow falling behind
+    the panes (each flake goes round a whole number of times), the lamp's glow breathing gently. Any other picture:
+    _loop_free."""
     from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
+    info = bg.with_suffix(".json")
+    mode = json.loads(info.read_text(encoding="utf-8")).get("mode") if info.exists() else "window"
     img0 = Image.open(bg).convert("RGB").resize((W, H), Image.LANCZOS)
+    if mode != "window":
+        shutil.rmtree(frames, ignore_errors=True)
+        frames.mkdir(parents=True)
+        _loop_free(img0, frames, seed)
+        subprocess.run([config.find_tool("ffmpeg"), "-v", "error", "-y", "-framerate", str(FPS), "-i", str(frames / "%04d.png"), "-c:v", "libx264",
+                        "-preset", "slow", "-crf", "20", "-pix_fmt", "yuv420p", "-g", str(FPS * 2), str(out)],
+                       check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        shutil.rmtree(frames, ignore_errors=True)
+        return
     pm = Image.new("L", (W, H), 0)
     dm = ImageDraw.Draw(pm)
     for x0, y0, x1, y1 in PANES:
@@ -353,8 +414,25 @@ def make_loop(bg: Path, out: Path, frames: Path, seed: int = 7) -> None:
     shutil.rmtree(frames, ignore_errors=True)
 
 
-def render(proj: Path, log=print) -> float:
-    """narration.wav, subs.json, subs.ass, final.mp4 and teaser_src.mp4 (no words) from voice/ and background.png."""
+def _with_music(proj: Path, music: Path, total: float, ff: str, flags: int) -> Path:
+    """mix.wav: the narration with the lullaby looped softly under it (MUSIC_LUFS), faded in and out at each turn of
+    the loop so its seam is a breath, not a jump, and at the story's two ends."""
+    turn = _seconds(music)
+    bed = proj / "_music_turn.wav"
+    subprocess.run([ff, "-v", "error", "-y", "-i", str(music), "-af", f"afade=t=in:d=2,afade=t=out:st={max(0.0, turn - 4):.2f}:d=4",
+                    "-ar", "48000", "-ac", "2", str(bed)], check=True, creationflags=flags)
+    mix = proj / "mix.wav"
+    subprocess.run([ff, "-v", "error", "-y", "-i", "narration.wav", "-stream_loop", "-1", "-i", bed.name, "-filter_complex",
+                    f"[1:a]atrim=0:{total:.2f},loudnorm=I={MUSIC_LUFS}:TP=-9:LRA=7,afade=t=in:d=3,afade=t=out:st={max(0.0, total - 4):.2f}:d=4[m];"
+                    "[0:a][m]amix=inputs=2:duration=first:normalize=0[a]", "-map", "[a]", "-ar", "48000", "-ac", "2", mix.name],
+                   check=True, cwd=str(proj), creationflags=flags)
+    bed.unlink(missing_ok=True)
+    return mix
+
+
+def render(proj: Path, log=print, music: Path | None = None) -> float:
+    """narration.wav, subs.json, subs.ass, final.mp4 and teaser_src.mp4 (no words) from voice/ and background.png;
+    with `music` (the channel's lullaby) softly under the voice."""
     ff = config.find_tool("ffmpeg")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     subs, total, wavs = sentences(proj / "voice")
@@ -371,15 +449,19 @@ def render(proj: Path, log=print) -> float:
     write_ass(subs, proj / "subs.ass")
     loop = proj / "loop.mp4"
     if not loop.exists():
-        log("Dựng vòng lặp hình 20 giây (tuyết rơi sau cửa sổ, ánh đèn)...")
+        log("Dựng vòng lặp hình 20 giây cho ảnh nền...")
         make_loop(proj / "background.png", loop, proj / "_frames")
+    audio = "narration.wav"
+    if music and music.exists():
+        log(f"Trộn nhạc ru của kênh ({music.name}) nhỏ dưới giọng đọc...")
+        audio = _with_music(proj, music, total, ff, flags).name
     log(f"Ghép video {total / 60:.1f} phút, {len(subs)} câu...")
     fade = f"fade=t=in:st=0:d=1.5,fade=t=out:st={total - 2:.2f}:d=2"
     common = ["-t", f"{total:.2f}", "-af", f"afade=t=out:st={total - 2:.2f}:d=2", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"]
-    subprocess.run([ff, "-v", "error", "-y", "-stream_loop", "-1", "-i", "loop.mp4", "-i", "narration.wav", "-vf", f"ass=subs.ass,{fade}",
+    subprocess.run([ff, "-v", "error", "-y", "-stream_loop", "-1", "-i", "loop.mp4", "-i", audio, "-vf", f"ass=subs.ass,{fade}",
                     "-c:v", "libx264", "-preset", "medium", "-crf", "21", "-pix_fmt", "yuv420p", "-r", str(FPS), *common, "final.mp4"],
                    check=True, cwd=str(proj), creationflags=flags)
-    subprocess.run([ff, "-v", "error", "-y", "-stream_loop", "-1", "-i", "loop.mp4", "-i", "narration.wav", "-vf", fade,
+    subprocess.run([ff, "-v", "error", "-y", "-stream_loop", "-1", "-i", "loop.mp4", "-i", audio, "-vf", fade,
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", "-r", str(FPS), *common, "teaser_src.mp4"],
                    check=True, cwd=str(proj), creationflags=flags)
     for f in (*gaps.values(), lst):

@@ -937,7 +937,7 @@ def _run_audiostory(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None
     bg = proj / "background.png"
     if not bg.exists():
         log("Vẽ nền cho truyện này trên Flow (miễn phí)...")
-        AS.background(ch["id"], cfg, sb.get("scene") or "", bg, log)
+        AS.background(ch["id"], cfg, sb.get("scene") or "", bg, log, seed=vid)
 
     # 4. the voice
     stage("voice", 0.45)
@@ -948,7 +948,7 @@ def _run_audiostory(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None
     gpu_done(vid)
     with _render_lock:
         _check(vid)
-        total = AS.render(proj, log)
+        total = AS.render(proj, log, AS.music_file(ch["id"]))
         problems = _final_check(vid, proj / "final.mp4", total, cfg, log)
     if not (proj / "thumbnail.jpg").exists():
         AS.thumbnail(bg, sb.get("thumbnail_lines") or [sb.get("story_title") or ""], proj / "thumbnail.jpg")
