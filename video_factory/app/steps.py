@@ -443,7 +443,7 @@ def needs(step: str, cfg: dict, settings: dict) -> dict:
     if step in ("images", "thumb"):
         if img == "comfyui":
             return {"kinds": ["local", "peer", "rent"], "engine": "comfyui", "api": "", "peer_job": []}
-        if img == "placeholder":
+        if img in ("placeholder", "flow"):   # flow: drawn by the Playwright tool on this machine's Chrome
             return {"kinds": ["local"], "engine": img, "api": "", "peer_job": []}
         return {"kinds": ["api"], "engine": img, "api": img, "peer_job": []}
     if step == "clips":

@@ -18,7 +18,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import blockout, cast, config, costs, db, gates, languages, layout, learn, license, llm, preflight_steps, proc, redraws, rig, sets, steps, voicedesign
+from . import blockout, cast, config, costs, db, flowdraw, gates, languages, layout, learn, license, llm, preflight_steps, proc, redraws, rig, sets, steps, voicedesign
 from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, videocheck, youtube, sfx, facebook, visref
 from .proc import media_duration, run
 
@@ -1006,7 +1006,7 @@ def _fresh_stats(ch: dict, log) -> None:
 def _sets_wanted(ch: dict, cfg: dict, sb: dict, vid: int, n: int) -> bool:
     """The owner's review stops are on and pictures are still to be drawn: the sets (sets.py) are made first."""
     backend = cfg.get("image_provider") or config.get("image_backend")
-    return (gates.on(cfg) and bool(ch.get("id")) and backend == "comfyui"   # the sets are drawn and read on ComfyUI only
+    return (gates.on(cfg) and bool(ch.get("id")) and backend in ("comfyui", "flow")   # the sets are drawn on ComfyUI or Flow only
             and any(not scene_files(vid, i)[1].exists() for i in range(n)))
 
 
@@ -1359,7 +1359,8 @@ def _sets_gates(vid: int, ch: dict, sb: dict, log, qa: bool) -> None:
     say = lambda t: db.update_video(vid, step=t)   # noqa: E731
     # the director's tests of every reference picture still to draw - characters, places, objects (app/scenetests.py):
     # the checks answer them on top of their own list
-    if (ch.get("config") or {}).get("scene_tests", True) is not False:
+    flow = flowdraw.on(ch.get("config") or {})
+    if (ch.get("config") or {}).get("scene_tests", True) is not False and not flow:   # (written by Claude: not on Flow)
         from . import scenetests
 
         try:
@@ -1370,7 +1371,7 @@ def _sets_gates(vid: int, ch: dict, sb: dict, log, qa: bool) -> None:
         except Exception as e:  # noqa: BLE001 - checked as before without them
             log(f"Chưa viết được bài kiểm tra ảnh mẫu ({str(e)[:120]}).")
     new = sets.draw_sets(ch, sb, names, log, check=lambda: _check(vid), qa=qa)
-    parts = sets.draw_parts(ch, sb, log, check=lambda: _check(vid))   # the hands and feet of the close views
+    parts = [] if flow else sets.draw_parts(ch, sb, log, check=lambda: _check(vid))   # the hands and feet of the close views (not for Flow's clips)
     items = []
 
     def told(key: str, text: str) -> str:   # the director's tests of a reference picture, as the owner reads them
@@ -1398,6 +1399,13 @@ def _sets_gates(vid: int, ch: dict, sb: dict, log, qa: bool) -> None:
                 notes.pop(k_)
         if not notes:
             return "vẽ lại ảnh bàn tay / bàn chân"
+        if flow:   # the owner's words go to Flow as they are, each view drawn again with them (no Claude rewriting the look)
+            for x, t in notes.items():
+                who = cast.find(cid, x)
+                if who:
+                    for v in sets.VIEWS:
+                        sets._draw_view(ch, sb, who, v, t)
+            return "vẽ lại bộ ảnh " + ", ".join(notes)
         old = {c["name"]: c.get("look", "") for c in cast.load(cid)}
         changed = sets.give_marks(ch, sb, [x for x in notes if x in names], log, notes=notes)
         _new_looks(sb, {x: (old.get(x, ""), (cast.find(cid, x) or {}).get("look", "")) for x in changed}, log)
@@ -1426,6 +1434,8 @@ def _sets_gates(vid: int, ch: dict, sb: dict, log, qa: bool) -> None:
             sets.note_place(ch, kind, key_, t)
         # kept for the channel's picture checks with what they were about: "no hand, no background" said of the
         # stake's own picture is no rule for a scene where someone holds it (Tập 4, 2026-12-06)
+        if flow:   # (the owner's notes kept by the Claude-written learning: not on Flow)
+            return f"vẽ lại {len(notes)} ảnh địa điểm/đồ vật"
         learn.add_owner_faults(ch, [f"Chỉ về ẢNH MẪU {'địa điểm' if k_.startswith('place:') else 'đồ vật'} "
                                     f"'{k_.partition(':')[2].split('|')[0]}' vẽ riêng (ảnh cảnh vẫn theo kịch bản): {t}" for k_, t in notes.items()])
         return f"vẽ lại {len(notes)} ảnh địa điểm/đồ vật"
@@ -3433,12 +3443,12 @@ def run_pipeline(vid: int) -> None:
     # or a GPU rented for it
     frame_off = False
     if stepwise:
-        if _sets_wanted(ch, cfg, sb, vid, n) and (cfg.get("image_provider") or config.get("image_backend")) == "comfyui":
+        if _sets_wanted(ch, cfg, sb, vid, n):
             steps.before(vid, "frame", cfg, log)
             stage("frame", 0.30)
             if sb.get("sets_key") != sets.key(sb):
                 frame_off = not _sets_take(_sets_prep(ch, sb, log, vid), sb, vid, log)
-            if not frame_off:
+            if not frame_off and not flowdraw.on(cfg):   # (the Flow way goes straight on to its pictures: owner 2026-12-13)
                 _board_gate(vid, ch, sb, log)   # the owner reads the storyboard: the result of this step
         steps.before(vid, "images", cfg, log)
 
@@ -3472,13 +3482,20 @@ def run_pipeline(vid: int) -> None:
         learn.apply(sb, learner.rules, learner.mine)
         if sb.get("learned") and any(not scene_files(vid, i)[1].exists() for i in range(n)):
             log(f"Dặn máy vẽ theo kinh nghiệm của kênh: tránh {', '.join(learn.avoids(sb))}.")
-    use_sets = _sets_wanted(ch, cfg, sb, vid, n) and img_backend == "comfyui" and not frame_off
+    use_sets = _sets_wanted(ch, cfg, sb, vid, n) and img_backend in ("comfyui", "flow") and not frame_off
     rig3d = rig.on(cfg) and use_sets   # every scene a clip made on its 3D: one picture each, no second camera position
     if use_sets:
         if prep is None and sb.get("sets_key") != sets.key(sb):
             prep = _sets_prep(ch, sb, log, vid)
         if prep is not None and not _sets_take(prep, sb, vid, log):
             use_sets = False
+    if use_sets and flowdraw.on(cfg):
+        # the Flow way (owner, 2026-12-13): the characters' and places' pictures drawn on Flow by the Playwright tool,
+        # the owner approves them, and the clips are made on Flow from them - no scene pictures here, no Claude
+        _sets_gates(vid, ch, sb, log, False)
+        steps.done(vid, "images")
+        log("Ảnh mẫu nhân vật và địa điểm đã duyệt. Bước tiếp theo: clip trên Flow (báo số credit và chờ bạn đồng ý trước).")
+        raise gates.GateStop("Ảnh mẫu đã duyệt: chờ làm clip trên Flow.")
     if use_sets:
         _board_gate(vid, ch, sb, log)   # the owner reads the storyboard before anything is drawn
         _sets_gates(vid, ch, sb, log, qa)

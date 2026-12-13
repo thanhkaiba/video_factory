@@ -2469,8 +2469,12 @@ def _gen(ch: dict, sb: dict, prompt: str, w: int, h: int, out: Path, refs: list[
         sb = {**sb, "learned": [], "ref_style": ""}
     tmp = out.with_suffix(".tmp.png")
     neg = jobs._negative(cfg, sb) + ("" if people else ", people, person, figure")
+    from . import flowdraw
+
+    if flowdraw.on(cfg):   # drawn on Google Flow by the Playwright tool (free Edit), no ComfyUI and no Claude
+        flowdraw.draw(ch["id"], cfg, jobs._full_prompt(cfg, prompt, sb, era=False, people=people), w, h, tmp, refs, person=plain)
     # on whichever ComfyUI is free, like the scenes: with the pictures on the owner's other machines ("peer") never here
-    for attempt in range(3):   # a peer that fails (out of memory, gone) is left for a while: the next try leases another
+    for attempt in range(0 if flowdraw.on(cfg) else 3):   # a peer that fails (out of memory, gone) is left for a while: the next try leases another
         try:
             with images.drawing_on():
                 images.generate(jobs._full_prompt(cfg, prompt, sb, era=False, people=people), neg, w, h, tmp, backend="comfyui", refs=refs or None)
@@ -3346,8 +3350,11 @@ def approve(ch: dict, sb: dict, names: list[str] | None = None, keys: set[str] |
 
 def note_place(ch: dict, kind: str, key: str, note: str) -> None:
     """An owner's note on a place picture (key 'place|angle') or an object (key name): drawn again with it."""
+    from . import flowdraw
+
     cid = ch["id"]
-    if not note.isascii():   # the picture model reads English: the owner's words are put into a painter's instruction
+    # (Flow's Nano Banana reads the owner's Vietnamese as it is: no Claude call to translate it)
+    if not note.isascii() and not flowdraw.on(ch.get("config") or {}):   # the picture model reads English: the owner's words are put into a painter's instruction
         from .pipeline import script
 
         try:

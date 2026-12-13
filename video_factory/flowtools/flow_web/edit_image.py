@@ -125,7 +125,7 @@ def _main(argv: list[str]) -> int:
             return 1
         page.wait_for_timeout(800)
         # an edit lands as a new version in the picture's history (the column on the right)
-        HIST = "() => [...document.querySelectorAll('img')].filter(i => i.getBoundingClientRect().x > 1150 && i.getBoundingClientRect().width > 150).length"
+        HIST = "() => [...document.querySelectorAll('img')].filter(i => i.getBoundingClientRect().x > 1150 && i.getBoundingClientRect().width > 100).length"
         before = page.evaluate(HIST)
         page.get_by_role("button", name="Start generation").first.click()
         t0 = time.time()
@@ -159,7 +159,7 @@ def _main(argv: list[str]) -> int:
             page.keyboard.press("Escape")
             b64 = page.evaluate("""async () => {
                 const h = [...document.querySelectorAll('img')].filter(i => i.getBoundingClientRect().x > 1150 &&
-                    i.getBoundingClientRect().width > 150).sort((a, b) => a.getBoundingClientRect().y - b.getBoundingClientRect().y);
+                    i.getBoundingClientRect().width > 100).sort((a, b) => a.getBoundingClientRect().y - b.getBoundingClientRect().y);
                 if (!h.length) return '';
                 const r = await fetch(h[h.length - 1].currentSrc, {credentials: 'include'});
                 const buf = new Uint8Array(await r.arrayBuffer()); let s = '';
