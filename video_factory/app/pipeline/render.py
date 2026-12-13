@@ -213,6 +213,21 @@ def loudness(path: Path, seconds: float = 300.0) -> float | None:
         return None
 
 
+def level_line(src: Path, dst: Path, lufs: float = -16.0, peak: float = 0.84) -> float | None:
+    """One spoken line brought to `lufs` by a single measured gain, its peaks held under `peak` (0.84 = -1.5 dBFS);
+    48 kHz stereo 16-bit wav. Not loudnorm: on a line shorter than 3 s loudnorm runs in its dynamic mode and barely
+    lifts it (Tập 5's short narrator lines came out ~13 dB under the long ones). Returns the gain in dB, None when
+    the line could not be measured (then it is copied as it is)."""
+    import subprocess
+
+    got = loudness(src)
+    gain = max(-20.0, min(30.0, lufs - got)) if got is not None and -70 < got < 0 else None
+    af = (f"volume={gain:.2f}dB,alimiter=limit={peak}:level=false," if gain is not None else "") + "aresample=48000"
+    subprocess.run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(src), "-af", af, "-ac", "2", "-c:a", "pcm_s16le", str(dst)],
+                   check=True, capture_output=True, timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return gain
+
+
 def _dips(holds: list[tuple[float, float]] | None) -> str:
     """The music's level over time: almost nothing (30 %) under each decisive line, eased down over 0.7 s before it
     and back over 1.2 s after it. '' when there is none."""
