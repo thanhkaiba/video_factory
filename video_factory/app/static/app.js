@@ -325,8 +325,10 @@ const SEE = { frame: ["Kịch bản hình ảnh", "/board"], voice: ["Giọng", 
   clips: ["Clip", "?step=clips"], sound: ["Âm thanh", "?step=sound"], render: ["Bản ghép", "?step=final"] };
 function seeLinks(s, shown) {
   const on = shown.filter((x) => SEE[x.key] && ["done", "running"].includes(x.state));   // (a step confirmed ahead has made nothing yet)
-  if (!on.length) return "";
-  return `<nav class="sp-see" aria-label="Xem từng cảnh"><span>Xem từng cảnh:</span>${on.map((x) => `<a class="chip-link" href="#/review/${s.video}${SEE[x.key][1]}">${SEE[x.key][0]}</a>`).join("")}</nav>`;
+  // the timeline (owner, 2026-12-13): every shot, picture, clip and sound of the video in one editor, from the script on
+  const tl = `<a class="chip-link" href="/timeline/${s.video}" target="_blank" rel="noopener">🎞 Timeline</a>`;
+  if (!on.length) return s.video ? `<nav class="sp-see" aria-label="Xem từng cảnh"><span>Xem:</span>${tl}</nav>` : "";
+  return `<nav class="sp-see" aria-label="Xem từng cảnh"><span>Xem từng cảnh:</span>${tl}${on.map((x) => `<a class="chip-link" href="#/review/${s.video}${SEE[x.key][1]}">${SEE[x.key][0]}</a>`).join("")}</nav>`;
 }
 function stepsPanel(s, v) {
   const w = s.waiting, auto = !!s.auto?.on;

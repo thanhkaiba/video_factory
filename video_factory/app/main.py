@@ -4140,6 +4140,9 @@ def index():
     return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
 
 
+from . import timeline_api as _timeline_api   # noqa: E402 - the timeline page and its API (/timeline/<video>)
+
+app.include_router(_timeline_api.router)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 

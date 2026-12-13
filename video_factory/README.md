@@ -178,6 +178,9 @@ Trang **Hệ thống** liệt kê từng thành phần và có nút cài:
 
 ## Quy trình
 
+Luồng làm phim trên Google Flow, sửa lỗi bằng H3 và trang **Timeline** (xem, duyệt, sửa ảnh, xuất, đăng): xem [LUONG.md](LUONG.md).
+
+
 1. **Kênh**: tạo kênh, chọn ngôn ngữ, định dạng (video dài 16:9 hoặc Short 9:16), giọng đọc, phong cách ảnh, rồi bấm *Kết nối YouTube*.
 2. **Video**: nhập chủ đề (mỗi dòng một video), hoặc để trống và đặt số video ở ô *Thêm video AI tự chọn chủ đề*: AI sẽ tự chọn chủ đề trong các tuyến chủ đề của kênh, tránh trùng với video đã làm.
 3. **AI tìm hiểu trên web** về chủ đề đó và ghi lại các ý chính kèm nguồn, rồi **viết kịch bản** dựa trên tài liệu này, kèm tiêu đề, mô tả, từ khoá. Bạn xem và sửa được tài liệu ở màn hình duyệt (mục *Tài liệu AI đã tìm hiểu*).
