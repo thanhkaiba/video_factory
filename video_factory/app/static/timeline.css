@@ -154,3 +154,34 @@ a.dl { color: var(--acc); }
 .item.long.stale { box-shadow: inset 0 3px 0 #e07a2c, inset 0 -4px 0 var(--warn); }
 .layer.top { outline-style: dotted; }
 .it-sfx, .it-music, .it-voice { background-blend-mode: normal; }
+/* icons instead of words (2026-12-13): line icons, the meaning in each button's title */
+.ic { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; flex: 0 0 auto; }
+.ic.dim { opacity: .55; }
+.ic.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+button .lbl { margin-left: 5px; }
+button.ib, .tabs button { padding: 5px 8px; line-height: 1; }
+button.ib small, button small { opacity: .5; margin: 0 1px; }
+button.play .ic { width: 20px; height: 20px; fill: currentColor; }
+#b-play .ic, [data-play] .ic, [data-wp] .ic { fill: currentColor; }
+.chip { display: inline-flex; align-items: center; gap: 4px; }
+.chip .ic { width: 14px; height: 14px; }
+.tog { display: inline-flex; align-items: center; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; opacity: .5; }
+.tog:has(input:checked) { opacity: 1; color: var(--acc); border-color: var(--acc); }
+.mini { display: inline-flex; align-items: center; gap: 5px; }
+.mini .ic { opacity: .6; }
+.row2 .head { width: 70px; flex: 0 0 70px; }
+.row2 .head span { display: inline-flex; align-items: center; color: var(--dim); }
+.row2 .head sub { font-size: 9px; margin-left: 1px; }
+.row2 .head .ic { width: 15px; height: 15px; }
+.row2 .head button .ic { width: 13px; height: 13px; }
+.ruler { margin-left: 70px; }
+.ghost { display: flex; align-items: center; justify-content: center; }
+.ghost .ic { width: 13px; height: 13px; opacity: .45; }
+.item .st { font-weight: 700; }
+.drop { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.drop .ic { width: 20px; height: 20px; opacity: .7; }
+.tabs button .ic { width: 18px; height: 18px; }
+.warn .ic { width: 14px; height: 14px; }
+.item .ic { width: 12px; height: 12px; vertical-align: -2px; }
+.inspector h2 .ic, .drawer h2 .ic { width: 18px; height: 18px; }

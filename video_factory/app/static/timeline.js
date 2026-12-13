@@ -9,7 +9,7 @@
 (() => {
   const VID = Number(location.pathname.split("/").filter(Boolean).pop());
   const API = `/api/timeline/${VID}`;
-  const HEAD = 104;   // the rows' name column
+  const HEAD = 70;   // the rows' name column
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const mmss = (s) => { s = Math.max(0, s || 0); return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`; };
@@ -30,7 +30,8 @@
   const V = $("v"), I = $("i");
   const asrc = new Audio(); asrc.preload = "auto";   // a part drawn to another clip's sound (H3 to Flow's voices)
   const pool = new Map();                            // url -> Audio (lines, sound items)
-  const ROWS = [["ov2", "Chồng 2"], ["ov1", "Chồng 1"], ["vid", "Video"], ["pic", "Ảnh"], ["fx", "Hiệu ứng"], ["voice", "Lời"], ["sfx", "Tiếng động"], ["music", "Nhạc"]];
+  const ROWS = [["ov2", "Chồng 2 (lớp trên cùng)", "layers", "2"], ["ov1", "Chồng 1", "layers", "1"], ["vid", "Video", "film", ""], ["pic", "Ảnh", "image", ""], ["fx", "Hiệu ứng", "sparkles", ""],
+    ["voice", "Lời", "mic", ""], ["sfx", "Tiếng động", "wave", ""], ["music", "Nhạc", "music", ""]];
   const shotIx = () => Math.max(0, D.shots.findIndex((s) => s.id === sel.id));
   const curShot = () => D.shots[sel.type === "shot" ? shotIx() : shotAt(t)];
 
@@ -55,20 +56,22 @@
   function drawAll() { drawRows(); drawChips(); drawInspector(); drawWatermark(); paint(true); $("b-undo").disabled = !D.can_undo; $("b-redo").disabled = !D.can_redo; }
   function drawChips() {
     const s = D.summary;
-    $("chips").innerHTML = `<span class="chip" data-filter="all"><b>${s.shots}</b> cảnh · ${mmss(D.total)}</span><span class="chip" data-filter="noclip"><b>${s.with_clip}</b> có clip</span>` +
-      `<span class="chip" data-filter="todo"><b>${s.ok}</b> đã duyệt</span>` + (s.bad ? `<span class="chip" data-filter="bad" style="color:var(--bad)"><b>${s.bad}</b> lỗi</span>` : "") +
-      (s.stale ? `<span class="chip" data-filter="stale" style="color:var(--warn)"><b>${s.stale}</b> clip cũ</span>` : "") +
-      (D.shots.some((x) => x.long) ? `<span class="chip" data-filter="long" title="Cảnh dài hơn ${D.finish.pace_max} s"><b>${D.shots.filter((x) => x.long).length}</b> cảnh dài</span>` : "") +
-      (D.voices_ready ? "" : `<span class="chip" title="Đang chuẩn hoá độ to từng câu như bản xuất; xong thì tiếng trên trang khớp bản xuất">⏳ chuẩn bị tiếng</span>`);
+    const chip = (f, icon, n, tip, style = "") => `<span class="chip" data-filter="${f}" title="${tip}" style="${style}">${ic(icon)}<b>${n}</b></span>`;
+    $("chips").innerHTML = chip("all", "shot", s.shots, `${s.shots} cảnh · ${mmss(D.total)}`) + `<span class="chip" title="Dài">${ic("clock")}<b>${mmss(D.total)}</b></span>` +
+      chip("noclip", "film", s.with_clip, `${s.with_clip} cảnh có clip · bấm: lọc cảnh chưa có clip`) + chip("todo", "check", s.ok, `${s.ok} đã duyệt · bấm: lọc cảnh chưa duyệt`, "color:var(--ok)") +
+      (s.bad ? chip("bad", "x", s.bad, `${s.bad} cảnh bị đánh lỗi`, "color:var(--bad)") : "") +
+      (s.stale ? chip("stale", "stale", s.stale, `${s.stale} clip cũ (ảnh đã sửa sau khi quay)`, "color:var(--warn)") : "") +
+      (D.shots.some((x) => x.long) ? chip("long", "long", D.shots.filter((x) => x.long).length, `Cảnh dài hơn ${D.finish.pace_max} s`, "color:#e07a2c") : "") +
+      (D.voices_ready ? "" : `<span class="chip" title="Đang chuẩn hoá độ to từng câu như bản xuất; xong thì tiếng trên trang khớp bản xuất">${ic("spinner", "spin")}</span>`);
     $("chips").querySelectorAll("[data-filter]").forEach((c) => (c.onclick = () => { $("filter").value = c.dataset.filter; drawRows(); say("Lọc: " + $("filter").selectedOptions[0].text + ". ⏭ / N đi tới cảnh kế trong bộ lọc"); }));
   }
 
   // ------------------------------------------------------------------ the rows
   function status(s) {
-    if (s.clip && s.clip.stale) return ["stale", "clip cũ"];
+    if (s.clip && s.clip.stale) return ["stale", "⟲"];
     const k = s.layers.includes("clip") ? "clip" : "picture";
     const v = (s.ok || {})[k];
-    return v === "ok" ? ["ok", "✓"] : v === "bad" ? ["bad", "lỗi"] : ["todo", "chờ"];
+    return v === "ok" ? ["ok", "✓"] : v === "bad" ? ["bad", "✗"] : ["todo", "•"];
   }
   function shown(s) {
     const f = $("filter").value;
@@ -84,7 +87,7 @@
       // a shot sits on the row of what it shows: a clip on Video, a picture on Ảnh, both rows when it shows both (⬆
       // marks the upper layer); what it has but does not show is a faint outline, clicked to choose it
       const wide = s.dur * pxs, kind = row === "vid" ? "clip" : "picture", has = row === "vid" ? s.has_clip : s.has_picture;
-      if (!s.layers.includes(kind)) return has ? `<div class="ghost" data-ghost="${esc(s.id)}" style="${box(s.start, s.dur)}" title="${esc(s.id)}: có ${row === "vid" ? "clip" : "ảnh"} nhưng không dùng. Bấm để chọn cảnh, đổi lớp ở bảng bên phải">${wide > 50 ? (row === "vid" ? "clip" : "ảnh") + " không dùng" : ""}</div>` : "";
+      if (!s.layers.includes(kind)) return has ? `<div class="ghost" data-ghost="${esc(s.id)}" style="${box(s.start, s.dur)}" title="${esc(s.id)}: có ${row === "vid" ? "clip" : "ảnh"} nhưng không dùng. Bấm để chọn cảnh, đổi lớp ở bảng bên phải">${wide > 24 ? ic(row === "vid" ? "film" : "image") : ""}</div>` : "";
       const [st, txt] = status(s);
       const sk = row === "pic" && !(s.picture?.versions?.length);
       const upper = s.layers.length > 1 && s.layers[1] === kind;
@@ -94,12 +97,12 @@
         ${tr.lock ? "" : `<span class="h l"></span><span class="h r"></span>`}</div>`;
     }).join("");
     if (row === "ov1" || row === "ov2") return D.overlays.filter((o) => `ov${o.lane || 1}` === row).map((o) =>
-      `<div class="item it-ov${isSel("ov", o.id) ? " sel" : ""}" data-type="ov" data-id="${o.id}" data-row="${row}" style="${box(o.at, o.dur)}">${o.kind === "video" ? "🎞" : "🖼"} ${esc(o.name || o.id)}${tr.lock ? "" : `<span class="h l"></span><span class="h r"></span>`}</div>`).join("");
+      `<div class="item it-ov${isSel("ov", o.id) ? " sel" : ""}" data-type="ov" data-id="${o.id}" data-row="${row}" style="${box(o.at, o.dur)}">${ic(o.kind === "video" ? "film" : "image")} ${esc(o.name || o.id)}${tr.lock ? "" : `<span class="h l"></span><span class="h r"></span>`}</div>`).join("");
     if (row === "fx") return D.fx.map((e) =>
       `<div class="item it-fx${isSel("fx", e.id) ? " sel" : ""}" data-type="fx" data-id="${e.id}" data-row="fx" style="${box(e.at, e.dur)}">${esc(FXN[e.kind] || e.kind)}${e.text ? ": " + esc(e.text) : ""}${tr.lock ? "" : `<span class="h l"></span><span class="h r"></span>`}</div>`).join("");
     if (row === "voice") return D.voice.map((l) => `<div class="item it-voice${l.narr ? "" : " char"}" data-seek="${l.at}" style="${box(l.at, l.dur)};${waveBg(l.url, l.skip, l.full)}" title="${l.narr ? "lời dẫn" : "lời nhân vật"} · bấm để nghe từ đây"></div>`).join("");
     return D.audio.filter((e) => e.track === row).map((e) =>
-      `<div class="item it-${row}${isSel("audio", e.id) ? " sel" : ""}" data-type="audio" data-id="${e.id}" data-row="${row}" style="${box(e.at, e.len)};${waveBg(e.url, e.cut_in || 0, e.full || 0)}">${row === "music" ? "♪" : "🔊"} ${esc(e.name || e.id)} · ${Math.round(e.gain * 100)}%${tr.lock ? "" : `<span class="h l"></span><span class="h r"></span>`}</div>`).join("");
+      `<div class="item it-${row}${isSel("audio", e.id) ? " sel" : ""}" data-type="audio" data-id="${e.id}" data-row="${row}" style="${box(e.at, e.len)};${waveBg(e.url, e.cut_in || 0, e.full || 0)}">${ic(row === "music" ? "music" : "wave")} ${esc(e.name || e.id)} · ${Math.round(e.gain * 100)}%${tr.lock ? "" : `<span class="h l"></span><span class="h r"></span>`}</div>`).join("");
   }
   // a sound's waveform behind its block: the whole file's picture, shifted by the trim (full: the file's length)
   function waveBg(url, cut, full) {
@@ -107,6 +110,7 @@
     if (!p || !full) return "";
     return `background-image:url('${API}/wave?p=${p}');background-size:${full * pxs}px 100%;background-position:${-cut * pxs}px 0;background-repeat:no-repeat`;
   }
+  const FXI = { fade_in: "sun", fade_out: "eyeoff", dip: "stale", flash: "sparkles", text: "type" };
   const FXN = { fade_in: "Hiện dần", fade_out: "Tối dần", dip: "Qua đen", flash: "Chớp trắng", text: "Chữ" };
   function drawRows() {
     const W = Math.ceil(D.total * pxs) + 300;
@@ -115,13 +119,13 @@
     let r = `<div class="io" id="io"></div>`;
     for (let x = 0; x <= D.total; x += step) r += `<span style="left:${x * pxs}px">${mmss(x)}</span>`;
     $("ruler").innerHTML = r;
-    $("rows").innerHTML = ROWS.map(([k, n]) => {
+    $("rows").innerHTML = ROWS.map(([k, n, icon, sub]) => {
       const tr = D.tracks[k] || {};
-      const eye = ["voice", "sfx", "music"].includes(k) ? ["🔈", "🔇"] : ["👁", "🚫"];
+      const eye = ["voice", "sfx", "music"].includes(k) ? ["vol", "mute"] : ["eye", "eyeoff"];
       const empty = (k === "ov1" || k === "ov2") && !D.overlays.some((o) => `ov${o.lane || 1}` === k);
-      return `<div class="row2 r-${k}${empty ? " empty" : ""}${tr.lock ? " locked" : ""}${tr.hide ? " hidden" : ""}"><div class="head"><span>${n}</span>
-        <button data-tr="${k}" data-f="hide" class="${tr.hide ? "on" : ""}" title="${tr.hide ? "Đang ẩn / tắt tiếng: không xuất" : "Ẩn / tắt tiếng dòng này"}">${tr.hide ? eye[1] : eye[0]}</button>
-        ${k === "voice" ? "" : `<button data-tr="${k}" data-f="lock" class="${tr.lock ? "on" : ""}" title="${tr.lock ? "Đang khoá" : "Khoá dòng này"}">${tr.lock ? "🔒" : "🔓"}</button>`}</div>
+      return `<div class="row2 r-${k}${empty ? " empty" : ""}${tr.lock ? " locked" : ""}${tr.hide ? " hidden" : ""}"><div class="head"><span title="${n}">${ic(icon)}${sub ? `<sub>${sub}</sub>` : ""}</span>
+        <button data-tr="${k}" data-f="hide" class="${tr.hide ? "on" : ""}" title="${n}: ${tr.hide ? "đang ẩn / tắt tiếng, không xuất" : "ẩn / tắt tiếng"}">${ic(tr.hide ? eye[1] : eye[0])}</button>
+        ${k === "voice" ? "" : `<button data-tr="${k}" data-f="lock" class="${tr.lock ? "on" : ""}" title="${n}: ${tr.lock ? "đang khoá" : "khoá"}">${ic(tr.lock ? "lock" : "unlock")}</button>`}</div>
         <div class="lane" data-row="${k}" style="width:${W}px">${itemsOf(k)}</div></div>`;
     }).join("");
     $("rows").querySelectorAll("[data-tr]").forEach((b) => (b.onclick = () => edit("track", { track: b.dataset.tr, [b.dataset.f]: !D.tracks[b.dataset.tr][b.dataset.f] })));
@@ -405,7 +409,7 @@
   }
   requestAnimationFrame((n) => { last = n; loop(n); });
   function play(on = !playing) {
-    playing = on; $("b-play").textContent = on ? "⏸" : "▶";
+    playing = on; $("b-play").innerHTML = ic(on ? "pause" : "play");
     if (!on) { V.pause(); asrc.pause(); for (const a of pool.values()) a.pause(); document.querySelectorAll(".layer video").forEach((v) => v.pause()); }
     paint(true);
   }
@@ -493,7 +497,7 @@
   });
 
   // ------------------------------------------------------------------ the inspector: the selected item
-  const tabs = [["shot", "Cảnh"], ["fix", "Sửa ảnh"], ["prompt", "Prompt"]];
+  const tabs = [["shot", "Cảnh: duyệt, lớp, lời, phiên bản", "shot"], ["fix", "Sửa ảnh: xoá vật, đổi màu, sửa bằng lời, chỉnh màu", "wand"], ["prompt", "Prompt: copy cho Flow, tạo clip, vẽ ảnh", "prompt"]];
   function verStrip(s, kind) {
     const k = s[kind] || { versions: [] };
     if (!k.versions.length) return `<div class="meta">chưa có</div>`;
@@ -502,8 +506,9 @@
   }
   function verdict(s, kind) {
     const v = (s.ok || {})[kind] || "";
-    return `<div class="row"><b style="width:44px">${kind === "clip" ? "Clip" : "Ảnh"}</b><button class="ok${v === "ok" ? " on" : ""}" data-v="${kind}:ok">✓ Duyệt</button><button class="bad${v === "bad" ? " on" : ""}" data-v="${kind}:bad">✗ Lỗi</button>` +
-      (kind === "clip" && s.clip?.stale ? `<span class="warn">ảnh đã sửa sau khi quay clip này</span>` : "") + "</div>";
+    const n = kind === "clip" ? "clip" : "ảnh";
+    return `<div class="row"><span class="meta" title="${n}">${ic(kind === "clip" ? "film" : "image")}</span><button class="ok ib${v === "ok" ? " on" : ""}" data-v="${kind}:ok" title="Duyệt ${n} (A)">${ic("check")}</button><button class="bad ib${v === "bad" ? " on" : ""}" data-v="${kind}:bad" title="Đánh lỗi ${n} (R)">${ic("x")}</button>` +
+      (kind === "clip" && s.clip?.stale ? `<span class="warn" title="Ảnh đã sửa sau khi quay clip này">${ic("stale")} clip cũ</span>` : "") + "</div>";
   }
   function drawInspector() {
     if (sel.type === "audio") return drawItem(D.audio.find((x) => x.id === sel.id), "audio");
@@ -513,13 +518,14 @@
     const lines = (s.lines || []).map((l) => `<div class="line"><div class="who">${esc(l.narr ? "Lời dẫn" : l.who)} · ${(+l.at).toFixed(1)} s</div>${esc(l.text)}${l.url ? ` <a href="#" data-say="${esc(l.url)}">▶</a>` : ""}</div>`).join("") || `<div class="meta">không có lời</div>`;
     let body = "";
     if (tab === "shot") {
-      const LAY = [[["clip"], "Chỉ video", s.has_clip], [["picture"], "Chỉ ảnh", s.has_picture], [["picture", "clip"], "Video trên ảnh", s.has_clip && s.has_picture], [["clip", "picture"], "Ảnh trên video", s.has_clip && s.has_picture]];
-      const lay = `<h3>Cảnh hiện gì</h3><div class="row">${LAY.map(([L, n, ok]) => `<button data-lay="${L.join(",")}" ${ok ? "" : "disabled"} class="${s.layers.join(",") === L.join(",") ? "primary" : ""}">${n}</button>`).join("")}</div>` +
+      const LAY = [[["clip"], "Chỉ video", s.has_clip, ic("film")], [["picture"], "Chỉ ảnh", s.has_picture, ic("image")],
+        [["picture", "clip"], "Video trên ảnh", s.has_clip && s.has_picture, `${ic("film")}<small>/</small>${ic("image")}`], [["clip", "picture"], "Ảnh trên video", s.has_clip && s.has_picture, `${ic("image")}<small>/</small>${ic("film")}`]];
+      const lay = `<div class="row" title="Cảnh hiện gì">${ic("layers", "dim")}${LAY.map(([L, n, ok, i]) => `<button data-lay="${L.join(",")}" ${ok ? "" : "disabled"} title="${n}" class="ib${s.layers.join(",") === L.join(",") ? " primary" : ""}">${i}</button>`).join("")}</div>` +
         (s.layers.length > 1 ? `<p class="meta">Lớp trên (${s.top_kind === "clip" ? "video" : "ảnh"}): kéo trên khung phát để đặt chỗ, kéo góc vàng để phóng to / thu nhỏ.</p>
-          <div class="row"><span class="meta" style="width:60px">Cỡ</span><input type="range" id="top-scale" min="0.05" max="1" step="0.01" value="${s.top.scale}"><span class="meta" style="width:60px">Độ rõ</span><input type="range" id="top-op" min="0" max="1" step="0.02" value="${s.top.opacity}"></div>
-          <div class="row"><button data-topq="full">Phủ kín</button><button data-topq="tr">Góc phải trên</button><button data-topq="br">Góc phải dưới</button><button data-topq="c">Giữa</button></div>` : "") +
-        (s.layers.includes("picture") ? `<div class="row"><span class="meta">Ảnh chuyển động</span><select id="motion">${Object.entries(MOTN).map(([k, n]) => `<option value="${k}" ${s.motion === k ? "selected" : ""}>${n}</option>`).join("")}</select></div>` : "") +
-        (s.long ? `<p class="warn">Cảnh dài ${s.dur.toFixed(1)} s (quá ${D.finish.pace_max} s): cân nhắc cắt đôi (S) hoặc rút ngắn.</p>` : "");
+          <div class="row"><span title="Cỡ lớp trên">${ic("zoom", "dim")}</span><input type="range" id="top-scale" min="0.05" max="1" step="0.01" value="${s.top.scale}"><span title="Độ rõ lớp trên">${ic("eye", "dim")}</span><input type="range" id="top-op" min="0" max="1" step="0.02" value="${s.top.opacity}"></div>
+          <div class="row"><button class="ib" data-topq="full" title="Phủ kín khung">${ic("full")}</button><button class="ib" data-topq="tr" title="Góc phải trên">${ic("cornertr")}</button><button class="ib" data-topq="br" title="Góc phải dưới">${ic("cornerbr")}</button><button class="ib" data-topq="c" title="Giữa">${ic("center")}</button></div>` : "") +
+        (s.layers.includes("picture") ? `<div class="row" title="Ảnh chuyển động">${ic("image", "dim")}<select id="motion">${Object.entries(MOTN).map(([k, n]) => `<option value="${k}" ${s.motion === k ? "selected" : ""}>${n}</option>`).join("")}</select></div>` : "") +
+        (s.long ? `<p class="warn" title="Cân nhắc cắt đôi (S) hoặc rút ngắn">${ic("long")} ${s.dur.toFixed(1)} s > ${D.finish.pace_max} s</p>` : "");
       body = `${verdict(s, "picture")}${s.clip?.versions?.length ? verdict(s, "clip") : ""}${lay}
         <textarea id="note" rows="2" placeholder="Ghi chú lỗi cho cảnh này (ví dụ: tay thừa, sai áo)">${esc(s.note || "")}</textarea>
         <div class="kv"><span>Dài</span><span><input type="number" id="s-dur" step="0.1" min="0.2" value="${s.dur.toFixed(2)}" style="width:80px"> s ${s.src_len ? `<span class="meta">(clip dài ${s.src_len.toFixed(1)} s, cắt từ ${(+s.cut_in || 0).toFixed(1)} s)</span>` : ""}</span>
@@ -528,16 +534,16 @@
         <h3>Ảnh (${s.picture?.versions?.length || 0} bản)</h3>${verStrip(s, "picture")}
         <h3>Clip (${s.clip?.versions?.length || 0} bản)</h3>${verStrip(s, "clip")}
         ${s.sketch_url ? `<h3>Phác hoạ</h3><img src="${s.sketch_url}" style="width:100%;border-radius:6px" loading="lazy">` : ""}
-        <h3>Thêm ảnh / clip cho cảnh</h3><div class="drop" id="drop">Kéo thả ảnh hoặc clip vào đây, bấm để chọn file, hoặc <a href="#" id="fromlib">mở thư viện</a></div>`;
+        <div class="drop" id="drop" title="Kéo thả ảnh hoặc clip vào đây, hoặc bấm để chọn file">${ic("upload")} ${ic("image")} ${ic("film")} <a href="#" id="fromlib" title="Mở thư viện">${ic("library")}</a></div>`;
     } else if (tab === "prompt") {
-      const blk = (name, txt) => txt ? `<h3>${name}</h3><div class="prompt"><button class="copy" data-copy="${esc(txt)}">Copy</button>${esc(txt)}</div>` : "";
+      const blk = (name, txt) => txt ? `<h3>${name}</h3><div class="prompt"><button class="copy ib" data-copy="${esc(txt)}" title="Copy">${ic("copy")}</button>${esc(txt)}</div>` : "";
       body = blk("Prompt Flow (cả clip)", s.prompt.flow) + blk("Ảnh", s.prompt.picture) + blk("Chuyển động", s.prompt.motion) +
-        (s.prompt.flow ? `<h3>Tạo clip trên Flow</h3><div class="row"><span class="meta">Tốn credit. Trần:</span><input type="number" id="cap" value="${Math.ceil(s.dur * 3 * 1.2)}" style="width:70px"><button id="b-flowclip">🎬 Tạo clip</button></div>` : "") +
-        `<h3>Vẽ ảnh mới từ prompt</h3><textarea id="genp" rows="3">${esc(s.prompt.picture || "")}</textarea><button id="b-genpic">🖌 Vẽ ảnh cho cảnh này</button> <span class="meta">bằng máy vẽ của app (máy này, máy mượn hoặc API theo Thiết lập)</span>
+        (s.prompt.flow ? `<h3>Tạo clip trên Flow</h3><div class="row"><span class="meta">Tốn credit. Trần:</span><input type="number" id="cap" value="${Math.ceil(s.dur * 3 * 1.2)}" style="width:70px"><button id="b-flowclip" title="Tạo clip trên Flow (tốn credit)">${ic("clapper")} Flow</button></div>` : "") +
+        `<h3>Vẽ ảnh mới từ prompt</h3><textarea id="genp" rows="3">${esc(s.prompt.picture || "")}</textarea><button id="b-genpic" title="Vẽ ảnh mới cho cảnh này">${ic("brush")}</button> <span class="meta">bằng máy vẽ của app (máy này, máy mượn hoặc API theo Thiết lập)</span>
         <p class="meta">Tự vẽ trên Flow: copy prompt, dán vào Flow, tải ảnh/clip về rồi kéo thả vào cảnh này.</p>`;
     } else if (tab === "fix") body = fixPanel(s);
     $("inspector").innerHTML = `<h2>${esc(s.id)} <span class="meta">· cảnh ${s.scenes.join(", ")} · ${mmss(s.start)}–${mmss(s.start + s.dur)}</span></h2><div class="meta">${esc(s.place || "")} ${s.chapter ? "· " + esc(s.chapter) : ""}</div>` +
-      `<div class="tabs">${tabs.map(([k, n]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}">${n}</button>`).join("")}</div>` + body + tasksHtml(s.id);
+      `<div class="tabs">${tabs.map(([k, n, i]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}" title="${n}">${ic(i)}</button>`).join("")}</div>` + body + tasksHtml(s.id);
     wireShot(s);
   }
   function wireShot(s) {
@@ -583,25 +589,25 @@
     const pct = (x) => Math.round(x * 100) + "%";
     let h = "";
     if (type === "audio") {
-      h = `<h2>${e.track === "music" ? "♪ Nhạc" : "🔊 Tiếng động"} <span class="meta">${esc(e.name || e.id)}</span></h2>
-        <div class="row"><button id="it-play">▶ Nghe</button><select id="it-track"><option value="sfx" ${e.track === "sfx" ? "selected" : ""}>Dòng Tiếng động</option><option value="music" ${e.track === "music" ? "selected" : ""}>Dòng Nhạc</option></select></div>
+      h = `<h2>${ic(e.track === "music" ? "music" : "wave")} <span class="meta">${esc(e.name || e.id)}</span></h2>
+        <div class="row"><button id="it-play" class="ib" title="Nghe">${ic("headphones")}</button><select id="it-track"><option value="sfx" ${e.track === "sfx" ? "selected" : ""}>Dòng Tiếng động</option><option value="music" ${e.track === "music" ? "selected" : ""}>Dòng Nhạc</option></select></div>
         <div class="kv">${num("at", "Bắt đầu lúc", 0.1, "s")}${num("cut_in", "Cắt đầu file", 0.1, "s")}${num("dur", "Dài", 0.1, `s <span class="meta">(0 = hết file: ${e.len.toFixed(1)} s)</span>`)}
         ${rng("gain", "Âm lượng", 0, 2, 0.01, pct)}${rng("duck", "Khi có lời còn", 0, 1, 0.05, pct)}${num("fade_in", "Hiện dần", 0.1, "s")}${num("fade_out", "Tắt dần", 0.1, "s")}</div>`;
     } else if (type === "fx") {
-      h = `<h2>✦ Hiệu ứng</h2><div class="kv"><span>Loại</span><span><select data-k="kind">${Object.entries(FXN).map(([k, n]) => `<option value="${k}" ${e.kind === k ? "selected" : ""}>${n}</option>`).join("")}</select></span>
+      h = `<h2>${ic("sparkles")} ${FXN[e.kind] || ""}</h2><div class="kv"><span>Loại</span><span><select data-k="kind">${Object.entries(FXN).map(([k, n]) => `<option value="${k}" ${e.kind === k ? "selected" : ""}>${n}</option>`).join("")}</select></span>
         ${num("at", "Bắt đầu lúc", 0.1, "s")}${num("dur", "Dài", 0.1, "s")}
         ${e.kind === "text" ? `<span>Chữ</span><span><input type="text" data-k="text" value="${esc(e.text)}" style="width:100%"></span>${rng("y", "Vị trí dọc", 0, 0.9, 0.01, pct)}${rng("size", "Cỡ chữ", 0.03, 0.2, 0.005, pct)}` : ""}</div>`;
     } else {
-      h = `<h2>${e.kind === "video" ? "🎞" : "🖼"} Lớp chồng <span class="meta">${esc(e.name || e.id)}</span></h2>
+      h = `<h2>${ic("layers")} ${ic(e.kind === "video" ? "film" : "image")} <span class="meta">${esc(e.name || e.id)}</span></h2>
         <p class="meta">Kéo trên khung phát để đặt chỗ, kéo góc vàng để phóng to / thu nhỏ.</p>
         <div class="kv"><span>Dòng</span><span><select data-k="lane"><option value="1" ${e.lane == 1 ? "selected" : ""}>Chồng 1</option><option value="2" ${e.lane == 2 ? "selected" : ""}>Chồng 2 (trên cùng)</option></select></span>
         ${num("at", "Bắt đầu lúc", 0.1, "s")}${num("dur", "Dài", 0.1, "s")}${e.kind === "video" ? num("cut_in", "Cắt đầu clip", 0.1, "s") : ""}
         ${rng("scale", "Cỡ", 0.05, 1.5, 0.01, pct)}${rng("x", "Ngang", -0.5, 1, 0.005, pct)}${rng("y", "Dọc", -0.5, 1, 0.005, pct)}${rng("opacity", "Độ rõ", 0, 1, 0.02, pct)}
         ${e.kind === "video" ? rng("gain", "Tiếng của clip", 0, 1.5, 0.01, pct) : ""}</div>
-        <div class="row"><button id="it-full">Phủ kín khung</button><button id="it-corner">Góc phải trên</button></div>`;
+        <div class="row"><button id="it-full" class="ib" title="Phủ kín khung">${ic("full")}</button><button id="it-corner" class="ib" title="Góc phải trên">${ic("cornertr")}</button></div>`;
     }
     const locked = D.tracks[type === "audio" ? e.track : type === "fx" ? "fx" : `ov${e.lane || 1}`].lock;
-    h += `<div class="row" style="margin-top:12px"><button id="it-dup">⧉ Nhân bản</button><button id="it-del" class="bad">🗑 Xoá</button>${locked ? `<span class="warn">dòng đang khoá</span>` : ""}</div>`;
+    h += `<div class="row" style="margin-top:12px"><button id="it-dup" class="ib" title="Nhân bản (Ctrl+D)">${ic("copy")}</button><button id="it-del" class="bad ib" title="Xoá (Delete)">${ic("trash")}</button>${locked ? `<span class="warn">dòng đang khoá</span>` : ""}</div>`;
     $("inspector").innerHTML = h + tasksHtml("");
     const op = { audio: "audio_set", fx: "fx_set", ov: "ov_set" }[type];
     $("inspector").querySelectorAll("[data-k]").forEach((inp) => {
@@ -627,23 +633,23 @@
   function fixPanel(s) {
     const p = s.picture?.versions?.[s.picture.cur];
     if (!p) return `<p class="meta">Cảnh này chưa có ảnh. Thêm ảnh ở thẻ Cảnh (kéo thả, thư viện) hoặc vẽ ở thẻ Prompt rồi sửa ở đây.</p>`;
-    const TT = [["erase", "🧽 Xoá vật"], ["recolor", "🎨 Đổi màu vùng"], ["flow", "✨ Sửa bằng lời (Flow)"], ["tone", "☀ Màu cả ảnh"]];
-    return `<div class="row">${TT.map(([k, n]) => `<button data-tool="${k}" class="${fixTool === k ? "primary" : ""}">${n}</button>`).join("")}</div>
+    const TT = [["erase", "Xoá vật", "eraser"], ["recolor", "Đổi màu vùng (áo, tóc...)", "droplet"], ["flow", "Sửa bằng lời qua Flow (thêm vật, đổi trang phục...)", "wand"], ["tone", "Chỉnh màu cả ảnh", "sun"]];
+    return `<div class="row">${TT.map(([k, n, i]) => `<button data-tool="${k}" title="${n}" class="ib${fixTool === k ? " primary" : ""}">${ic(i)}</button>`).join("")}<span class="meta">${TT.find((x) => x[0] === fixTool)[1]}</span></div>
       <div class="editor" id="ed"><img id="edimg" src="${p.url}"><canvas id="edcv"></canvas></div>
-      ${fixTool === "tone" ? "" : `<div class="row"><span class="meta">Cọ</span><input type="range" id="brush" min="6" max="120" value="${brush}"><button id="b-clear">Xoá nét</button></div>`}
-      ${fixTool === "erase" ? `<p class="meta">Tô lên vật cần xoá (tay thừa, người lạ, chữ...). Chạy trên máy này, vài giây.</p><button class="primary" id="b-apply">Xoá phần đã tô</button>` : ""}
+      ${fixTool === "tone" ? "" : `<div class="row"><span title="Cỡ cọ">${ic("brush", "dim")}</span><input type="range" id="brush" min="6" max="120" value="${brush}"><button id="b-clear" class="ib" title="Xoá nét đã tô">${ic("eraser")}</button></div>`}
+      ${fixTool === "erase" ? `<p class="meta">Tô lên vật cần xoá (tay thừa, người lạ, chữ...). Chạy trên máy này, vài giây.</p><button class="primary" id="b-apply">${ic("check")} Xoá</button>` : ""}
       ${fixTool === "recolor" ? `<p class="meta">Tô vùng (áo, tóc...), chọn màu mới. Nếp gấp, bóng đổ giữ nguyên.</p>
         <div class="row"><label class="row">Màu mới <input type="color" id="to" value="#8a3b2e"></label><label class="row"><input type="checkbox" id="useTo" checked> dùng màu này</label></div>
         <div class="row"><span class="meta" style="width:70px">Xoay màu</span><input type="range" id="hue" min="-180" max="180" value="0"></div>
         <div class="row"><span class="meta" style="width:70px">Độ đậm</span><input type="range" id="rsat" min="0" max="2" step="0.05" value="1"></div>
         <div class="row"><span class="meta" style="width:70px">Sáng</span><input type="range" id="rlight" min="0.3" max="1.7" step="0.05" value="1"></div>
-        <button class="primary" id="b-apply">Đổi màu vùng đã tô</button>` : ""}
+        <button class="primary" id="b-apply">${ic("check")} Đổi màu</button>` : ""}
       ${fixTool === "flow" ? `<p class="meta">Viết cần sửa gì (thêm vật, đổi trang phục, đổi tóc, hướng nhìn...). Có tô vùng thì chỉ giữ thay đổi trong vùng đó, phần còn lại giữ nguyên ảnh gốc. Flow Edit: 0 credit, khoảng 1 phút.</p>
-        <textarea id="words" rows="3" placeholder="Ví dụ: change her shirt to a faded indigo cotton shirt"></textarea><button class="primary" id="b-apply">Gửi Flow sửa</button>` : ""}
+        <textarea id="words" rows="3" placeholder="Ví dụ: change her shirt to a faded indigo cotton shirt"></textarea><button class="primary" id="b-apply">${ic("wand")} Gửi Flow</button>` : ""}
       ${fixTool === "tone" ? `<p class="meta">Chỉnh màu riêng ảnh này (màu cả phim ở Hoàn thiện).</p>
         ${[["bright", "Sáng", -0.5, 0.5, 0.02, 0], ["contrast", "Tương phản", 0.5, 1.5, 0.02, 1], ["sat", "Đậm màu", 0, 2, 0.05, 1], ["warm", "Ấm / lạnh", -1, 1, 0.05, 0]].map(([k, n, a, b, st, v]) =>
           `<div class="row"><span class="meta" style="width:80px">${n}</span><input type="range" id="t-${k}" min="${a}" max="${b}" step="${st}" value="${v}"></div>`).join("")}
-        <button class="primary" id="b-apply">Lưu bản chỉnh màu</button>` : ""}
+        <button class="primary" id="b-apply">${ic("check")} Lưu</button>` : ""}
       <p class="meta">Mỗi lần sửa thành một bản mới; bản cũ vẫn còn ở thẻ Cảnh.${s.clip?.versions?.length ? " <span class='warn'>Cảnh đã có clip: sửa ảnh xong clip thành \"cũ\", muốn đổi phải quay lại (tốn credit).</span>" : ""}</p>`;
   }
   function wireFix(s) {
@@ -734,31 +740,31 @@
     drawerKind = kind;
     const el = $("drawer"); el.hidden = false; el.classList.toggle("wide", kind === "lib");
     const f = D.finish, p = D.publish, ex = D.exports;
-    let h = `<button style="float:right" id="dclose">✕</button>`;
+    let h = `<button style="float:right" class="ib" id="dclose" title="Đóng">${ic("x")}</button>`;
     if (kind === "lib") {
       Object.assign(lib, opt);
       const to = lib.to === "shot" ? `ảnh / clip của cảnh ${esc(curShot().id)}` : lib.kind === "audio" ? `dòng ${lib.track === "music" ? "Nhạc" : "Tiếng động"} tại ${mmssf(t)}` : `dòng Chồng tại ${mmssf(t)}`;
-      h += `<h2>Thư viện</h2><div class="tabs">${[["image", "🖼 Ảnh"], ["video", "🎞 Video"], ["audio", "🔊 Tiếng động & nhạc"]].map(([k, n]) => `<button data-lk="${k}" class="${lib.kind === k ? "on" : ""}">${n}</button>`).join("")}</div>
+      h += `<h2>Thư viện</h2><div class="tabs">${[["image", ic("image"), "Ảnh"], ["video", ic("film"), "Video"], ["audio", ic("wave") + ic("music"), "Tiếng động và nhạc"]].map(([k, n, tip]) => `<button title="${tip}" data-lk="${k}" class="${lib.kind === k ? "on" : ""}">${n}</button>`).join("")}</div>
         <div class="row"><span class="meta">Thêm vào:</span><select id="lib-to">
           ${lib.kind === "audio" ? `<option value="sfx" ${lib.track !== "music" ? "selected" : ""}>Dòng Tiếng động</option><option value="music" ${lib.track === "music" ? "selected" : ""}>Dòng Nhạc</option>`
             : `<option value="overlay" ${lib.to === "overlay" ? "selected" : ""}>Dòng Chồng (lớp trên hình)</option><option value="shot" ${lib.to === "shot" ? "selected" : ""}>${lib.kind === "video" ? "Clip" : "Ảnh"} của cảnh ${esc(curShot().id)}</option>`}
           </select><span class="meta">${to}</span></div>
-        <div class="row"><input type="text" id="lib-q" placeholder="Tìm theo tên..." value="${esc(lib.q)}" style="flex:1"><button id="lib-file">📁 Từ máy tính</button>${lib.kind === "audio" ? `<button id="lib-web">🌐 Tìm trên mạng</button>` : ""}</div>
-        <details id="lib-gen" ${lib.gen ? "open" : ""}><summary><b>✨ Tạo mới bằng prompt</b> <span class="meta">(máy này, máy mượn hoặc API theo Thiết lập)</span></summary>
+        <div class="row"><input type="text" id="lib-q" placeholder="Tìm theo tên..." value="${esc(lib.q)}" style="flex:1"><button id="lib-file" class="ib" title="Từ máy tính">${ic("folder")}</button>${lib.kind === "audio" ? `<button id="lib-web" class="ib" title="Tìm tiếng động miễn phí trên mạng">${ic("globe")}</button>` : ""}</div>
+        <details id="lib-gen" ${lib.gen ? "open" : ""}><summary><b>${ic("sparkles")} Tạo bằng prompt</b> <span class="meta">(máy này, máy mượn hoặc API theo Thiết lập)</span></summary>
           <div class="row"><select id="gen-what">${lib.kind === "audio" ? `<option value="sfx">Tiếng động</option><option value="music">Nhạc</option>` : lib.kind === "image" ? `<option value="image">Ảnh</option>` : ""}</select>
           ${lib.kind === "audio" ? `<input type="number" id="gen-sec" value="3" min="1" max="240" style="width:64px"> s` : ""}</div>
-          ${lib.kind === "video" ? `<p class="meta">Clip tạo trên Flow (tốn credit) ở thẻ Prompt của từng cảnh.</p>` : `<textarea id="gen-p" rows="2" placeholder="${lib.kind === "audio" ? "Ví dụ: tiếng gà gáy xa buổi sáng ở làng quê" : "Ví dụ: a close view of an old rotary telephone on a wooden counter"}"></textarea><button class="primary" id="gen-go">Tạo</button>`}</details>
+          ${lib.kind === "video" ? `<p class="meta">Clip tạo trên Flow (tốn credit) ở thẻ Prompt của từng cảnh.</p>` : `<textarea id="gen-p" rows="2" placeholder="${lib.kind === "audio" ? "Ví dụ: tiếng gà gáy xa buổi sáng ở làng quê" : "Ví dụ: a close view of an old rotary telephone on a wooden counter"}"></textarea><button class="primary" id="gen-go">${ic("sparkles")} Tạo</button>`}</details>
         <div id="lib-list" class="meta">Đang tải...</div>`;
     } else if (kind === "short") {
       const a = mark.a ?? t, b = mark.b ?? Math.min(D.total, a + 45);
-      h += `<h2>📱 Cắt Short (dọc 9:16)</h2><p class="meta">Đoạn ${mmssf(a)} – ${mmssf(b)} (${(b - a).toFixed(1)} s). Đặt điểm I và O trên timeline để chọn đoạn; không đặt thì lấy 45 giây từ đầu phát. Short nên dưới 60 giây.</p>
+      h += `<h2>${ic("phone")} Short 9:16</h2><p class="meta">Đoạn ${mmssf(a)} – ${mmssf(b)} (${(b - a).toFixed(1)} s). Đặt điểm I và O trên timeline để chọn đoạn; không đặt thì lấy 45 giây từ đầu phát. Short nên dưới 60 giây.</p>
         <label><span>Khung</span><select id="sh-mode"><option value="crop">Cắt dọc (người to, mất hai bên)</option><option value="fit">Giữ cả khung, nền mờ</option></select></label>
         <label><span>Lấy phần</span><input type="range" id="sh-x" min="0" max="1" step="0.01" value="0.5"><em class="meta">trái ↔ phải</em></label>
         <label><span>Câu mở (3 giây đầu)</span><input type="text" id="sh-hook" maxlength="80" placeholder="Nghe nhầm hai chữ, cả làng đồn ầm..." style="flex:1"></label>
         <p class="meta">Phụ đề to, câu ngắn, ở 1/3 dưới; logo ở giữa trên.</p>
-        <button class="primary" id="sh-go">Xuất Short</button>${D.exports.short ? ` <a class="dl" href="${D.exports.short}&t=${Date.now()}" target="_blank">Xem Short đã xuất</a>` : ""}`;
+        <button class="primary" id="sh-go">${ic("phone")} Xuất</button>${D.exports.short ? ` <a class="dl" href="${D.exports.short}&t=${Date.now()}" target="_blank">Xem Short đã xuất</a>` : ""}`;
     } else if (kind === "fx") {
-      h += `<h2>Thêm hiệu ứng tại ${mmssf(t)}</h2><div class="row">${Object.entries(FXN).map(([k, n]) => `<button data-fxk="${k}">${n}</button>`).join("")}</div>
+      h += `<h2>Thêm hiệu ứng tại ${mmssf(t)}</h2><div class="row">${Object.entries(FXN).map(([k, n]) => `<button data-fxk="${k}" title="${n}">${ic(FXI[k])} ${n}</button>`).join("")}</div>
         <label><span>Dài</span><input type="number" id="fx-dur" value="1" step="0.1" min="0.1" style="width:80px"> s</label>
         <label><span>Chữ (cho "Chữ")</span><input type="text" id="fx-text" placeholder="Tiêu đề chương..." style="flex:1"></label>
         <p class="meta">Hiện dần / tối dần: từ đen hoặc vào đen. Qua đen: tối rồi sáng lại (đặt ở chỗ chuyển cảnh). Chớp trắng: loé sáng. Chữ: tiêu đề giữa khung.</p>`;
@@ -780,18 +786,18 @@
         <label><span>Mô tả</span><textarea id="p-desc" rows="5">${esc(p.description)}</textarea></label>
         <label><span>Tag (phẩy)</span><input type="text" id="p-tags" value="${esc((p.tags || []).join(", "))}" style="flex:1"></label>
         <label><span>Chế độ</span><select id="p-priv">${[["private", "Riêng tư"], ["unlisted", "Không công khai"], ["public", "Công khai"]].map(([k, n]) => `<option value="${k}" ${p.privacy === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>
-        <button class="primary" id="p-save">Lưu chữ đăng bài</button>`;
+        <button class="primary" id="p-save">${ic("save")} Lưu</button>`;
     } else if (kind === "publish") {
       h += `<h2>Xuất và đăng</h2>${ex.video ? `<div class="fresh ${D.export_fresh ? "yes" : "no"}">${D.export_fresh ? "Bản xuất khớp với timeline hiện tại." : "Timeline đã đổi sau lần xuất: bấm Xuất video lại trước khi đăng."}</div>` : ""}${ex.video ? `<p>Video đã xuất: <a class="dl" href="${ex.video}" download>video.mp4</a> · <a class="dl" href="${ex.srt}" download>phụ đề .srt</a> · <a class="dl" href="${ex.fcpxml}" download>timeline DaVinci/Premiere</a></p>` : `<p class="warn">Chưa xuất video: bấm "Xuất video" trước.</p>`}
         <h3>Thumbnail</h3>${p.thumbnail_url ? `<img src="${p.thumbnail_url}&t=${Date.now()}" style="width:100%;border-radius:6px">` : `<p class="meta">Chưa có. Đưa đầu phát tới khung hình đẹp rồi bấm "Lấy khung hình", hoặc tải ảnh lên.</p>`}
         <label><span>Chữ (mỗi dòng 1 dòng, tối đa 3)</span><textarea id="th-lines" rows="2" placeholder="NGHE NHẦM HAI CHỮ\ncả làng đồn ầm"></textarea></label>
         <label><span>Chữ tô màu</span><input type="text" id="th-hi" placeholder="một chữ trong các dòng trên" style="flex:1"></label>
         <label><span>Chữ nằm</span><select id="th-lay"><option value="">bên trái</option><option value="right">bên phải</option><option value="bottom">dưới</option></select></label>
-        <div class="row"><button id="th-frame">🖼 Lấy khung hình tại ${mmssf(t)}</button><button id="th-up">📁 Tải ảnh nền</button>${p.youtube_id && p.thumbnail_url ? `<button id="th-yt">Đặt lên YouTube</button>` : ""}</div>
-        <h3>Chương</h3>${D.chapters.length ? `<pre class="meta">${D.chapters.map(([a, n]) => `${mmss(a)} ${esc(n)}`).join("\n")}</pre><button id="ch-put">Chèn chương vào mô tả</button>` : `<p class="meta">Chưa đủ chương cho YouTube (cần từ 3 chương, mỗi chương từ 10 giây).</p>`}
+        <div class="row"><button id="th-frame" title="Lấy khung hình tại đầu phát làm nền">${ic("image")} ${mmssf(t)}</button><button id="th-up" class="ib" title="Tải ảnh nền từ máy">${ic("folder")}</button>${p.youtube_id && p.thumbnail_url ? `<button id="th-yt" title="Đặt thumbnail này lên video đã đăng">${ic("youtube")} ${ic("upload")}</button>` : ""}</div>
+        <h3>Chương</h3>${D.chapters.length ? `<pre class="meta">${D.chapters.map(([a, n]) => `${mmss(a)} ${esc(n)}`).join("\n")}</pre><button id="ch-put" title="Chèn chương vào mô tả">${ic("list")} ${ic("plus")}</button>` : `<p class="meta">Chưa đủ chương cho YouTube (cần từ 3 chương, mỗi chương từ 10 giây).</p>`}
         <h3>Tự đăng</h3><label><span>Hẹn giờ công khai</span><input type="datetime-local" id="pub-at"><em class="meta">để trống: đăng ngay theo chế độ</em></label>
         <div class="row"><select id="pub-priv">${[["private", "Riêng tư"], ["unlisted", "Không công khai"], ["public", "Công khai"]].map(([k, n]) => `<option value="${k}" ${p.privacy === k ? "selected" : ""}>${n}</option>`).join("")}</select>
-        <button id="pub-yt" ${ex.video ? "" : "disabled"}>▶ Đăng YouTube</button><button id="pub-fb" ${ex.video ? "" : "disabled"}>f Đăng Facebook Page</button></div>
+        <button id="pub-yt" title="Đăng YouTube" ${ex.video ? "" : "disabled"}>${ic("youtube")} YouTube</button><button id="pub-fb" title="Đăng Facebook Page" ${ex.video ? "" : "disabled"}>${ic("facebook")} Facebook</button></div>
         ${p.youtube_id ? `<p class="meta">YouTube: <a class="dl" target="_blank" href="https://youtu.be/${esc(p.youtube_id)}">youtu.be/${esc(p.youtube_id)}</a></p>` : ""}
         <h3>Đăng thủ công</h3><p class="meta">Tải video và phụ đề ở trên, copy chữ dưới đây dán vào trang đăng.</p>
         <div class="prompt"><button class="copy" data-copy="${esc(p.title)}">Copy</button><b>Tiêu đề</b>\n${esc(p.title)}</div>
@@ -879,7 +885,7 @@
         const groups = [...new Set(r.items.map((x) => x.group))];
         box.className = "";
         box.innerHTML = groups.map((g) => `<h3>${esc(g)}</h3>` + (lib.kind === "audio"
-          ? `<div class="liblist">${r.items.filter((x) => x.group === g).map((x, i) => `<div class="la"><button data-play="${esc(x.url)}">▶</button><span title="${esc(x.path)}">${esc(x.title)}</span><small>${esc(x.tags || "").slice(0, 40)}</small><button data-add="${esc(x.path)}">＋ Thêm</button></div>`).join("")}</div>`
+          ? `<div class="liblist">${r.items.filter((x) => x.group === g).map((x, i) => `<div class="la"><button class="ib" data-play="${esc(x.url)}" title="Nghe">${ic("play")}</button><span title="${esc(x.path)}">${esc(x.title)}</span><small>${esc(x.tags || "").slice(0, 40)}</small><button class="ib" data-add="${esc(x.path)}" title="Thêm vào timeline">${ic("plus")}</button></div>`).join("")}</div>`
           : `<div class="libgrid">${r.items.filter((x) => x.group === g).map((x) => `<div class="li" data-add="${esc(x.path)}" title="${esc(x.path)}">${lib.kind === "image" ? `<img src="${x.thumb}" loading="lazy">` : `<video src="${x.url}#t=0.5" preload="metadata" muted></video>`}<div>${esc(x.title)}</div></div>`).join("")}</div>`)).join("");
         let au = null;
         box.querySelectorAll("[data-play]").forEach((b) => (b.onclick = () => { if (au) au.pause(); au = new Audio(b.dataset.play); au.play(); setTimeout(() => au && au.pause(), 8000); }));
@@ -892,7 +898,7 @@
       const box = $("lib-list"); box.innerHTML = `<p class="meta">Đang tìm trên mạng (Freesound / Openverse / Commons, chỉ âm thanh tự do)...</p>`;
       try {
         const r = await api(`/library/web?q=${encodeURIComponent(q)}`);
-        box.innerHTML = `<h3>Trên mạng</h3><div class="liblist">` + (r.items.map((x, i) => `<div class="la">${x.preview ? `<button data-wp="${i}">▶</button>` : ""}<span>${esc(x.title)}</span><small>${esc(x.source)} · ${esc(x.license)} · ${(+x.seconds || 0).toFixed(1)} s</small><button data-wa="${i}">＋ Thêm</button></div>`).join("") || `<p class="meta">Không thấy.</p>`) + "</div>";
+        box.innerHTML = `<h3>Trên mạng</h3><div class="liblist">` + (r.items.map((x, i) => `<div class="la">${x.preview ? `<button class="ib" data-wp="${i}" title="Nghe">${ic("play")}</button>` : ""}<span>${esc(x.title)}</span><small>${esc(x.source)} · ${esc(x.license)} · ${(+x.seconds || 0).toFixed(1)} s</small><button class="ib" data-wa="${i}" title="Tải về và thêm">${ic("plus")}</button></div>`).join("") || `<p class="meta">Không thấy.</p>`) + "</div>";
         let au = null;
         box.querySelectorAll("[data-wp]").forEach((b) => (b.onclick = () => { if (au) au.pause(); au = new Audio(r.items[+b.dataset.wp].preview); au.play(); }));
         box.querySelectorAll("[data-wa]").forEach((b) => (b.onclick = async () => { try { await api("/add_web", { cand: r.items[+b.dataset.wa].cand, track: lib.track || "sfx", at: t }); say("Đang tải về..."); watchTasks(); } catch (e) { say(e.message, true); } }));
