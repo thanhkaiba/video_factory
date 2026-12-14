@@ -1530,6 +1530,77 @@ def create_videos(body: VideosIn):
     return {"ids": ids}
 
 
+# --- picture posts ("Bài đăng"): the AI writes, Flow draws, the owner places the bubbles and approves (app/posts.py)
+def _post_call(fn, *a):
+    from . import posts
+
+    try:
+        return fn(*a)
+    except posts.PostError as e:
+        _fail(ValueError(str(e)))
+
+
+@app.get("/api/channels/{cid}/posts")
+def posts_list(cid: int):
+    from . import posts
+
+    db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    return {"posts": posts.all_of(cid), "people": [p["name"] for p in posts._people(cid)]}
+
+
+@app.post("/api/channels/{cid}/posts")
+def posts_new(cid: int, body: dict):
+    from . import posts
+
+    db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    p = _post_call(posts.write, cid, str(body.get("idea") or ""))
+    if body.get("draw", True):
+        p = _post_call(posts.start_draw, cid, p["id"])
+    return p
+
+
+@app.post("/api/channels/{cid}/posts/{pid}")
+def posts_edit(cid: int, pid: str, body: dict):
+    from . import posts
+
+    return _post_call(posts.edit, cid, pid, body)
+
+
+@app.post("/api/channels/{cid}/posts/{pid}/draw")
+def posts_draw(cid: int, pid: str):
+    from . import posts
+
+    return _post_call(posts.start_draw, cid, pid)
+
+
+@app.post("/api/channels/{cid}/posts/{pid}/publish")
+def posts_publish(cid: int, pid: str):
+    from . import posts
+
+    try:
+        return _post_call(posts.publish, cid, pid)
+    except facebook.FacebookError as e:
+        _fail(ValueError(f"Facebook: {e}"))
+
+
+@app.post("/api/channels/{cid}/posts/{pid}/remove")
+def posts_remove(cid: int, pid: str):
+    from . import posts
+
+    _post_call(posts.remove, cid, pid)
+    return {"ok": True}
+
+
+@app.get("/api/channels/{cid}/posts/{pid}/picture")
+def posts_picture(cid: int, pid: str, which: str = "post"):
+    from . import posts
+
+    f = _post_call(posts.picture, cid, pid, which if which in ("post", "clean") else "post")
+    if not f.exists():
+        _fail(KeyError("Bài chưa có ảnh"), 404)
+    return FileResponse(f, headers={"Cache-Control": "no-store"})
+
+
 @app.post("/api/channels/{cid}/audiostory")
 async def audiostory_add(cid: int, request: Request, file: UploadFile | None = File(None), path: str = Form(""), url: str = Form(""), caption: str = Form("")):
     """An audio-story channel's new video: the story's mp3 (uploaded, or a file on this machine) and the link of the
