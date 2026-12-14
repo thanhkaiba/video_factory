@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Callable
@@ -165,9 +166,167 @@ def local(src: str) -> Path | None:
     return p if p.exists() else None
 
 
+def link_in(text: str) -> str:
+    """The link inside a pasted line: Douyin's share button copies a whole sentence around it
+    ("9.76 复制打开抖音，看看【...】 https://v.douyin.com/xxxx/ 06/07 ..."); anything else as it is."""
+    s = (text or "").strip().strip('"')
+    m = re.search(r"https?://[^\s\"'<>，。]+", s)
+    return m.group(0) if m and not local(s) else s
+
+
 def source_urls(cfg: dict) -> list[str]:
-    """The channel's sources: links, and folders or files on this machine."""
-    return [u.strip().strip('"') for u in str(cfg.get("sources") or "").splitlines() if re.match(r"https?://", u.strip()) or local(u)]
+    """The channel's sources: links (a pasted Douyin share sentence counts as its link), and folders or files on this machine."""
+    out = []
+    for u in str(cfg.get("sources") or "").splitlines():
+        u = link_in(u)
+        if re.match(r"https?://", u) or local(u):
+            out.append(u)
+    return out
+
+
+def source_groups(cfg: dict) -> list[tuple[str, list[str]]]:
+    """The channel's sources by creator: a line starting with "#" names the next group (its creator), the lines under
+    it are that creator's links; lines before any "#" line are one group of their own."""
+    groups: list[tuple[str, list[str]]] = []
+    for raw in str(cfg.get("sources") or "").splitlines():
+        line = raw.strip()
+        if line.startswith("#"):
+            groups.append((line.lstrip("#").strip(), []))
+            continue
+        u = link_in(line)
+        if re.match(r"https?://", u) or local(u):
+            if not groups:
+                groups.append(("", []))
+            groups[-1][1].append(u)
+    return [g for g in groups if g[1]]
+
+
+def _known_key(url: str) -> str:
+    """The key a video made from this link is kept under, when the link alone tells it (no network)."""
+    m = re.search(r"douyin\.com/(?:video|note)/(\d{8,})", url)
+    return f"Douyin:{m.group(1)}" if m else ""
+
+
+def crawl_order(cfg: dict, taken: set, last_key: str = "") -> list[str]:
+    """The links to look at, taking turns between the creators: one from each group in a round, starting with the
+    group after the one the channel's newest video came from; a link already made (its key in `taken`) is left out.
+    A channel of series (crawl_series: each "#" group is one series, its episodes in order) finishes a series before
+    the next one starts: the groups one after another, as they are listed."""
+    groups = [[u for u in links if _known_key(u) not in taken] for _, links in source_groups(cfg)]
+    if not groups:
+        return []
+    if cfg.get("crawl_series"):
+        return [u for g in groups for u in g]
+    start = 0
+    for n, (_, links) in enumerate(source_groups(cfg)):
+        if last_key and any(_known_key(u) == last_key for u in links):
+            start = (n + 1) % len(groups)
+            break
+    groups = groups[start:] + groups[:start]
+    out, depth = [], max(len(g) for g in groups)
+    for i in range(depth):
+        out += [g[i] for g in groups if i < len(g)]
+    return out
+
+
+def series_of(cfg: dict, url: str) -> str:
+    """The name of the "#" group a source link is listed under ("" when it is under none)."""
+    key = _known_key(url) or url
+    for name, links in source_groups(cfg):
+        if any((_known_key(u) or u) == key for u in links):
+            return name
+    return ""
+
+
+def playlist_name(series: str) -> str:
+    """The playlist a series' episodes go into: the Vietnamese name of a group line written
+    "原名 · Tên tiếng Việt (ghi chú)", else the line without its note in brackets."""
+    name = series.split("·", 1)[1] if "·" in series else series
+    return re.sub(r"\s*\(.*$", "", name).strip()[:150]
+
+
+# --- Douyin ---------------------------------------------------------------------
+# yt-dlp cannot fetch Douyin any more (its web API wants signed requests). DouyinSaver, the free service the owner
+# uses by hand, answers one video link at a time with the video's files; a creator's page it does not take.
+DOUYIN_API = "https://api.douyinsaver.com/api/parse"
+_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+
+
+def is_douyin(url: str) -> bool:
+    return bool(re.match(r"https?://([a-z0-9-]+\.)*(douyin\.com|iesdouyin\.com)/", url or ""))
+
+
+def douyin_id(url: str) -> str | None:
+    """The video number behind a Douyin link (a short v.douyin.com link is followed to see it); None: not a video
+    (a creator's page, an image post that has no number in its address)."""
+    import urllib.request
+
+    m = re.search(r"/(?:video|note|share/video|share/note)/(\d{8,})", url)
+    if m:
+        return m.group(1)
+    if re.match(r"https?://v\.douyin\.com/", url):
+        try:
+            req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": _UA})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return douyin_id(r.geturl()) if r.geturl() != url else None
+        except Exception:  # noqa: BLE001 - a link that does not resolve: let the download say so
+            return None
+    return None
+
+
+def _douyin_parse(url: str) -> dict:
+    import urllib.error
+    import urllib.request
+
+    req = urllib.request.Request(DOUYIN_API, data=json.dumps({"url": url}).encode(), method="POST",
+                                 headers={"Content-Type": "application/json", "Origin": "https://douyinsaver.com", "User-Agent": _UA})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detail = ""
+        try:
+            detail = str(json.loads(e.read().decode("utf-8")).get("detail") or "")
+        except Exception:  # noqa: BLE001
+            pass
+        if "profile" in detail.lower():
+            raise VietsubError("Đây là link trang tác giả Douyin. App chỉ lấy được từng video: mở video, bấm Chia sẻ, Sao chép liên kết rồi dán link đó.") from e
+        raise VietsubError(f"DouyinSaver không đọc được link này ({e.code}{': ' + detail[:200] if detail else ''}). Kiểm tra video còn công khai không.") from e
+    except OSError as e:
+        raise VietsubError(f"Không kết nối được DouyinSaver để lấy video Douyin: {e}") from e
+
+
+def douyin_entry(url: str) -> dict:
+    """One Douyin video -> the same entry yt-dlp gives, plus "media": the address of its best video file."""
+    d = _douyin_parse(url)
+    if (d.get("media_type") or "video") != "video":
+        raise VietsubError("Link Douyin này là bài ảnh, không phải video.")
+    qs = sorted(d.get("qualities") or [], key=lambda q: (q.get("height") or 0, q.get("bitrate") or 0), reverse=True)
+    if not qs or not qs[0].get("url"):
+        raise VietsubError("DouyinSaver không trả về file video cho link này.")
+    vid = str(d.get("aweme_id") or douyin_id(url) or "")
+    return {"id": vid, "url": f"https://www.douyin.com/video/{vid}" if vid else url, "title": str(d.get("title") or "")[:300],
+            "duration": round((d.get("duration") or 0) / 1000, 1), "uploader": d.get("author") or "", "platform": "Douyin",
+            "description": str(d.get("title") or "")[:2000], "media": qs[0]["url"]}
+
+
+def douyin_download(url: str, out: Path, tick=lambda n: None) -> dict:
+    import urllib.request
+
+    e = douyin_entry(url)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    part = out.with_suffix(".part")
+    req = urllib.request.Request(e["media"], headers={"User-Agent": _UA, "Referer": "https://www.douyin.com/"})
+    with urllib.request.urlopen(req, timeout=120) as r, open(part, "wb") as f:
+        total, got = int(r.headers.get("Content-Length") or 0), 0
+        while chunk := r.read(1 << 20):
+            f.write(chunk)
+            got += len(chunk)
+            if total:
+                tick(int(100 * got / total))
+    part.replace(out)
+    tick(100)
+    return {k: v for k, v in e.items() if k != "media"}
 
 
 def _file_entry(f: Path) -> dict:
@@ -186,11 +345,17 @@ def list_source(url: str, limit: int, work: Path) -> list[dict]:
     if here:
         files = [here] if here.is_file() else sorted((f for f in here.iterdir() if f.is_file() and f.suffix.lower() in VIDEO_EXT), key=lambda f: f.stat().st_mtime)
         return [e for e in (_file_entry(f) for f in files[: max(1, limit) * 4]) if e["duration"]]
+    if is_douyin(url):  # one video link at a time (DouyinSaver does not list a creator's page)
+        e = douyin_entry(url)
+        return [{k: v for k, v in e.items() if k != "media"}]
     return _worker({"mode": "list", "url": url, "limit": limit}, work).get("entries", [])
 
 
 def download(url: str, out: Path, tick=lambda n: None) -> dict:
     ff = config.find_tool("ffmpeg")
+    url = link_in(url)
+    if is_douyin(url):
+        return douyin_download(url, out, tick)
     here = local(url)
     if here and here.is_file():   # a file on this machine: copied in as mp4 (the picture and sound as they are)
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -222,6 +387,232 @@ def transcribe(video: Path, lang: str, work: Path, tick=lambda n: None) -> dict:
         return _worker({"mode": "transcribe", "audio": str(audio), "lang": lang or "", "model": config.get("asr_model") or "small", "models": str(config.TOOLS / "engines" / ENGINE / "models")}, work, tick)
     finally:
         audio.unlink(missing_ok=True)
+
+
+# --- subtitles already burned into the source picture ----------------------------
+# Many Douyin / Bilibili videos carry their own subtitles in the picture. Reading them (OCR) gives the exact words and
+# the exact times they show, better than hearing the speech; and the translation can then sit exactly over them,
+# with that strip blurred while they show, so the viewer never sees two sets of subtitles.
+OCR_EVERY = 0.25  # seconds between frames read on the second pass
+_INK = re.compile(r"[぀-ヿ㐀-鿿가-힯A-Za-zЀ-ӿ]")
+
+
+def find_band(frames: list[dict], W: int, H: int) -> tuple[int, int] | None:
+    """(y0, y1) of the strip where the burned-in subtitles sit: text lines at one height whose WORDS keep changing
+    (a channel name or watermark shows the same words in every frame, a subtitle line does not), centred across the
+    picture, in more of the frames than any other such strip. None: no subtitles.
+    A screen recording (a tutorial scrolling through a page of text) has changing words at every height: a strip is at
+    most two lines high, and the page's lines lose to the subtitle line that shows all through the video (video #68,
+    2026-12-14: one strip from top to bottom blurred the whole picture and missed the real subtitles)."""
+    boxes = []
+    for f in frames:
+        for it in f.get("items") or []:
+            h = it["y1"] - it["y0"]
+            if it["s"] >= 0.8 and _INK.search(it["t"]) and 0.015 * H <= h <= 0.15 * H and it["x1"] - it["x0"] < 0.97 * W:
+                boxes.append({**it, "yc": (it["y0"] + it["y1"]) / 2, "h": h, "f": f["time"]})
+    if not boxes:
+        return None
+    groups: list[list[dict]] = []
+    for b in sorted(boxes, key=lambda b: b["yc"]):
+        g = groups[-1] if groups else None
+        if g and b["yc"] - g[-1]["yc"] <= max(0.02 * H, 0.35 * b["h"]) and b["yc"] - g[0]["yc"] <= max(0.04 * H, 0.6 * b["h"]):
+            g.append(b)
+        else:
+            groups.append([b])
+    texts = lambda g: len({b["t"] for b in g})  # noqa: E731
+    seen = lambda g: len({b["f"] for b in g})  # noqa: E731
+    def mid(g):   # how far off centre its lines are: each different line counts once (a mark in a corner shows the same words all along)
+        at = {}
+        for b in g:
+            at.setdefault(b["t"], abs((b["x0"] + b["x1"]) / 2 - W / 2))
+        off = sorted(at.values())
+        return off[len(off) // 2]
+    good = [g for g in groups if texts(g) >= 3 and seen(g) >= 3 and mid(g) <= 0.2 * W]
+    if not good:
+        return None
+    best = max(good, key=lambda g: (seen(g), texts(g), max(b["yc"] for b in g)))  # ties: the lower one (subtitles sit low)
+    y0, y1 = min(b["y0"] for b in best), max(b["y1"] for b in best)
+    line = sorted(b["h"] for b in best)[len(best) // 2]
+    for g in good:  # a second line of two-line subtitles, right above or below
+        if g is not best and texts(g) >= 2:
+            gy0, gy1 = min(b["y0"] for b in g), max(b["y1"] for b in g)
+            if 0 <= gy0 - y1 <= 0.8 * line or 0 <= y0 - gy1 <= 0.8 * line:
+                y0, y1 = min(y0, gy0), max(y1, gy1)
+    if y1 - y0 > 0.25 * H:   # never a strip a quarter of the picture high: that is not a subtitle line
+        return None
+    return int(y0), int(y1)
+
+
+def _centred_lines(inside: list[list[dict]], cx: float) -> list[list[dict]]:
+    """Only the subtitle's own words in each frame's strip. A subtitle line is centred across the picture, in one size
+    of letters, its pieces on one baseline; a screen recording also has the page it scrolls through at that height, in
+    lines that start at the left and are a little smaller (video #68, 2026-12-14: the page's lines were read into the
+    subtitles). The subtitle's letter height is the usual height of the lines that sit on the centre."""
+    on = [it for its in inside for it in its if abs((it["x0"] + it["x1"]) / 2 - cx) <= 0.06 * 2 * cx]
+    if not on:
+        return inside
+    hs = sorted(it["y1"] - it["y0"] for it in on)[len(on) // 2]
+    fits = lambda it: 0.8 * hs <= it["y1"] - it["y0"] <= 1.35 * hs  # noqa: E731  (letters that pop in grow and shrink)
+    out = []
+    for its in inside:
+        keep = [it for it in its if fits(it) and it["x0"] - 0.5 * hs <= cx <= it["x1"] + 0.5 * hs]
+        more = True
+        while more:   # the rest of a line split into pieces: same size, same baseline, close beside a kept piece
+            more = False
+            for it in its:
+                if it in keep or not fits(it):
+                    continue
+                yc = (it["y0"] + it["y1"]) / 2
+                if any(abs(yc - (k["y0"] + k["y1"]) / 2) <= 0.3 * hs and max(it["x0"] - k["x1"], k["x0"] - it["x1"]) <= 1.5 * hs for k in keep):
+                    keep.append(it)
+                    more = True
+        out.append(keep)
+    return out
+
+
+def hardsub_segments(frames: list[dict], band: tuple[int, int], every: float = OCR_EVERY, cx: float | None = None) -> list[dict]:
+    """The subtitle lines read in the strip, frame by frame -> [{start, end, text, x0, x1, y0, y1}]: one per line as it showed.
+    A frame the OCR missed inside a line does not cut it in two; a lone low-confidence blip is dropped."""
+    from collections import Counter
+    from difflib import SequenceMatcher
+
+    y0, y1 = band
+    line = max(8, y1 - y0)
+    inside = [[it for it in f.get("items") or [] if y0 - 0.4 * line <= (it["y0"] + it["y1"]) / 2 <= y1 + 0.4 * line]
+              for f in sorted(frames, key=lambda f: f["time"])]
+    if cx is not None:
+        inside = _centred_lines(inside, cx)
+    per = []
+    for f, its in zip(sorted(frames, key=lambda f: f["time"]), inside):
+        its.sort(key=lambda it: (round((it["y0"] + it["y1"]) / 2 / max(8, 0.8 * (it["y1"] - it["y0"]))), it["x0"]))
+        text = "".join(it["t"] for it in its) if all(not re.search(r"[A-Za-zЀ-ӿ]", it["t"]) for it in its) else " ".join(it["t"] for it in its)
+        per.append({"time": f["time"], "text": text.strip(), "score": max((it["s"] for it in its), default=0),
+                    "x0": min((it["x0"] for it in its), default=0), "x1": max((it["x1"] for it in its), default=0),
+                    "y0": min((it["y0"] for it in its), default=y0), "y1": max((it["y1"] for it in its), default=y1)})
+    same = lambda a, b: a == b or SequenceMatcher(None, a, b).ratio() >= 0.7  # noqa: E731
+    runs: list[dict] = []
+    for p in per:
+        if not p["text"]:
+            continue
+        r = runs[-1] if runs else None
+        if r and same(r["last"], p["text"]) and p["time"] - r["t1"] <= 2.5 * every:
+            r.update(t1=p["time"], last=p["text"], x0=min(r["x0"], p["x0"]), x1=max(r["x1"], p["x1"]), score=max(r["score"], p["score"]),
+                     y0=min(r["y0"], p["y0"]), y1=max(r["y1"], p["y1"]))
+            r["seen"].append(p["text"])
+        else:
+            runs.append({"t0": p["time"], "t1": p["time"], "last": p["text"], "seen": [p["text"]], "x0": p["x0"], "x1": p["x1"], "score": p["score"],
+                         "y0": p["y0"], "y1": p["y1"]})
+    out = []
+    for r in runs:
+        if r["score"] < 0.85 or (len(r["seen"]) < 2 and r["score"] < 0.95):
+            continue
+        text = Counter(r["seen"]).most_common(1)[0][0]
+        out.append({"start": round(max(0.0, r["t0"] - every / 2), 2), "end": round(r["t1"] + every / 2, 2), "text": text, "x0": r["x0"], "x1": r["x1"],
+                    "y0": round(r["y0"]), "y1": round(r["y1"])})
+    for a, b in zip(out, out[1:]):  # never overlapping
+        if a["end"] > b["start"]:
+            a["end"] = b["start"]
+    return widen(out, frames)
+
+
+def widen(segments: list[dict], frames: list[dict], share: float = 0.4) -> list[dict]:
+    """Each line's box grown over a second line of text the OCR saw but could not read, stacked right above or under
+    it and centred with it (a Korean or Thai line under the Chinese one): it is part of the subtitle and is covered
+    too. Kept only when it shows in at least 40% of the line's frames (not a sign passing in the background)."""
+    for sg in segments:
+        h = max(8, sg["y1"] - sg["y0"])
+        cx = (sg["x0"] + sg["x1"]) / 2
+        seen = [f for f in frames if sg["start"] <= f["time"] <= sg["end"]]
+        hits = []
+        for f in seen:
+            got = []
+            for b in (f.get("other") or []) + (f.get("items") or []):
+                bh = b["y1"] - b["y0"]
+                if min(b["y1"], sg["y1"]) - max(b["y0"], sg["y0"]) > 0.3 * max(bh, 1):
+                    continue   # the line itself (or text on the same row)
+                gap = max(b["y0"] - sg["y1"], sg["y0"] - b["y1"])
+                bcx = (b["x0"] + b["x1"]) / 2
+                if 0.5 * h <= bh <= 1.6 * h and gap <= 0.8 * h and abs(bcx - cx) <= max(sg["x1"] - sg["x0"], b["x1"] - b["x0"]) / 2 + h:
+                    got.append(b)
+            if got:
+                hits.append(got)
+        if seen and len(hits) >= max(1, share * len(seen)):
+            every = [b for got in hits for b in got]
+            sg.update(x0=min(sg["x0"], min(b["x0"] for b in every)), x1=max(sg["x1"], max(b["x1"] for b in every)),
+                      y0=min(sg["y0"], min(b["y0"] for b in every)), y1=max(sg["y1"], max(b["y1"] for b in every)))
+    return segments
+
+
+def second_lines(video: Path, segs: list[dict], band: tuple[int, int], W: int, H: int, work: Path) -> list[dict]:
+    """A second subtitle line in another script (Korean under the Chinese, #71) is found only on a close-up of the
+    strip: on the whole frame the text finder misses it. One frame per line, read on the strip, grows the boxes."""
+    line = max(8, band[1] - band[0])
+    crop = [0, max(0, int(band[0] - line)), W, min(H, int(band[1] + line))]
+    times = sorted({round(s["start"] + (s["end"] - s["start"]) * q, 3) for s in segs for q in (0.25, 0.5, 0.75)})
+    try:
+        res = _worker({"mode": "ocr", "video": str(video), "times": times, "crop": crop, "close": True}, work / "strip")
+    except VietsubError:
+        return segs
+    return widen(segs, res["frames"], share=0.3)   # seen in 1 of its 3 frames: the finder misses it every other time
+
+
+def cover_box(segments: list[dict], band: tuple[int, int], W: int, H: int) -> list[int]:
+    """[x0, y0, x1, y1] the blur covers: every line's width and the strip's height, with a margin."""
+    y0, y1 = band
+    line = max(8, y1 - y0)
+    pad_x, pad_y = max(10, int(0.9 * line)), max(5, int(0.5 * line))  # room for the soft edge (cover_mask) outside the letters
+    x0 = min(s["x0"] for s in segments) - pad_x
+    x1 = max(s["x1"] for s in segments) + pad_x
+    return [max(0, x0), max(0, y0 - pad_y), min(W, x1), min(H, y1 + pad_y)]
+
+
+def read_hardsub(video: Path, work: Path, tick=lambda n: None) -> dict | None:
+    """Subtitles burned into the source picture -> {"segments", "box", "size"}; None when it has none."""
+    W, H, dur = probe(video)
+    if dur <= 0:
+        return None
+    k = max(24, min(60, int(dur / 2)))
+    try:
+        first = _worker({"mode": "ocr", "video": str(video), "times": [dur * (i + 0.5) / k for i in range(k)]}, work, lambda n: tick(n * 0.15))
+    except VietsubError as e:
+        if "rapidocr" in str(e).lower() or "cv2" in str(e).lower():
+            raise VietsubError("Chưa cài bộ đọc chữ trên hình (RapidOCR). Vào trang Hệ thống, mục Kênh sub video, bấm Cài lại.") from e
+        raise
+    band = find_band(first["frames"], W, H)
+    if not band:
+        return None
+    # the whole frame, not just the strip: on a cut-out strip the text finder misses short lines ("嘘", "T^T"),
+    # and it is hardly faster (measured on a 960x720 Douyin video, 2026-12-14); the strip is picked out afterwards
+    full = _worker({"mode": "ocr", "video": str(video), "every": OCR_EVERY}, work, lambda n: tick(15 + n * 0.85))
+    segs = hardsub_segments(full["frames"], band, cx=W / 2)
+    if len(segs) < 2:
+        return None
+    second_lines(video, segs, band, W, H, work)
+    return {"segments": segs, "box": cover_box(segs, band, W, H), "size": [W, H], "band": list(band)}
+
+
+def cover_times(segments: list[dict], evs: list[tuple[float, float, str]], gap: float = 1.0) -> list[tuple[float, float]]:
+    """When the blur shows: while a source line OR its translation is on screen, short gaps bridged (no flicker)."""
+    spans = sorted([(float(s["start"]), float(s["end"])) for s in segments] + [(a, b) for a, b, _ in evs])
+    out: list[list[float]] = []
+    for a, b in spans:
+        if out and a - out[-1][1] <= gap:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return [(round(a, 2), round(b, 2)) for a, b in out]
+
+
+def clear_time(segments: list[dict], at: float, dur: float) -> float:
+    """A moment near `at` with no source subtitle on screen (for the thumbnail frame)."""
+    busy = lambda t: any(float(s["start"]) - 0.1 <= t <= float(s["end"]) + 0.1 for s in segments)  # noqa: E731
+    if not busy(at):
+        return at
+    for d in [x * 0.25 for x in range(1, int(dur * 4) + 1)]:
+        for t in (at + d, at - d):
+            if 0 < t < dur and not busy(t):
+                return t
+    return at
 
 
 # --- translation --------------------------------------------------------------
@@ -257,7 +648,7 @@ def slots(segments: list[dict], total: float) -> list[float]:
     return out
 
 
-def translate(segments: list[dict], source: dict, lang: str, log=print, tick=lambda n: None, budget: list[int] | None = None) -> list[str]:
+def translate(segments: list[dict], source: dict, lang: str, log=print, tick=lambda n: None, budget: list[int] | None = None, emoji: bool = False) -> list[str]:
     """One translated subtitle per source segment, in order. Batches keep earlier lines as context. `budget`: for a
     dubbed video, the most characters each line may have so that it can be SPOKEN in its time."""
     name = TARGETS[lang][1]
@@ -270,7 +661,13 @@ def translate(segments: list[dict], source: dict, lang: str, log=print, tick=lam
         "line is garbled, use the lines around it to give what was most likely said, and never invent content. "
         "Return exactly one item per input line with the same number `i`; an empty string only for noise that is not speech."
     ) + (" These lines are also SPOKEN as a voice-over in the same time as the original: each line shows its limit "
-         "(max N chars) - stay within it, saying the gist naturally rather than every word; never cut a line off mid-thought." if budget else "")
+         "(max N chars) - stay within it, saying the gist naturally rather than every word; never cut a line off mid-thought. "
+         "Write every word the way it is SAID: no shortened forms a listener would hear as letters (\"hệ điều hành\", never "
+         "\"HĐH\"; \"thương mại điện tử\", never \"TMĐT\"; \"khoảng\", never \"kh.\") - only names that are themselves "
+         "spoken as letters stay (AI, MCP, LLM, USB)." if budget else "") + (
+        " The channel decorates its subtitles: when a line carries a clear feeling or action (crying, laughing, hushing, "
+        "eating, love, surprise, sleep...), end it with ONE emoji that fits it exactly (😭, 😂, 🤫, 🍖, 💕, 😳, 💤...); "
+        "plain lines get none - at most about half the lines. Never put an emoji inside a word or at the start." if emoji and not budget else "")
     out: dict[int, str] = {}
     size = 60
     for a in range(0, len(segments), size):
@@ -304,8 +701,13 @@ def write_meta(lines: list[str], source: dict, ch: dict) -> dict:
         f"You package a foreign video that the YouTube channel \"{ch['name']}\" republishes with {name} subtitles. "
         f"Everything you write is in natural {name}. `title`: 30-50 characters (60 at most), the hook in the first "
         "words, one concrete detail from the video, honest about what is shown; do not add a subtitle tag in brackets (it is "
-        "added automatically). `title_options`: 4 other candidates. `summary`: 2-4 sentences saying what the viewer "
-        "will see and why it is worth watching, no links, no hashtags. `tags`: 10-15 search phrases without '#'. "
+        "added automatically). `title_options`: 4 other candidates. `summary`: ONE short, warm line (at most "
+        "120 characters) in the tone of the channel that makes someone want to watch, as a fan would write it: not a "
+        "report of the plot, no tool or maker names, no links, no hashtags. Episodes (one subtitle channel carries many kinds "
+        "of video): only when the original title marks an episode or part (第3集, 第三集, EP3, Tập 3, Part 3, (3)...) or "
+        "the video is plainly one part of a series, end the title with \" - Tập N\" using the original's own number; "
+        "otherwise no episode or part number anywhere, in the title or the summary. The owner's title rules below, "
+        "if any, come first. `tags`: 10-15 search phrases without '#'. "
         "`hashtags`: exactly 3 without '#'. `thumbnail_lines`: a hook of 2-5 words over 1-2 lines that does not repeat "
         "the title; `thumbnail_highlight`: the word in it that carries the punch. Three "
         f"short fixed labels, also in {name}: `source_label` (the word for 'Source'), `original_label` (for 'Original "
@@ -313,6 +715,7 @@ def write_meta(lines: list[str], source: dict, ch: dict) -> dict:
         "to its creator).",
         f"Original title: {source.get('title', '')}\nOriginal channel: {source.get('uploader', '')} ({source.get('platform', '')})\n"
         + (f"Channel niche: {ch['config']['niche']}\n" if ch["config"].get("niche") else "")
+        + (f"The owner's rules for titles (follow them exactly; they come before the rules above): {ch['config']['title_rules']}\n" if str(ch["config"].get("title_rules") or "").strip() else "")
         + f"\nTRANSLATED SUBTITLES (start of the video)\n{sample}",
         META_SCHEMA, max_tokens=4000,
     )
@@ -337,6 +740,9 @@ def credit(source: dict, template: str = "", label: str = "") -> str:
 
 
 # --- subtitles and render -----------------------------------------------------
+HOLD = 1.0   # seconds: a gap this short between two lines keeps the line (and its cover) up until the next one
+
+
 def events(segments: list[dict], lines: list[str]) -> list[tuple[float, float, str]]:
     """(start, end, text) for every translated line; a line stays up long enough to be read."""
     out = []
@@ -346,7 +752,10 @@ def events(segments: list[dict], lines: list[str]) -> list[tuple[float, float, s
             continue
         end = max(float(seg["end"]), float(seg["start"]) + min(6.0, max(1.2, len(text) / 16)))
         if k + 1 < len(segments):  # never still on screen when the next line starts
-            end = max(float(seg["start"]) + 0.1, min(end, float(segments[k + 1]["start"]) - 0.04))
+            nxt = float(segments[k + 1]["start"])
+            if nxt - end <= HOLD:   # a short gap is bridged (no flicker), as the cover over the source line is
+                end = nxt - 0.04
+            end = max(float(seg["start"]) + 0.1, min(end, nxt - 0.04))
         out.append((float(seg["start"]), end, _wrap(text)))
     return out
 
@@ -376,15 +785,292 @@ def probe(video: Path) -> tuple[int, int, float]:
     return int(st["width"]), int(st["height"]), float(data["format"].get("duration") or 0)
 
 
-def burn(project: Path, video: Path, evs: list[tuple[float, float, str]], cfg: dict, credit_line: str, tick=lambda f: None, audio: Path | None = None) -> tuple[Path, float]:
-    """source video + Vietnamese subtitles + the credit in a corner -> final.mp4 (original sound kept, or `audio`: the dub mix)."""
+def _cjk_font() -> str:
+    return "Microsoft YaHei" if config.IS_WINDOWS else "Noto Sans CJK SC"
+
+
+def _credit_text(line: str) -> str:
+    """The credit line for the ASS file: Chinese / Japanese / Korean names (a Douyin author) in a font that has them,
+    the rest in the subtitle font."""
+    safe = line.replace("{", "(").replace("}", ")")
+    return re.sub(r"([぀-ヿ㐀-鿿가-힯＀-￯]+)", lambda m: f"{{\\fn{_cjk_font()}}}{m.group(1)}{{\\fn}}", safe)
+
+
+def line_boxes(cover: dict) -> list[tuple[float, float, list[int]]]:   # noqa: C901
+    """(from, to, [x0, y0, x1, y1]) of each source line's own blur: the size of that line's letters with a small margin,
+    shown while it is on screen and held over a short gap to the next line (no flicker). One fixed box for the whole video
+    was as wide as the widest line ever read and as tall as the strip, a big grey band under a five-letter line (#70,
+    2026-12-14: "hơi to và xấu"). Lines read before the line heights were kept (no y0/y1) take the strip's height."""
+    W, H = cover["size"]
+    band = cover.get("band") or [cover["box"][1], cover["box"][3]]
+    segs = sorted(cover.get("segments") or [], key=lambda s: float(s["start"]))
+    out = []
+    for k, sg in enumerate(segs):
+        y0, y1 = (sg["y0"], sg["y1"]) if "y0" in sg else band
+        hl = max(8, y1 - y0)
+        px, py = max(8, int(0.55 * hl)), max(5, int(0.32 * hl))
+        a, b = float(sg["start"]), float(sg["end"])
+        nxt = float(segs[k + 1]["start"]) if k + 1 < len(segs) else None
+        if nxt is not None and nxt - b <= HOLD:
+            b = nxt
+        box = [int(sg["x0"]) - px, int(y0) - py, int(sg["x1"]) + px, int(y1) + py]
+        over = cover.get("over")   # the translation laid on top: the plate covers it too (a solid plate)
+        if over:
+            size, cx, cy = over["size"], over["cx"], over["cy"]
+            on = [(eb, t) for ea, eb, t in over["evs"] if ea < b and eb > a]
+            texts = [t for _, t in on]
+            if cover.get("only_text"):
+                if not on:
+                    continue   # no translation over this line: nothing to put a plate under
+                rows = max(texts, key=len).replace("\\N", "\n").split("\n")
+                tw = max(len(r) for r in rows) * size * 0.56 + size * 1.1
+                th = len(rows) * size * 1.22 + size * 0.5
+                b = max(eb for eb, _ in on)   # the plate goes with its line, not a frame later
+                box = [int(cx - tw / 2), int(cy - th / 2), int(cx + tw / 2), int(cy + th / 2)]
+                out.append((a, b, [max(0, box[0]), max(0, box[1]), min(W, box[2]), min(H, box[3])]))
+                continue
+            if on:   # the plate stays as long as its translation does: a line read longer than the source line
+                # showed was left bare on the picture after the box went (#70, 2026-12-14)
+                b = max(b, min(max(eb for eb, _ in on), nxt if nxt is not None else 1e9))
+                rows = max(texts, key=len).replace("\\N", "\n").split("\n")
+                tw = max(len(r) for r in rows) * size * 0.56 + size * 1.1
+                th = len(rows) * size * 1.22 + size * 0.5
+                box = [min(box[0], int(cx - tw / 2)), min(box[1], int(cy - th / 2)), max(box[2], int(cx + tw / 2)), max(box[3], int(cy + th / 2))]
+        out.append((a, b, [max(0, box[0]), max(0, box[1]), min(W, box[2]), min(H, box[3])]))
+    return out
+
+
+def line_region(cover: dict) -> list[int]:
+    """The part of the picture any line's blur can touch: blurred once, each line's box shown out of it."""
+    boxes = [b for _, _, b in line_boxes(cover)] or [cover["box"]]
+    x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+    x1, y1 = max(b[2] for b in boxes), max(b[3] for b in boxes)
+    return [x0 // 2 * 2, y0 // 2 * 2, x0 // 2 * 2 + (x1 - x0 // 2 * 2) // 2 * 2, y0 // 2 * 2 + (y1 - y0 // 2 * 2) // 2 * 2]
+
+
+def line_masks(cover: dict, folder: Path, dur: float) -> Path:
+    """The moving shape of the blur: one picture per line (its own soft rounded box inside line_region), an empty one
+    between lines -> folder/list.txt, an FFmpeg concat list like sub_pictures'."""
+    import shutil
+
+    from PIL import Image, ImageDraw, ImageFilter
+
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    rx0, ry0, rx1, ry1 = line_region(cover)
+    cw, ch = rx1 - rx0, ry1 - ry0
+    Image.new("L", (cw, ch), 0).save(folder / "blank.png")
+    rows, t = [], 0.0
+    for n, (a, b, (x0, y0, x1, y1)) in enumerate(line_boxes(cover)):
+        a, b = max(a, t), max(b, t)
+        if a - t > 0.001:
+            rows.append(("blank.png", a - t))
+        plate = bool(cover.get("plate"))   # a solid plate: crisp, slightly rounded corners; a blur: a soft pill
+        f = max(1, int((y1 - y0) * 0.03)) if plate else max(3, int((y1 - y0) * 0.18))
+        m = Image.new("L", (cw, ch), 0)
+        ImageDraw.Draw(m).rounded_rectangle([x0 - rx0 + f, y0 - ry0 + f, x1 - rx0 - f, y1 - ry0 - f],
+                                            radius=max(2, int((y1 - y0) * 0.22) if plate else (y1 - y0 - 2 * f) // 2), fill=255)
+        name = f"m{n:04d}.png"
+        m.filter(ImageFilter.GaussianBlur(f / 2)).save(folder / name)
+        if b - a > 0.001:
+            rows.append((name, b - a))
+        t = b
+    rows.append(("blank.png", max(0.04, dur + 1 - t)))
+    (folder / "list.txt").write_text("".join(f"file '{f}'\nduration {d:.3f}\n" for f, d in rows) + f"file '{rows[-1][0]}'\n", encoding="utf-8")
+    return folder / "list.txt"
+
+
+def lines_filter(cover: dict, w: int, h: int, mask_input: int) -> str:
+    """FFmpeg filter graph [0:v] -> [v]: each source line hidden in its own box while it shows (the moving mask, input
+    `mask_input`) - a solid plate (cover["plate"], a colour: the owner, 2026-12-14, "nền hẳn thay vì opacity") or the
+    picture blurred and darkened - then scaled to the output size; the caller adds the subtitles after it."""
+    x0, y0, x1, y1 = line_region(cover)
+    cw, ch = x1 - x0, y1 - y0
+    if cover.get("plate"):
+        colour = "0x" + cover["plate"].lstrip("#")
+        return (f"[0:v]null[base];color=c={colour}:s={cw}x{ch},format=yuva420p[b0];[{mask_input}:v]format=gray,scale={cw}:{ch}[m];"
+                f"[b0][m]alphamerge[blur];[base][blur]overlay={x0}:{y0}:shortest=0:eof_action=pass,scale={w}:{h}")
+    hs = sorted(b[3] - b[1] for _, _, b in line_boxes(cover))
+    r = max(4, min(20, int(hs[len(hs) // 2] * 0.45) if hs else 12, ch // 2 - 1, cw // 2 - 1))
+    cr = max(1, min(r // 2, ch // 4 - 1))
+    return (f"[0:v]split=2[base][strip];[strip]crop={cw}:{ch}:{x0}:{y0},boxblur=luma_radius={r}:luma_power=3:chroma_radius={cr}:chroma_power=2,"
+            f"eq=brightness=-0.10,format=yuva420p[b0];[{mask_input}:v]format=gray,scale={cw}:{ch}[m];[b0][m]alphamerge[blur];"
+            f"[base][blur]overlay={x0}:{y0}:eof_action=pass,scale={w}:{h}")
+
+
+def under_spot(cover: dict, w: int, h: int, sw: int, sh: int, size: int) -> dict:
+    """subtitle_pos + subtitle_anchor for a translation under the source's usual line (output pixels); over it when two
+    rows of text would not fit below."""
+    segs = [s for s in cover.get("segments") or [] if "y0" in s] or [{"x0": cover["box"][0], "x1": cover["box"][2], "y0": cover["box"][1], "y1": cover["box"][3]}]
+    med = lambda v: sorted(v)[len(v) // 2]  # noqa: E731
+    cx = med([(s["x0"] + s["x1"]) / 2 for s in segs]) * w / sw
+    top, bottom = med([s["y0"] for s in segs]) * h / sh, med([s["y1"] for s in segs]) * h / sh
+    gap = max(4, int(size * 0.25))
+    if bottom + gap + 2.5 * size <= h * 0.985:
+        return {"subtitle_pos": (round(cx), round(bottom + gap)), "subtitle_anchor": "top"}
+    return {"subtitle_pos": (round(cx), round(top - gap)), "subtitle_anchor": "bottom"}
+
+
+def source_colour(video: Path, cover: dict, samples: int = 6) -> str:
+    """The colour of the source's own subtitle letters, '#rrggbb' ('' when it cannot be told): in a few lines' boxes,
+    the colour much more common inside the box than in a ring round it (the picture behind)."""
+    import numpy as np
+
+    W, H = cover["size"]
+    segs = [s for s in cover.get("segments") or [] if "y0" in s and s["end"] - s["start"] > 0.3]
+    if not segs:
+        return ""
+    pick = [segs[int(i * len(segs) / min(samples, len(segs)))] for i in range(min(samples, len(segs)))]
+    inside, ring, cnt, sums = np.zeros(4096), np.zeros(4096), np.zeros(4096), np.zeros((4096, 3))
+    for sg in pick:
+        hl = max(8, sg["y1"] - sg["y0"])
+        x0, y0, x1, y1 = max(0, sg["x0"]), max(0, sg["y0"]), min(W, sg["x1"]), min(H, sg["y1"])
+        X0, Y0, X1, Y1 = max(0, x0 - hl), max(0, y0 - hl // 2), min(W, x1 + hl), min(H, y1 + hl // 2)
+        X1, Y1 = X0 + (X1 - X0) // 2 * 2, Y0 + (Y1 - Y0) // 2 * 2   # FFmpeg crops yuv pictures to even sizes
+        if x1 <= x0 or y1 <= y0:
+            continue
+        p = subprocess.run([config.find_tool("ffmpeg"), "-v", "error", "-ss", f"{(sg['start'] + sg['end']) / 2:.2f}", "-i", str(video), "-frames:v", "1",
+                            "-vf", f"crop={X1 - X0}:{Y1 - Y0}:{X0}:{Y0}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True)
+        img = np.frombuffer(p.stdout, dtype=np.uint8)
+        if p.returncode != 0 or img.size != (X1 - X0) * (Y1 - Y0) * 3:
+            continue
+        img = img.reshape(Y1 - Y0, X1 - X0, 3).astype(int)
+        mask = np.zeros(img.shape[:2], bool)
+        mask[y0 - Y0: y1 - Y0, x0 - X0: x1 - X0] = True
+        q = (img[..., 0] // 16) * 256 + (img[..., 1] // 16) * 16 + img[..., 2] // 16
+        inside += np.bincount(q[mask], minlength=4096) / max(1, mask.sum())
+        ring += np.bincount(q[~mask], minlength=4096) / max(1, (~mask).sum())
+        cnt += np.bincount(q[mask], minlength=4096)
+        np.add.at(sums, q[mask], img[mask])
+    score = inside - 1.5 * ring
+    top = float(score.max())
+    if top <= 0.02:
+        return ""
+    # letters are a fill inside a dark outline: of the colours that stand out, the fill is the light one (#75: the
+    # black outline stood out most and the white letters were taken for black)
+    near = [k for k in np.flatnonzero(score >= 0.35 * top) if cnt[k]]
+    best = max(near, key=lambda k: (sums[k] / cnt[k]).sum())
+    r, g, b = (sums[best] / cnt[best]).round().astype(int)
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def sub_spot(cover: dict) -> tuple[float, float]:
+    """Where the translation sits (source pixels): the middle of the usual line, not of the region every line touches."""
+    boxes = [b for _, _, b in line_boxes(cover)]
+    if not boxes:
+        x0, y0, x1, y1 = cover["box"]
+        return (x0 + x1) / 2, (y0 + y1) / 2
+    xs = sorted((b[0] + b[2]) / 2 for b in boxes)
+    ys = sorted((b[1] + b[3]) / 2 for b in boxes)
+    return xs[len(xs) // 2], ys[len(ys) // 2]
+
+
+def cover_size(cover: dict) -> tuple[int, int]:
+    x0, y0, x1, y1 = [int(v) for v in cover["box"]]
+    return (x1 - x0) // 2 * 2, (y1 - y0) // 2 * 2
+
+
+def cover_mask(cover: dict, out: Path) -> Path:
+    """The blurred strip's shape: a rounded box whose edges fade out, so the cover reads as a soft patch, not a hard
+    rectangle cut into the picture."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    cw, ch = cover_size(cover)
+    f = max(3, int(ch * 0.15))
+    m = Image.new("L", (cw, ch), 0)
+    ImageDraw.Draw(m).rounded_rectangle([f, f, cw - 1 - f, ch - 1 - f], radius=max(2, (ch - 2 * f) // 2), fill=255)
+    m.filter(ImageFilter.GaussianBlur(f / 2)).save(out)
+    return out
+
+
+def cover_filter(cover: dict, w: int, h: int, mask: str = "") -> str:
+    """FFmpeg filter graph [0:v] -> [v]: the source's own subtitle strip blurred and darkened while it shows, then
+    scaled to the output size; the caller adds the ASS subtitles after it. `mask`: a picture (in the working folder)
+    giving the strip soft rounded edges (cover_mask)."""
+    x0, y0, _, _ = [int(v) for v in cover["box"]]
+    cw, ch = cover_size(cover)
+    r = max(2, min(20, ch // 2 - 1))
+    cr = max(1, min(r // 2, ch // 4 - 1))
+    when = "+".join(f"between(t,{a:.2f},{b:.2f})" for a, b in cover["times"]) or "0"
+    blur = f"[strip]crop={cw}:{ch}:{x0}:{y0},boxblur=luma_radius={r}:luma_power=3:chroma_radius={cr}:chroma_power=2,eq=brightness=-0.10"
+    if mask:
+        blur += f",format=yuva420p[b0];movie={mask},format=gray,scale={cw}:{ch}[m];[b0][m]alphamerge"
+    return f"[0:v]split=2[base][strip];{blur}[blur];[base][blur]overlay={x0}:{y0}:enable='{when}',scale={w}:{h}"
+
+
+def with_icon(text: str, icon: str) -> str:
+    """The channel's own icon after a line the AI gave none (the owner: an icon that fits when there is one, else the channel's)."""
+    from . import cutetext
+
+    icon = (icon or "").strip()
+    return text if not icon or cutetext.has_emoji(text) else f"{text} {icon}"
+
+
+def sub_pictures(folder: Path, evs: list[tuple[float, float, str]], cfg: dict, w: int, h: int, dur: float,
+                 center: tuple[int, int] | None, size: int, margin_v: int) -> Path:
+    """Every subtitle drawn as a transparent w x h picture in the cute look, and the FFmpeg concat list that shows each
+    for its time (an empty picture in between) -> folder/list.txt."""
+    import shutil
+
+    from PIL import Image
+
+    from . import cutetext
+
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    key = cfg.get("thumb_font") or ""
+    path, _ = fonts.thumbnail_pick("vi", key)
+    outline = cfg.get("thumb_outline") or cutetext.darker(cfg.get("thumb_color") or "#FF8DB8")
+    Image.new("RGBA", (w, h), (0, 0, 0, 0)).save(folder / "blank.png")
+    rows, t = [], 0.0
+    for n, (a, b, text) in enumerate(evs):
+        a, b = max(a, t), max(b, t)
+        if a - t > 0.001:
+            rows.append(("blank.png", a - t))
+        name = f"l{n:04d}.png"
+        cutetext.subtitle(with_icon(text, cfg.get("sub_icon") or ""), w, h, path, key, size, outline, center, margin_v).save(folder / name, optimize=False, compress_level=3)
+        if b - a > 0.001:
+            rows.append((name, b - a))
+        t = b
+    rows.append(("blank.png", max(0.04, dur + 1 - t)))
+    body = "".join(f"file '{f}'\nduration {d:.3f}\n" for f, d in rows) + f"file '{rows[-1][0]}'\n"
+    (folder / "list.txt").write_text(body, encoding="utf-8")
+    return folder / "list.txt"
+
+
+def burn(project: Path, video: Path, evs: list[tuple[float, float, str]], cfg: dict, credit_line: str, tick=lambda f: None, audio: Path | None = None,
+         cover: dict | None = None) -> tuple[Path, float]:
+    """source video + Vietnamese subtitles + the credit in a corner -> final.mp4 (original sound kept, or `audio`: the dub mix).
+    `cover` {"box", "size", "segments"}: the source's own burned-in subtitles - blurred while they show, the
+    translation laid exactly over them."""
     w, h, dur = probe(video)
+    sw, sh = w, h
     if min(w, h) > 1080:  # keep uploads light: the short side at most 1080 (a vertical 1080x1920 stays as it is)
         k = 1080 / min(w, h)
         w, h = round(w * k / 2) * 2, round(h * k / 2) * 2
     w, h = w - w % 2, h - h % 2
     ass = project / "subs.ass"
     sub_cfg = {**cfg, "format": "short" if h > w else "long", "subtitle_style": "page"}
+    if cover and cfg.get("sub_cover") == "under":
+        # the owner, 2026-12-14: no plate, the source line left as it is, the translation just under it in the
+        # source line's own colour (above it when there is no room below)
+        sub_cfg.update(under_spot(cover, w, h, sw, sh, int(cfg.get("subtitle_size") or (w * 0.058 if h > w else h * 0.052))))
+        colour = cfg.get("subtitle_color") or source_colour(video, cover)
+        if colour:
+            sub_cfg["subtitle_color"] = colour
+        cover = None
+    if cover:
+        cx, cy = sub_spot(cover)
+        sub_cfg["subtitle_pos"] = (round(cx * w / sw), round(cy * h / sh))
+        if (cfg.get("sub_cover") or "solid") in ("solid", "text"):
+            ssize = cfg.get("subtitle_size") or (w * 0.072 if h > w else h * 0.07) if cfg.get("sub_style") == "cute" else \
+                cfg.get("subtitle_size") or (w * 0.058 if h > w else h * 0.052)
+            cover = {**cover, "plate": cfg.get("sub_plate_color") or "#111318",
+                     "over": {"evs": evs, "size": float(ssize) * sw / w, "cx": cx, "cy": cy},
+                     # "text": the plate only as big as the translation, the source line left to show round it (the
+                     # owner, 2026-12-14: "sub cứ background đủ chữ là đc, k cần che chữ TQ")
+                     "only_text": cfg.get("sub_cover") == "text"}
+        line_masks(cover, project / "cover_png", dur)
     code = target(cfg)
     family = fonts.sub_family(code) or TARGETS[code][3]  # the font made for this script, else a system font that has it
     if family:  # the channel's own subtitle font does not have this script
@@ -393,18 +1079,42 @@ def burn(project: Path, video: Path, evs: list[tuple[float, float, str]], cfg: d
         sub_cfg["subtitle_font"] = fonts.pick("ja")[1]
     if not cfg.get("subtitle_size"):  # translated subtitles sit under someone else's picture: a little smaller than narration subs
         sub_cfg["subtitle_size"] = int((w * 0.058 if h > w else h * 0.052))
-    subtitles.write_ass([(a, b, t) for a, b, t in evs], ass, sub_cfg, w, h)
+    cute = cfg.get("sub_style") == "cute"  # drawn as pictures in the thumbnail's look, emoji in colour (cutetext.py)
+    subtitles.write_ass([] if cute else [(a, b, t) for a, b, t in evs], ass, sub_cfg, w, h)
+    if cute:
+        sub_pictures(project / "subs_png", evs, cfg, w, h, dur, sub_cfg.get("subtitle_pos"),
+                     int(cfg.get("subtitle_size") or (w * 0.072 if h > w else h * 0.07)), int(h * (0.24 if h > w else 0.07)))
     if credit_line:  # small, top-left, for the whole video
         size = max(18, int(min(w, h) * 0.032))
-        safe = credit_line.replace("{", "(").replace("}", ")")
+        safe = _credit_text(credit_line)
         with open(ass, "a", encoding="utf-8") as f:
             f.write(f"Dialogue: 2,0:00:00.00,{subtitles._ts(dur + 1)},Sub,,0,0,0,,{{\\an7\\pos({int(w * 0.025)},{int(h * 0.03)})\\fs{size}\\b0\\bord{max(1, size // 14)}\\shad0\\1a&H30&\\3a&H60&}}{safe}\n")
     subtitles.write_srt([(a, b, t.replace("\\N", "\n")) for a, b, t in evs], project / "subs.srt")
     out = project / "final.mp4"
     tmp = project / "final.tmp.mp4"
     ff = config.find_tool("ffmpeg")
-    sound = ["-i", str(audio), "-map", "0:v:0", "-map", "1:a:0"] if audio else []
-    cmd = [ff, "-y", "-v", "error", "-progress", "pipe:1", "-i", str(video), *sound, "-vf", f"scale={w}:{h},ass=subs.ass:fontsdir=../../fonts", *render._venc(20), "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "final.tmp.mp4"]
+    sound = ["-i", str(audio)] if audio else []
+    masks = 1 + bool(audio) + bool(cute)   # the input of the moving blur shape, after the sound and the subtitle pictures
+    after = ["-f", "concat", "-safe", "0", "-i", "cover_png/list.txt"] if cover else []
+    if cute:  # the subtitle pictures as one more input, laid over the (covered) picture
+        sound += ["-f", "concat", "-safe", "0", "-i", "subs_png/list.txt"]
+        k = 2 if audio else 1
+        base = lines_filter(cover, w, h, masks) if cover else f"[0:v]scale={w}:{h}"
+        picture = ["-filter_complex", f"{base}[vb];[{k}:v]format=rgba[sb];[vb][sb]overlay=0:0:eof_action=pass:format=auto,ass=subs.ass:fontsdir=../../fonts[v]",
+                   "-map", "[v]", "-map", "1:a:0" if audio else "0:a?"]
+    elif cover:
+        picture = ["-filter_complex", lines_filter(cover, w, h, masks) + ",ass=subs.ass:fontsdir=../../fonts[v]", "-map", "[v]", "-map", "1:a:0" if audio else "0:a?"]
+    else:
+        picture = ["-filter_complex", f"[0:v]scale={w}:{h},ass=subs.ass:fontsdir=../../fonts[v]", "-map", "[v]", "-map", "1:a:0" if audio else "0:a?"]
+    mark = Path(cfg.get("_watermark") or "")
+    if cfg.get("_watermark") and mark.is_file():
+        # the channel's badge (brand.py) top-right, over everything: the credit line holds the top-left corner
+        shutil.copyfile(mark, project / "watermark.png")
+        side = round(min(w, h) * 0.13)
+        fc = picture[1]
+        picture[1] = (fc[: -len("[v]")] + f"[vm];movie=watermark.png,scale=-1:{side},format=rgba,colorchannelmixer=aa=0.92[wm];"
+                      f"[vm][wm]overlay=W-w-{round(w * 0.022)}:{round(h * 0.03)}[v]")
+    cmd = [ff, "-y", "-v", "error", "-progress", "pipe:1", "-i", str(video), *sound, *after, *picture, *render._venc(20), "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "final.tmp.mp4"]
     errlog = open(project / "ffmpeg.log", "w", encoding="utf-8", errors="replace")
     proc = subprocess.Popen(cmd, cwd=project, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errlog, text=True, encoding="utf-8", errors="replace")
     _track(proc)

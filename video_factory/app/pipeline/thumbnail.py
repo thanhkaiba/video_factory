@@ -18,7 +18,13 @@ def _font(lang: str, size: int) -> ImageFont.FreeTypeFont:
         try:
             if _choice in fonts.COMPLEX and fonts.can_shape():  # joined / stacked letters need the shaping engine
                 return ImageFont.truetype(str(path), size, layout_engine=ImageFont.Layout.RAQM)
-            return ImageFont.truetype(str(path), size)
+            f = ImageFont.truetype(str(path), size)
+            if _choice in fonts.THUMB_WEIGHTS:  # a variable font: draw it at its heavy weight
+                try:
+                    f.set_variation_by_axes([fonts.THUMB_WEIGHTS[_choice]])
+                except Exception:  # noqa: BLE001
+                    pass
+            return f
         except OSError:
             pass
     return ImageFont.load_default(size)
@@ -101,16 +107,140 @@ def accent_from(background: Path) -> str:
     return "#%02X%02X%02X" % (int(r * 255), int(g * 255), int(b * 255))
 
 
-def compose(background: Path, out: Path, lines: list[str], highlight: str, lang: str, fmt: str, accent: str = "#FFE600", layout: str = "", font: str = "", design: dict | None = None) -> list[float] | None:
+PLATE_LIGHT = 100   # mean brightness (0-255) under the text above which white letters get a dark plate
+
+
+def _plate(img: Image.Image, draw: ImageDraw.ImageDraw, pieces: list, font, stroke: int, pad: int, shadow: int, colour: str) -> None:
+    """A dark rounded plate behind white text that still sits on a light picture after the shade: a screen recording,
+    a white page, snow - the shade fades out there and white letters sink into the white (channel 57, 2026-12-14:
+    "cùng màu nền, khó đọc"). The plate is the channel's outline colour when that is dark, else near black."""
+    boxes = [draw.textbbox((x, y), t, font=font, stroke_width=stroke) for x, y, t, _ in pieces if t.strip()]
+    if not boxes:
+        return
+    x0, y0 = min(b[0] for b in boxes) - 2 * pad, min(b[1] for b in boxes) - pad
+    x1, y1 = max(b[2] for b in boxes) + 2 * pad + shadow, max(b[3] for b in boxes) + pad + shadow
+    x0, y0, x1, y1 = max(0, x0), max(0, y0), min(img.width, x1), min(img.height, y1)
+    from PIL import ImageStat
+
+    if ImageStat.Stat(img.crop((x0, y0, x1, y1)).convert("L")).mean[0] < PLATE_LIGHT:
+        return
+    c = colour.lstrip("#")
+    rgb = tuple(int(c[i:i + 2], 16) for i in (0, 2, 4)) if len(c) == 6 else (12, 14, 20)
+    if 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2] > 70:
+        rgb = (12, 14, 20)
+    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    ImageDraw.Draw(layer).rounded_rectangle([x0, y0, x1, y1], radius=2 * pad, fill=rgb + (232,))
+    img.paste(Image.alpha_composite(img.convert("RGBA"), layer).convert("RGB"))
+
+
+POSTER_FONT = "dancing"   # the film's name on a poster thumbnail: handwritten, as drama posters write it
+
+
+def _face(key: str, size: int, lang: str = "vi") -> ImageFont.FreeTypeFont:
+    path, _ = fonts.thumbnail_pick(lang, key)
+    f = ImageFont.truetype(str(path), size) if path else ImageFont.load_default()
+    if key in fonts.THUMB_WEIGHTS:
+        try:
+            f.set_variation_by_axes([fonts.THUMB_WEIGHTS[key]])
+        except Exception:  # noqa: BLE001 - not a variable font after all
+            pass
+    return f
+
+
+def poster(img: Image.Image, name: str, episode: str, accent: str, outline: str = "", tag: str = "VIETSUB") -> list[float]:
+    """A drama poster (the look of the Vietsub drama channels, owner 2026-12-14): the picture kept bright, a soft shade
+    at the lower left, the film's name large in a handwritten face with a glow, "TẬP 01" on a block in the channel's
+    colour under it, and a small red tag in the top corner. -> where the text is, as frame fractions."""
+    from PIL import ImageFilter
+
+    w, h = img.size
+    tall = h > w
+    img.paste(Image.composite(Image.new("RGB", img.size, (0, 0, 0)), img, _scrim(img.size, "bottom")))
+    side = _scrim(img.size, "left").point(lambda v: int(v * 0.55))
+    img.paste(Image.composite(Image.new("RGB", img.size, (0, 0, 0)), img, side))
+    draw = ImageDraw.Draw(img)
+    x0, box_w = int(w * 0.05), int(w * (0.86 if tall else 0.56))
+    words, lines = name.split(), [name]
+    if len(words) >= 3:   # two lines, the break where the halves are closest in length
+        cut = min(range(1, len(words)), key=lambda i: abs(len(" ".join(words[:i])) - len(" ".join(words[i:]))))
+        lines = [" ".join(words[:cut]), " ".join(words[cut:])]
+    size = int(h * (0.10 if tall else 0.17))
+    while size > 24:
+        f = _face(POSTER_FONT, size)
+        if max(draw.textlength(ln, font=f) for ln in lines) <= box_w:
+            break
+        size -= 4
+    f = _face(POSTER_FONT, size)
+    line_h = int(size * 1.02)
+    ep_size = int(size * 0.62)
+    ef = _face("anton", ep_size)
+    block_h = line_h * len(lines) + (int(ep_size * 1.35) if episode else 0)
+    y = int(h * (0.93 if not tall else 0.90)) - block_h
+    glow = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    for k, ln in enumerate(lines):
+        gd.text((x0, y + k * line_h), ln, font=f, fill=(0, 0, 0, 230), stroke_width=max(3, size // 14), stroke_fill=(0, 0, 0, 230))
+    glow = glow.filter(ImageFilter.GaussianBlur(max(4, size // 9)))
+    base = Image.alpha_composite(img.convert("RGBA"), glow)
+    bd = ImageDraw.Draw(base)
+    ink = []
+    for k, ln in enumerate(lines):
+        pos = (x0, y + k * line_h)
+        bd.text(pos, ln, font=f, fill="#FFFFFF", stroke_width=max(2, size // 30), stroke_fill=outline or "#3A0A14")
+        ink.append(bd.textbbox(pos, ln, font=f))
+    if episode:
+        label = f"TẬP {episode}"
+        ey = y + line_h * len(lines) + int(ep_size * 0.2)
+        pad = ep_size // 4
+        tw = bd.textlength(label, font=ef)
+        tb = bd.textbbox((x0 + pad, ey), label, font=ef)
+        bd.rounded_rectangle([x0 + 6, tb[1] - pad + 6, x0 + tw + 2 * pad + 6, tb[3] + pad + 6], radius=pad, fill="#000000")
+        bd.rounded_rectangle([x0, tb[1] - pad, x0 + tw + 2 * pad, tb[3] + pad], radius=pad, fill=accent)
+        bd.text((x0 + pad, ey), label, font=ef, fill="#FFFFFF")
+        ink.append((x0, tb[1] - pad, x0 + tw + 2 * pad, tb[3] + pad))
+    if tag:
+        tf = _face("bevietnam", int(h * (0.032 if tall else 0.05)))
+        tp = max(6, tf.size // 4)
+        tw = bd.textlength(tag, font=tf)
+        tb = bd.textbbox((int(w * 0.03) + tp, int(h * 0.04)), tag, font=tf)
+        bd.rectangle([int(w * 0.03), tb[1] - tp, int(w * 0.03) + tw + 2 * tp, tb[3] + tp], fill="#E50914")
+        bd.text((int(w * 0.03) + tp, int(h * 0.04)), tag, font=tf, fill="#FFFFFF")
+    img.paste(base.convert("RGB"))
+    ax0, ay0 = min(b[0] for b in ink), min(b[1] for b in ink)
+    ax1, ay1 = max(b[2] for b in ink), max(b[3] for b in ink)
+    return [max(0.0, ax0 / w), max(0.0, ay0 / h), min(1.0, ax1 / w), min(1.0, ay1 / h)]
+
+
+def compose(background: Path, out: Path, lines: list[str], highlight: str, lang: str, fmt: str, accent: str = "#FFE600", layout: str = "", font: str = "", design: dict | None = None,
+            look: dict | None = None) -> list[float] | None:
     """layout: where the text sits - left | right | bottom ("" = left for 16:9, top for vertical).
     font: a key of fonts.THUMB_FONTS ("" = the default display font).
     design: the designer's layout for THIS picture (script.design_thumbnail): lines, highlight, box as frame
-    fractions, align, scrim, text_color, accent. It replaces the fixed layouts when given."""
+    fractions, align, scrim, text_color, accent. It replaces the fixed layouts when given.
+    look: the channel's text look - {"style": "cute", "outline", "icon"} draws it the cute way (cutetext.py)."""
     global _choice
     _choice = font
     size = (720, 1280) if fmt == "short" else (1280, 720)
     w, h = size
     img = ImageOps.fit(Image.open(background).convert("RGB"), size, Image.LANCZOS)
+    if (look or {}).get("style") == "poster":   # lines[0] = the film's name, highlight = its episode number
+        img = _pop(img)
+        name = next((ln.strip() for ln in lines if ln and ln.strip()), "")
+        where = poster(img, name, highlight, accent, (look or {}).get("outline") or "") if name else None
+        img.save(out, "JPEG", quality=93)
+        return where
+    if (look or {}).get("style") == "cute":
+        from . import cutetext
+
+        text = [ln.strip() for ln in lines if ln and ln.strip()][:3]
+        img = _pop(img)
+        if text:
+            path, _ = fonts.thumbnail_pick(lang, font)
+            outline = (look or {}).get("outline") or cutetext.darker(accent)
+            img = cutetext.thumbnail(img, text, highlight, path, font, accent, outline, (look or {}).get("icon") or "",
+                                     "top" if layout == "top" else "bottom")
+        img.save(out, "JPEG", quality=93)
+        return [0.06, 0.5, 0.94, 0.92] if text else None
     shift = float((design or {}).get("shift") or 0)
     if abs(shift) >= 0.02:  # slide the subject sideways (zooming in) to open room for big text on the other side
         z = 1 + abs(shift)
@@ -190,6 +320,8 @@ def compose(background: Path, out: Path, lines: list[str], highlight: str, lang:
             pieces.append((x, y, text, boxed))
             x += draw.textlength(text, font=font) + tails[k]
         y += line_h
+    if text_fill.upper() in ("#FFFFFF", "#FFF"):
+        _plate(img, draw, pieces, font, stroke, pad, shadow, (look or {}).get("outline") or "")
     for x, y, text, boxed in pieces:
         if boxed and text.strip():  # the highlighted words sit on a filled accent block (high-CTR look)
             lead_sp = draw.textlength(text[: len(text) - len(text.lstrip())], font=font)

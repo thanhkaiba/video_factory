@@ -6,7 +6,8 @@ The recipe follows pyVideoTrans and VideoLingo (researched 2026-12-13):
   - a line still too long is spoken faster, at most MAX_SPEED (beyond ~1.35x it sounds rushed);
   - a line too long even then is shortened by the AI once and spoken again; never cut off silently.
 The original sound under it: its speech taken out and the music kept (audio-separator, a UVR MDX-Net model on the
-CPU), or turned down, or off (channel setting source_audio).
+CPU), or only its speech kept, quiet, with the music taken out (no copyrighted music under a film; the owner,
+2026-12-14), or turned down, or off (channel setting source_audio).
 """
 from __future__ import annotations
 
@@ -25,7 +26,9 @@ RATE = 48000
 MAX_SPEED = 1.35
 GAP = 0.06          # the least silence between two spoken lines
 MODEL = "UVR-MDX-NET-Inst_HQ_3.onnx"
-LEVEL = {"separate": 0.9, "duck": 0.16}   # the original sound's level under the voice
+LEVEL = {"separate": 0.9, "speech": 0.1, "duck": 0.1, "check": 0.1}   # the original sound's level under the voice (duck 0.16 was
+# still too loud under a film's dub, the owner 2026-12-14)
+STEM = {"separate": ("Instrumental", "background.wav"), "speech": ("Vocals", "speech.wav")}
 
 
 def _ff() -> str:
@@ -43,9 +46,10 @@ def _decode(src: Path, speed: float = 1.0) -> np.ndarray:
     return np.frombuffer(p.stdout, dtype=np.int16).astype(np.float32) / 32768.0
 
 
-def plan(segments: list[dict], durs: dict[int, float], total: float) -> tuple[list[tuple[int, float, float]], list[int]]:
+def plan(segments: list[dict], durs: dict[int, float], total: float, base: float = 1.0) -> tuple[list[tuple[int, float, float]], list[int]]:
     """Where each spoken line goes: [(i, start, speed)], and the lines that do not fit even at MAX_SPEED (to shorten).
-    A line starts with its subtitle, or just after the line before it ends when that one ran over."""
+    A line starts with its subtitle, or just after the line before it ends when that one ran over. `base`: every line
+    read at least this much faster (the channel's dub_rate, for a voice that cannot be asked to read faster itself)."""
     placed, over, prev_end = [], [], -1.0
     for k, seg in enumerate(segments):
         if k not in durs:
@@ -54,7 +58,7 @@ def plan(segments: list[dict], durs: dict[int, float], total: float) -> tuple[li
         t = max(float(seg["start"]), prev_end + GAP)
         avail = max(0.3, limit - t)
         d = durs[k]
-        speed = 1.0 if d <= avail else min(MAX_SPEED, d / avail)
+        speed = base if d / base <= avail else max(base, min(MAX_SPEED, d / avail))
         if d / speed > avail + 0.25:
             over.append(k)
         placed.append((k, round(t, 3), round(speed, 4)))
@@ -62,7 +66,45 @@ def plan(segments: list[dict], durs: dict[int, float], total: float) -> tuple[li
     return placed, over
 
 
+VIENEU = "vieneu/"   # dub_voice "vieneu/<preset>": read on this machine by VieNeu-TTS (the owner's pick, 2026-12-14)
+
+
+def voice_name(cfg: dict) -> str:
+    v = cfg.get("dub_voice") or "vi-VN-HoaiMyNeural"
+    return v[len(VIENEU):] + " (VieNeu)" if v.startswith(VIENEU) else v
+
+
 def _speak(lines: dict[int, str], cfg: dict, work: Path, tick=lambda n: None) -> dict[int, Path]:
+    if (cfg.get("dub_voice") or "").startswith(VIENEU):
+        return _speak_vieneu(lines, cfg, work, tick)
+    return _speak_edge(lines, cfg, work, tick)
+
+
+def _speak_vieneu(lines: dict[int, str], cfg: dict, work: Path, tick=lambda n: None) -> dict[int, Path]:
+    """Each line read by VieNeu-TTS on this machine's CPU (no network: Edge cut 7 calls in 12 on 2026-12-14, and a
+    99-line dub took it over 20 minutes where VieNeu takes 75 s). A line read before with the same text and voice is kept."""
+    from . import tts
+
+    voice = cfg["dub_voice"][len(VIENEU):]
+    work.mkdir(parents=True, exist_ok=True)
+    stamp = work / "texts_vieneu.json"
+    try:
+        old = json.loads(stamp.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        old = {}
+    files = {i: work / f"line_{i:04d}.wav" for i in lines}
+    todo = [i for i, t in lines.items() if not (files[i].exists() and files[i].stat().st_size > 0 and old.get(str(i)) == [voice, t])]
+    if todo:
+        tts._vieneu_synth([(lines[i], files[i]) for i in todo], {"tts_voice": voice}, lambda n: tick(int(100 * n / len(todo))))
+        old.update({str(i): [voice, lines[i]] for i in todo})
+        stamp.write_text(json.dumps(old, ensure_ascii=False), encoding="utf-8")
+    missing = [i for i in lines if not (files[i].exists() and files[i].stat().st_size > 0)]
+    if missing:
+        raise vietsub.VietsubError(f"VieNeu-TTS không đọc được {len(missing)} câu. Bấm Thử lại.")
+    return files
+
+
+def _speak_edge(lines: dict[int, str], cfg: dict, work: Path, tick=lambda n: None) -> dict[int, Path]:
     """Each line read by the Edge voice. Its Vietnamese voices drop a connection now and then (2026-12-13: 1 line in 7):
     the lines it missed are asked again in later rounds, a little apart."""
     import time
@@ -88,7 +130,7 @@ def _shorten(lines: dict[int, str], room: dict[int, float], lang: str) -> dict[i
     name = vietsub.TARGETS[lang][1]
     listing = "\n".join(f"{i} [max {max(6, int(room[i] * vietsub.DUB_CPS * MAX_SPEED * 0.92))} chars] {t}" for i, t in lines.items())
     res = llm.ask(f"You shorten {name} voice-over lines that are too long to be spoken in their time. Keep the meaning and the "
-                  "speaker's tone, natural spoken language; stay within each line's character limit. Return one item per line with the same `i`.",
+                  "speaker's tone, natural spoken language; stay within each line's character limit. Every word written the way it is said (no shortened forms read out as letters: 'hệ điều hành', never 'HĐH'). Return one item per line with the same `i`.",
                   listing, SHORTEN_SCHEMA, max_tokens=8000)
     out = dict(lines)
     for item in res.get("lines") or []:
@@ -101,20 +143,76 @@ def _shorten(lines: dict[int, str], room: dict[int, float], lang: str) -> dict[i
     return out
 
 
-def background(src: Path, mode: str, work: Path, tick=lambda n: None) -> Path | None:
-    """The original sound to keep under the voice: without its speech ("separate"), as it is ("duck"), or none."""
+def level(cfg: dict, mode: str) -> float:
+    """How loud the original sound sits under the voice: the channel's own source_volume (%), else the mode's level."""
+    try:
+        own = float(cfg.get("source_volume") or 0)
+    except (TypeError, ValueError):
+        own = 0
+    return round(own / 100, 4) if own > 0 else LEVEL.get(mode, 0.9)
+
+
+def background(src: Path, mode: str, work: Path, tick=lambda n: None, cfg: dict | None = None, log=print) -> Path | None:
+    """The original sound to keep under the voice: without its speech ("separate"), only its speech ("speech": the
+    music, often someone else's, taken out), with only its copyrighted music taken out ("check", musiccheck.py), as
+    it is ("duck"), or none."""
     if mode == "mute":
         return None
     wav = work / "orig.wav"
     if not wav.exists():
         run([_ff(), "-y", "-v", "error", "-i", str(src), "-vn", "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", str(wav)])
-    if mode != "separate":
+    if mode == "check":
+        return _checked(wav, work, tick, cfg or {}, log)
+    if mode not in STEM:
         return wav
-    out = work / "background.wav"
+    stem, name = STEM[mode]
+    out = work / name
     if not out.exists():
-        res = vietsub._worker({"mode": "separate", "audio": str(wav), "out_dir": str(work / "sep"), "model": MODEL,
+        res = vietsub._worker({"mode": "separate", "audio": str(wav), "out_dir": str(work / f"sep_{stem.lower()}"), "model": MODEL, "stem": stem,
                                "models": str(config.TOOLS / "engines" / vietsub.ENGINE / "models" / "separator")}, work, tick)
         Path(res["background"]).replace(out)
+    return out
+
+
+def _checked(wav: Path, work: Path, tick, cfg: dict, log) -> Path:
+    """The original sound with the music muted (or replaced, channel setting music_claim) where it is a known
+    recording; the speech and every other stretch of music kept."""
+    from . import musiccheck
+
+    fix = "replace" if cfg.get("music_claim") == "replace" else "mute"
+    # the original characters' voices against the film's music and sound (the owner, 2026-12-14: "để tiếng nhân vật
+    # gốc nhỏ chút"): source_speech %, 100 = as in the film
+    try:
+        speech = max(0.0, min(100.0, float(cfg.get("source_speech") or 100))) / 100
+    except (TypeError, ValueError):
+        speech = 1.0
+    out = work / (f"checked_{fix}.wav" if speech == 1.0 else f"checked_{fix}_v{round(speech * 100)}.wav")
+    if out.exists():
+        return out
+    instr_f, voc_f = work / "background.wav", work / "speech.wav"
+    if not (instr_f.exists() and voc_f.exists()):
+        log("Tách giọng nói và nhạc của phim gốc (chạy trên CPU, vài phút)...")
+        res = vietsub._worker({"mode": "separate", "audio": str(wav), "out_dir": str(work / "sep_both"), "model": MODEL, "stem": "both",
+                               "models": str(config.TOOLS / "engines" / vietsub.ENGINE / "models" / "separator")}, work, tick)
+        Path(res["background"]).replace(instr_f)
+        Path(res["vocals"]).replace(voc_f)
+    instr, voc = musiccheck.decode(instr_f, RATE), musiccheck.decode(voc_f, RATE)
+    n = max(len(instr), len(voc))
+    instr, voc = np.pad(instr, (0, n - len(instr))), np.pad(voc, (0, n - len(voc)))
+    log("Kiểm tra nhạc bản quyền trong phim gốc...")
+    spans = musiccheck.check(instr, RATE, work / "music_check.json", log)
+    env = musiccheck.envelope(n, RATE, spans)
+    bed = voc * speech + instr * env
+    claimed = [s for s in spans if s.get("claimed")]
+    if claimed and fix == "replace":
+        other = musiccheck.replacement(n, RATE, seed=n)
+        if other is None:
+            log("Thư viện nhạc (data/music) trống: đoạn có bản quyền được tắt nhạc thay vì thay nhạc khác.")
+        else:
+            bed = bed + other * (1.0 - env) * 0.5
+    if claimed:
+        log(f"Đã {'thay' if fix == 'replace' else 'tắt'} nhạc ở {len(claimed)}/{len(spans)} đoạn nhạc của phim gốc.")
+    _write(bed, out)
     return out
 
 
@@ -135,10 +233,12 @@ def build(project: Path, src: Path, segments: list[dict], lines: list[str], cfg:
     work.mkdir(exist_ok=True)
     lang = vietsub.target(cfg)
     text = {k: t.strip() for k, t in enumerate(lines) if t and t.strip()}
-    log(f"Đọc lồng tiếng {len(text)} câu ({cfg.get('dub_voice') or 'vi-VN-HoaiMyNeural'})...")
+    log(f"Đọc lồng tiếng {len(text)} câu ({voice_name(cfg)})...")
     files = _speak(text, cfg, work / "lines", lambda n: tick(0.45 * n / 100))
     durs = {k: len(_decode(f)) / RATE for k, f in files.items()}
-    placed, over = plan(segments, durs, total)
+    # VieNeu reads at one pace: the channel's dub_rate (+N%) speeds every line up here (Edge is asked for it instead)
+    base = 1.0 + max(0, int(cfg.get("dub_rate") or 0)) / 100 if str(cfg.get("dub_voice") or "").startswith(VIENEU) else 1.0
+    placed, over = plan(segments, durs, total, base)
     if over:   # once: the AI says these shorter, and they are spoken again
         log(f"{len(over)} câu dài quá thời gian của nó: AI rút gọn rồi đọc lại.")
         room = {}
@@ -149,7 +249,7 @@ def build(project: Path, src: Path, segments: list[dict], lines: list[str], cfg:
         text.update(short)
         files.update(_speak({k: short[k] for k in over}, cfg, work / "lines2"))
         durs.update({k: len(_decode(files[k])) / RATE for k in over})
-        placed, over = plan(segments, durs, total)
+        placed, over = plan(segments, durs, total, base)
         if over:
             log(f"Còn {len(over)} câu đọc lấn sang câu sau một chút.")
     tick(0.6)
@@ -165,11 +265,13 @@ def build(project: Path, src: Path, segments: list[dict], lines: list[str], cfg:
     mode = cfg.get("source_audio") or "separate"
     if mode == "separate":
         log("Tách giọng nói gốc, giữ nhạc nền và tiếng động (chạy trên CPU, vài phút)...")
-    bg = background(src, mode, work, lambda n: tick(0.6 + 0.3 * n / 100))
+    elif mode == "speech":
+        log("Tách lấy riêng giọng nói gốc, bỏ nhạc nền (chạy trên CPU, vài phút)...")
+    bg = background(src, mode, work, lambda n: tick(0.6 + 0.3 * n / 100), cfg, log)
     mix = work / "mix.wav"
     if bg:
         run([_ff(), "-y", "-v", "error", "-i", str(work / "voice.wav"), "-i", str(bg), "-filter_complex",
-             f"[1:a]aresample={RATE},volume={LEVEL.get(mode, 0.9)}[b];[0:a]aresample={RATE}[v];[v][b]amix=inputs=2:duration=longest:normalize=0[a]",
+             f"[1:a]aresample={RATE},volume={level(cfg, mode)}[b];[0:a]aresample={RATE}[v];[v][b]amix=inputs=2:duration=longest:normalize=0[a]",
              "-map", "[a]", "-t", f"{total:.3f}", "-ac", "2", "-c:a", "pcm_s16le", str(mix)])
     else:
         run([_ff(), "-y", "-v", "error", "-i", str(work / "voice.wav"), "-t", f"{total:.3f}", "-ac", "2", "-ar", str(RATE), "-c:a", "pcm_s16le", str(mix)])

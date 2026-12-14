@@ -54,7 +54,7 @@ class _GzipText:
 
 
 app.add_middleware(_GzipText)
-SECRETS = ("google_login_client", "anthropic_api_key", "hf_token", "hf_trial_tokens", "openai_tts_key", "youtube_client_secret", "fb_app_secret", "cloud_service_account", "cloud_pairing", "borrow_pairing", "claude_code_token", "codex_api_key", "codex_auth_json",
+SECRETS = ("google_login_client", "anthropic_api_key", "hf_token", "hf_trial_tokens", "openai_tts_key", "acr_key", "acr_secret", "audd_token", "youtube_client_secret", "fb_app_secret", "cloud_service_account", "cloud_pairing", "borrow_pairing", "claude_code_token", "codex_api_key", "codex_auth_json",
            "gpu_runpod_key", "gpu_vast_key", "gpu_r2_key_id", "gpu_r2_secret", "gpu_r2_work_key_id", "gpu_r2_work_secret", "gpu_cf_api_token", "gpu_destroy_key")
 
 
@@ -955,6 +955,8 @@ def save_settings(patch: dict):
             patch[name] = raw
         except Exception:
             _fail(ValueError("Mã ghép nối không đúng dạng. Chép lại nguyên mã do portal cấp."))
+    for k in clear:   # "Bỏ …" sends only the names to clear (2026-12-14: the 4090's Claude Code token stayed)
+        patch.setdefault(k, "")
     for k in SECRETS:  # an empty secret field means "keep what is stored"
         if k in patch and not patch[k] and k not in clear:
             del patch[k]
@@ -1346,17 +1348,26 @@ def list_videos(request: Request, active: int = 0):
     pace = jobs.stage_pace(videos)
     chans = {c["id"]: c["config"] for c in db.list_channels()}
     out = [{**_video_out(v), "meta": _list_meta(v.get("meta") or {}), "locked": not video_open(request, v["id"])} for v in videos if not active or v["status"] in ACTIVE]
+    typical = jobs.typical_seconds(videos)   # each channel's own pace: a subtitle video is not a story episode
+    kind_typical: dict = {}   # a new channel: the pace of its kind's channels (another subtitle channel)
+    for cid, sec in typical.items():
+        kind_typical.setdefault((chans.get(cid) or {}).get("content_type"), []).append(sec)
+    kind_typical = {k: sorted(xs)[len(xs) // 2] for k, xs in kind_typical.items()}
     ahead = 0.0  # seconds of work in front of each queued video (the running one, then earlier queued ones)
     for v in sorted(out, key=lambda x: x["id"]):
         cfg = chans.get(v["channel_id"])
         if not cfg:
             continue
+        own = typical.get(v["channel_id"]) or kind_typical.get(cfg.get("content_type"))
         if v["status"] == "running":
             v["eta"] = jobs.eta(v, cfg, pace)
-            ahead += (v["eta"] or {}).get("sec", 0)
+            if v["eta"]:
+                ahead += v["eta"].get("sec", 0)
+            elif own:   # stages the estimate does not know (a subtitle video's): what is left of its channel's usual time
+                ahead += own * max(0.1, 1 - float(v.get("progress") or 0))
         elif v["status"] == "queued" and not jobs.pause_state()["until"]:
             v["eta"] = {"wait": round(ahead), "rough": not pace}
-            ahead += sum(s for s, _ in pace.values()) or 600
+            ahead += own or sum(s for s, _ in pace.values()) or 600
     if active:
         return {"videos": out, "active": True}
     return {"videos": out, "notifications": db.list_notifications()}
@@ -3098,6 +3109,25 @@ def project_thumb(vid: int, path: str, w: int = 480):
 def yt_connect(cid: int):
     try:
         return {"url": youtube.auth_url(cid)}
+    except Exception as e:
+        _fail(e)
+
+
+@app.post("/api/youtube/finish")
+def yt_finish(body: dict):
+    """Google's answer pasted by hand: the owner signed in on another machine, whose browser was sent to its own
+    127.0.0.1 and showed "can't connect". The address it shows still holds the answer (state and code)."""
+    from urllib.parse import parse_qs, urlsplit
+
+    raw = str((body or {}).get("url") or "").strip()
+    q = parse_qs(urlsplit(raw).query if "?" in raw else raw)
+    state, code, error = (q.get(k, [""])[0] for k in ("state", "code", "error"))
+    try:
+        if error:
+            raise youtube.YouTubeError(f"Google trả về lỗi: {error}")
+        if not state or not code:
+            raise youtube.YouTubeError("Địa chỉ dán vào không có mã đăng nhập (state và code). Hãy chép cả địa chỉ của trang báo lỗi sau khi bấm Tiếp tục.")
+        return {"ok": True, "title": youtube.finish_auth(state, code)}
     except Exception as e:
         _fail(e)
 

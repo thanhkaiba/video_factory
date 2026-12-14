@@ -88,6 +88,7 @@ CHANNEL_DEFAULTS = {
     "sub_lang": "",  # language the subtitles are translated into ("" = the channel's language)
     "title_tag": "",  # put in front of the title ("" = the usual tag for that language, "-" = none)
     "crawl_count": 3,  # how many new videos one scan takes
+    "crawl_series": False,  # sources are series ("#" group = one series): finish one before the next; one playlist each
     "crawl_max_minutes": 20,  # skip source videos longer than this
     "credit_text": "",  # "" = "<Source in the subtitle language>: {uploader} ({platform})"  # shown on the video and in the description
     "book_episodes": 0,  # book channels: how many episodes to plan (0 = the AI decides)
@@ -97,10 +98,16 @@ CHANNEL_DEFAULTS = {
     "picture_source": "",  # "" = drawn by AI | footage = the channel's own filmed videos (app/footage.py)
     "footage_dirs": "",  # folders of the owner's own videos, one per line (footage channels)
     "dub": False,  # Vietsub channels: the translation is also SPOKEN (Edge TTS) over the video, timed to each line
-    "dub_voice": "vi-VN-HoaiMyNeural",  # Edge voice of the dub (vi-VN-HoaiMyNeural | vi-VN-NamMinhNeural)
+    "dub_voice": "vi-VN-HoaiMyNeural",  # voice of the dub: an Edge voice (vi-VN-HoaiMyNeural | vi-VN-NamMinhNeural) or "vieneu/<preset>" (on this machine)
+    "sub_cover": "solid",  # how the source's own burned-in subtitle is hidden: a solid plate per line, or "blur"
+    "sub_plate_color": "#111318",
     "dub_rate": 0,  # the dub's reading pace, percent faster (+) or slower (-) than the voice's own
-    "source_audio": "separate",  # the original sound under a dub: separate (speech taken out, music and effects kept) | duck | mute
+    "source_audio": "separate",  # the original sound under a dub: separate (speech taken out, music and effects kept) | speech (only the speech, quiet: no copyrighted music) | check (the music muted/replaced only where it is a known recording, musiccheck.py) | duck | mute
+    "source_volume": 0,  # % the original sound keeps under a dub (0 = the source_audio mode's own level)
+    "source_speech": 100,  # % the original voices keep against the film's music when source_audio is "check" (100 = as in the film)
+    "music_claim": "mute",  # source_audio check: a copyrighted stretch of music is muted, or "replace"d by a data/music track
     "rights_ok": False,  # the owner confirms they may republish the videos of these sources
+    "hardsub_cover": False,  # Vietsub: the source has its own subtitles in the picture - read them (OCR) and lay the translation over them, blurred
     "niche": "",
     "topics": "",  # content pillars, one per line: what the AI picks from and researches when it chooses the topic itself
     "research": True,  # look the subject up on the web before writing
@@ -214,6 +221,12 @@ CHANNEL_DEFAULTS = {
     "music_mood": "",
     "thumb_color": "#FFE600",
     "thumb_font": "",  # display font of the thumbnail text: a key of fonts.THUMB_FONTS ("" = default)
+    "thumb_style": "",  # "" = bold headline look | cute: round font, coloured outline, pastel pill, an icon (cutetext.py)
+    "thumb_outline": "",  # cute look: the outline colour ("" = a deeper shade of thumb_color)
+    "thumb_icon": "",  # cute look: an emoji in the thumbnail's corner
+    "sub_style": "",  # Vietsub: "" = usual subtitles | cute: drawn in the thumbnail's cute look, emoji in colour
+    "sub_emoji": False,  # Vietsub: the translator ends a line with one fitting emoji when it carries a clear feeling
+    "sub_icon": "",  # Vietsub cute subtitles: the channel's icon after every line that has no emoji of its own
     "thumb_template": "",  # the channel's own rule for every thumbnail (what is in it, how many words), in the owner's words
     "thumb_face": "",  # a character of the cast whose face is on every thumbnail (drawn from their portrait)
     "thumb_layout": "",  # where thumbnail text sits on every video of the channel: "" (designer decides) | left | right | bottom

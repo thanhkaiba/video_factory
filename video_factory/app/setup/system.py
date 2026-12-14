@@ -621,10 +621,11 @@ def install_fish_voices(log) -> None:
 
 
 def install_vietsub(log) -> None:
-    """Downloader (yt-dlp) and speech recognition (faster-whisper) for Vietsub channels, in their own environment."""
+    """Downloader (yt-dlp), speech recognition (faster-whisper) and reading subtitles burned into the picture
+    (RapidOCR) for Vietsub channels, in their own environment."""
     venv = config.TOOLS / "engines" / "vietsub" / ".venv"
     _make_venv(venv, log)
-    _pip(_venv_python(venv), ["yt-dlp", "faster-whisper"], log)
+    _pip(_venv_python(venv), ["yt-dlp", "faster-whisper", "rapidocr", "onnxruntime", "opencv-python-headless"], log)
     log("Xong. Model nhận dạng lời nói sẽ tự tải ở video đầu tiên (bản small khoảng 500 MB).")
 
 
@@ -1198,7 +1199,7 @@ def status() -> list[dict]:
             }
             for k, m in MODEL_SETS.items()
         ],
-        {"group": "Kênh sub video", "key": "vietsub", "title": "Tải video nguồn (yt-dlp) và nhận dạng lời nói (faster-whisper)", "ok": (config.TOOLS / "engines" / "vietsub" / ".venv").exists() or None,
+        {"group": "Kênh sub video", "key": "vietsub", "title": "Tải video nguồn (yt-dlp), nhận dạng lời nói (faster-whisper) và đọc phụ đề trên hình (RapidOCR)", "ok": (config.TOOLS / "engines" / "vietsub" / ".venv").exists() or None,
          "detail": "Đã cài" if (config.TOOLS / "engines" / "vietsub" / ".venv").exists() else "Chưa cài - chỉ cần khi có kênh loại Sub video nước ngoài", "install": True, "optional": True},
         {"group": "Giọng đọc tiếng Anh", "key": "tts_kokoro", "title": "Kokoro (giọng Mỹ và Anh tự nhiên, miễn phí, ~2,5 GB kèm PyTorch, chạy GPU NVIDIA hoặc CPU)", **engine("kokoro"), "install": True, "optional": True},
         {"group": "Giọng đọc tiếng Việt", "key": "tts_vieneu", "title": "VieNeu-TTS v3 Turbo (giọng có sẵn + nhân bản, chạy CPU)", **engine("vieneu"), "install": True},

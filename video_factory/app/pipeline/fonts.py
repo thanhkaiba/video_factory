@@ -14,8 +14,12 @@ THUMB_FONTS = {
     "bevietnam": ("BeVietnamPro-Black.ttf", "Be Vietnam Pro Black - tròn, dễ đọc", "https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-Black.ttf"),
     "paytone": ("PaytoneOne-Regular.ttf", "Paytone One - mập, thân thiện", "https://raw.githubusercontent.com/google/fonts/main/ofl/paytoneone/PaytoneOne-Regular.ttf"),
     "bangers": ("Bangers-Regular.ttf", "Bangers - nghiêng, kiểu truyện tranh", "https://raw.githubusercontent.com/google/fonts/main/ofl/bangers/Bangers-Regular.ttf"),
+    "baloo": ("Baloo2-Variable.ttf", "Baloo 2 - mập, tròn, dễ thương", "https://raw.githubusercontent.com/google/fonts/main/ofl/baloo2/Baloo2%5Bwght%5D.ttf"),
+    "dancing": ("DancingScript-Variable.ttf", "Dancing Script - chữ viết tay, kiểu áp phích phim", "https://raw.githubusercontent.com/google/fonts/main/ofl/dancingscript/DancingScript%5Bwght%5D.ttf"),
 }
 THUMB_DEFAULT = "anton"
+# variable fonts among them: the weight to draw at (their default instance is the regular one)
+THUMB_WEIGHTS = {"baloo": 800, "dancing": 700}
 
 # Fonts for scripts the fonts above do not cover - one for subtitles (bold, built for reading) and one for
 # thumbnail text (the heaviest weight of the same family), each chosen as a face designed for that script

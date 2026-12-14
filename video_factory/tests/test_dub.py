@@ -45,3 +45,27 @@ if __name__ == "__main__":
     for f in (test_plan_fits_speeds_and_flags, test_slots_borrow_the_gap, test_folder_source):
         f()
         print("PASS", f.__name__)
+
+
+def test_plan_reads_every_line_at_least_at_the_channel_pace():
+    segs = [{"start": 0, "end": 2}, {"start": 3, "end": 5}, {"start": 5.5, "end": 9}]
+    placed, over = dub.plan(segs, {0: 1.1, 1: 2.9, 2: 1.0}, 10.0, base=1.1)
+    sp = {k: s for k, _, s in placed}
+    assert sp[0] == 1.1 and sp[2] == 1.1          # a short line still at the faster pace
+    assert 1.1 < sp[1] <= dub.MAX_SPEED and not over
+
+
+def test_checked_turns_the_original_voices_down(tmp_path, monkeypatch):
+    import numpy as np
+    from app.pipeline import musiccheck
+    n = dub.RATE * 2
+    voc, instr = np.full(n, 0.4, np.float32), np.full(n, 0.2, np.float32)
+    dub._write(voc, tmp_path / "speech.wav")
+    dub._write(instr, tmp_path / "background.wav")
+    monkeypatch.setattr(musiccheck, "check", lambda *a, **k: [])
+    out = dub._checked(tmp_path / "orig.wav", tmp_path, lambda n: None, {"source_speech": 50}, lambda m: None)
+    assert out.name == "checked_mute_v50.wav"
+    got = musiccheck.decode(out, dub.RATE)
+    assert abs(float(np.median(got)) - (0.2 + 0.2)) < 0.01
+    full = dub._checked(tmp_path / "orig.wav", tmp_path, lambda n: None, {}, lambda m: None)
+    assert full.name == "checked_mute.wav" and abs(float(np.median(musiccheck.decode(full, dub.RATE))) - 0.6) < 0.01

@@ -1167,8 +1167,18 @@ function connectYouTube(cid) {
     const r = await api(`/api/youtube/connect/${cid}`);
     window.open(r.url, "_blank");
     toast("Đăng nhập Google ở tab mới, xong quay lại đây.", 8000);
-    const t = setInterval(async () => { await loadState(); if (S.channels.find((c) => c.id === cid)?.yt_connected) { clearInterval(t); if (route.page === "channel" && route.sub === "overview") render(); else drawSide(); } }, 3000);
+    let shut = null;
+    const t = setInterval(async () => { await loadState(); if (S.channels.find((c) => c.id === cid)?.yt_connected) { clearInterval(t); document.querySelector("dialog.vf-dlg[data-yt]")?.close("no"); if (route.page === "channel" && route.sub === "overview") render(); else drawSide(); } }, 3000);
     setTimeout(() => clearInterval(t), 300000);
+    // the Google account may live in another machine's browser: Google then sends that browser to its own 127.0.0.1,
+    // which cannot connect - the address it shows still holds the answer, pasted here
+    setTimeout(() => { const d = [...document.querySelectorAll("dialog.vf-dlg")].pop(); if (d) d.dataset.yt = "1"; }, 0);
+    const pasted = await vfDialog(`Đăng nhập trên <b>máy khác</b>? Mở link này ở trình duyệt máy đó:\n<input readonly value="${esc(r.url)}" onclick="this.select()" style="width:100%;font-size:12px">\nBấm Tiếp tục đến cuối; trang cuối sẽ báo không vào được 127.0.0.1. Chép cả địa chỉ trên thanh địa chỉ của trang đó, dán vào ô dưới.\n(Đăng nhập ngay trên máy này thì không cần, cửa sổ tự đóng.)`, "Kết nối", false, true, "", "Đóng");
+    if (pasted && pasted.trim()) {
+      const f = await api("/api/youtube/finish", "POST", { url: pasted.trim() });
+      toast(`Đã kết nối kênh YouTube: ${f.title}`, 6000);
+      clearInterval(t); await loadState(); render();
+    }
   });
 }
 function renderChannel(el) {
@@ -2926,6 +2936,9 @@ async function drawDetail() {
   // a rendered video: the window opens on watching it and flagging the scenes that are wrong; the full editor is folded
   const review = v.has_video && !!sb && !isSub && !scriptStage && !refsStage && !musicStage;
   const fold = onAir || review;
+  // a video stopped before a step: its approve / run card above the fold, never shut inside "Sửa chi tiết" (the owner,
+  // 2026-12-14, on the 4090: "cuộn hết cỡ k thấy nút duyệt")
+  const stopsUp = fold && v.status === "gate";
   // being made, with its AI clips under way or done: they are shown as they come, to be flagged before the render
   const clipStage = !review && !!sb && ["running", "queued"].includes(v.status) && CLIP_STAGES.includes(v.stage || "") && sb.scenes.some((s) => s.video_prompt);
   modalDirty = false;
@@ -2959,6 +2972,7 @@ async function drawDetail() {
         ${v.youtube_id ? `<div class="muted" style="margin-top:8px;user-select:all">https://youtu.be/${esc(v.youtube_id)}</div>` : ""}</div>` : ""}
     ${review ? reviewPanel(v, sb) : ""}
     ${clipStage ? clipPanel(v) : ""}
+    ${stopsUp ? gateCard(v) + (!isSub && v.meta.steps ? '<div id="d-steps"></div>' : "") : ""}
     ${fold ? `<details class="d-adv" id="d-adv" ${advOpen === v.id ? "open" : ""}><summary>Sửa chi tiết: kịch bản từng cảnh, tiêu đề và mô tả, ảnh bìa, nhạc, đăng lại, bình luận, nhật ký</summary>` : ""}
     ${scriptStage ? `<div class="card"><b>Kịch bản đang chờ duyệt.</b> Đọc và sửa các cảnh bên dưới (nhớ bấm "Lưu cảnh"), rồi cho chạy tiếp. Chưa có giọng đọc hay ảnh nào được tạo.
       <div class="row" style="margin-top:8px"><button class="btn primary fit" id="d-approve">Duyệt kịch bản & chạy tiếp</button><button class="btn fit danger" id="d-rewrite2">Viết lại kịch bản khác</button><span></span></div>
@@ -2968,8 +2982,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
       <div class="row" style="margin-top:8px"><button class="btn fit" id="f-send">Gửi góp ý, AI viết lại</button><span class="muted">Các chỉnh sửa tay chưa lưu ở các cảnh bên dưới sẽ được lưu trước khi gửi.</span></div>
       ` : `<div class="muted" style="margin-top:8px">Muốn gửi góp ý cho AI viết lại: hãy cấu hình AI viết kịch bản ở trang Cài đặt hoặc trang Bắt đầu. Hiện bạn vẫn sửa tay được từng cảnh bên dưới.</div>`}
       ${(v.meta.feedback_log || []).length ? `<div class="muted" style="margin-top:8px">Góp ý đã gửi: ${v.meta.feedback_log.map((f) => "“" + esc(f.slice(0, 120)) + "”").join(" · ")}</div>` : ""}</div>` : ""}
-    ${gateCard(v)}
-    ${!isSub && v.meta.steps ? '<div id="d-steps"></div>' : ""}
+    ${stopsUp ? "" : gateCard(v) + (!isSub && v.meta.steps ? '<div id="d-steps"></div>' : "")}
     ${!isSub && sb ? `<details class="card dv-fold" data-fold="cast"><summary class="dv-sum"><span>${uiArt("note_info", "dv-art")}Nhân vật của tập</span><small class="muted" id="d-cast-n"></small></summary><div id="d-cast"></div></details>` : ""}
     ${musicStage ? `<div class="card"><b>Duyệt nhạc trước khi dựng</b>
       <div class="muted">Đoạn thử gồm 45 giây đầu và 40 giây giữa video: giọng, nhạc ở mức hiện tại (${(v.meta.music_db ?? 0) >= 0 ? "+" : ""}${v.meta.music_db ?? "mức kênh"}${v.meta.music_db != null ? " dB" : ""}) và tiếng động, như video sẽ dựng.</div>
@@ -3251,7 +3264,9 @@ const CH_FIELDS = [
     F("subtitle_style", "Kiểu phụ đề", "select", "page:Từng dòng|karaoke:Chạy màu theo lời đọc|word:Vài chữ một, cỡ lớn"),
     F("subtitle_highlight", "Màu nhấn của phụ đề (chữ chạy kiểu karaoke, con số được tô)", "color"),
     F("sub_numbers", "Tô màu con số trong phụ đề: số tiền, phần trăm, tuổi, ngày tháng (vd 5 triệu đồng, 40%), luôn giữ nguyên một dòng", "check"),
-    F("thumb_font", "Font chữ thumbnail", "select", ":Mặc định (Anton)|" + "anton:Anton - cao, đặc, kiểu giật tít YouTube|barlow:Barlow Condensed Black - gọn, hiện đại|bevietnam:Be Vietnam Pro Black - tròn, dễ đọc|paytone:Paytone One - mập, thân thiện|bangers:Bangers - nghiêng, kiểu truyện tranh"),
+    F("thumb_font", "Font chữ thumbnail", "select", ":Mặc định (Anton)|" + "anton:Anton - cao, đặc, kiểu giật tít YouTube|barlow:Barlow Condensed Black - gọn, hiện đại|bevietnam:Be Vietnam Pro Black - tròn, dễ đọc|paytone:Paytone One - mập, thân thiện|bangers:Bangers - nghiêng, kiểu truyện tranh|baloo:Baloo 2 - mập, tròn, dễ thương"),
+    F("thumb_style", "Kiểu chữ thumbnail", "select", ":Giật tít (chữ hoa, viền đen, khối màu)|cute:Dễ thương (chữ thường, viền màu, ô bo tròn pastel, có icon)|poster:Áp phích phim (tên phim chữ viết tay, ô TẬP 01, nhãn VIETSUB)"),
+    F("thumb_outline", "Kiểu dễ thương: màu viền chữ, mã màu vd #D63F7A (trống = đậm hơn màu nhấn)"), F("thumb_icon", "Kiểu dễ thương: icon ở góc thumbnail (vd 💗)"),
     F("thumb_template", "Mẫu thumbnail của kênh (AI luôn theo, để mọi thumbnail nhận ra ngay), vd: mặt Tèo cận cảnh bên phải, một đồ vật to, tối đa 4 chữ", "area"),
     F("thumb_face", "Nhân vật luôn có mặt trên thumbnail (đúng tên trong dàn nhân vật, vẽ theo ảnh chân dung của nhân vật đó)"),
     F("thumb_layout", "Vị trí chữ trên thumbnail (giữ một kiểu cho cả kênh để dễ nhận diện)", "select", ":Để nhà thiết kế AI chọn theo từng ảnh|left:Luôn bên trái|right:Luôn bên phải|bottom:Luôn ở dưới"),
@@ -3293,15 +3308,26 @@ const CH_FIELDS = [
     F("reply_daily", "Tối đa bao nhiêu câu trả lời mỗi ngày", "number"),
     F("reply_days", "Theo dõi bình luận trong bao nhiêu ngày sau khi đăng", "number"),
     F("comment_every", "Đọc bình luận mỗi bao nhiêu phút (0 = tự động: video mới mỗi giờ, cũ thưa dần)", "number")]],
-  ["Nguồn nội dung", [F("sources", "Nguồn cần quét: mỗi dòng một link kênh, danh sách phát hoặc video (Bilibili, Rutube, VK...), hoặc một thư mục / file video trên máy (vd video Douyin tác giả gửi: D:\\Douyin\\ten_ban)", "area"),
-    F("dub", "Lồng tiếng: đọc bản dịch bằng giọng Việt (Edge, miễn phí) khớp thời gian từng câu", "check"),
-    F("dub_voice", "Giọng lồng tiếng", "select", "vi-VN-HoaiMyNeural:Hoài My (nữ)|vi-VN-NamMinhNeural:Nam Minh (nam)"),
+  ["Nguồn nội dung", [F("sources", "Nguồn cần quét: mỗi dòng một link kênh, danh sách phát hoặc video (Bilibili, Rutube, VK...; Douyin: link từng video hoặc cả đoạn chữ chia sẻ, làm lần lượt từ trên xuống; nhiều tác giả: thêm một dòng “# tên tác giả” trước link của từng người, mỗi lần quét lấy lần lượt từng người, video đã làm không lấy lại), hoặc một thư mục / file video trên máy (vd video Douyin tác giả gửi: D:\\Douyin\\ten_ban)", "area"),
+    F("sub_style", "Kiểu phụ đề dịch", "select", ":Thường|cute:Dễ thương - cùng font và màu với thumbnail kiểu dễ thương, icon có màu"),
+    F("sub_emoji", "AI gắn icon hợp nội dung vào cuối câu phụ đề (câu khóc, cười, suỵt...)", "check"),
+    F("sub_icon", "Icon cố định của kênh cho câu phụ đề không có icon (vd 🐾; chỉ với phụ đề dễ thương)"),
+    F("hardsub_cover", "Video nguồn có sẵn phụ đề trên hình (vd Douyin): đọc phụ đề đó thay cho nghe lời nói, che chỗ đó và đặt phụ đề dịch đè đúng chỗ", "check"),
+    F("sub_cover", "Che phụ đề gốc bằng", "select", "solid:Nền đặc (ô tối vừa khít từng câu, che kín chữ gốc)|text:Nền đặc vừa đủ chữ Việt (không cố che chữ gốc)|under:Không nền, chữ Việt ngay dưới chữ gốc, cùng màu chữ gốc|blur:Làm mờ chỗ chữ gốc"),
+    F("sub_plate_color", "Màu nền đặc che phụ đề gốc (vd #111318)"),
+    F("dub", "Lồng tiếng: đọc bản dịch bằng giọng Việt (miễn phí) khớp thời gian từng câu", "check"),
+    F("dub_voice", "Giọng lồng tiếng (VieNeu đọc ngay trên máy, không cần mạng; Edge là dịch vụ của Microsoft, hay bị nghẽn)", "select", "vieneu/Adam bựa:VieNeu Adam bựa (Nam · Bắc · tự nhiên) - đọc trên máy|vieneu/Trúc Ly:VieNeu Trúc Ly (Nữ · Bắc · tự nhiên) - đọc trên máy|vieneu/Thiện Minh:VieNeu Thiện Minh (Nam · Bắc · kể chuyện) - đọc trên máy|vieneu/Mai Anh:VieNeu Mai Anh (Nữ · Bắc · tin tức) - đọc trên máy|vieneu/Hải Đăng:VieNeu Hải Đăng (Nam · Bắc · tự nhiên) - đọc trên máy|vieneu/Thùy Dung:VieNeu Thùy Dung (Nữ · Nam · tin tức) - đọc trên máy|vieneu/Thiền Tâm Đức:VieNeu Thiền Tâm Đức (Nam · Bắc · kể chuyện) - đọc trên máy|vieneu/Ngọc Huyền:VieNeu Ngọc Huyền (Nữ · Bắc · tự nhiên) - đọc trên máy|vieneu/Quang Sơn:VieNeu Quang Sơn (Nam · Trung · tự nhiên) - đọc trên máy|vieneu/Ngọc Trân:VieNeu Ngọc Trân (Nữ · Trung · tự nhiên) - đọc trên máy|vieneu/Minh Đức:VieNeu Minh Đức (Nam · Bắc · tin tức) - đọc trên máy|vieneu/Phạm Tuyên:VieNeu Phạm Tuyên (Nam · Bắc · tự nhiên) - đọc trên máy|vieneu/Thái Sơn:VieNeu Thái Sơn (Nam · Nam · kể chuyện) - đọc trên máy|vieneu/Xuân Vĩnh:VieNeu Xuân Vĩnh (Nam · Bắc · tự nhiên) - đọc trên máy|vieneu/Thanh Bình:VieNeu Thanh Bình (Nam · Bắc · kể chuyện) - đọc trên máy|vieneu/Ngọc Linh:VieNeu Ngọc Linh (Nữ · Bắc · kể chuyện) - đọc trên máy|vieneu/Đoan Trang:VieNeu Đoan Trang (Nữ · Bắc · tự nhiên) - đọc trên máy|vieneu/Thục Đoan:VieNeu Thục Đoan (Nữ · Nam · kể chuyện) - đọc trên máy|vieneu/Minh Triết:VieNeu Minh Triết (Nam · Nam · tin tức) - đọc trên máy|vieneu/Mỹ Duyên:VieNeu Mỹ Duyên (Nữ · Nam · đọc truyện) - đọc trên máy|vieneu/Quỳnh Anh:VieNeu Quỳnh Anh (Nữ · Bắc · đọc truyện) - đọc trên máy|vieneu/Đức Trí:VieNeu Đức Trí (Nam · Nam · đọc truyện) - đọc trên máy|vieneu/Kim Thanh:VieNeu Kim Thanh (Nữ · Nam · đọc truyện) - đọc trên máy|vieneu/Adam:VieNeu Adam (Nam · Nam · tự nhiên) - đọc trên máy|vieneu/Quốc Tuấn:VieNeu Quốc Tuấn (Nam · Bắc · tự nhiên) - đọc trên máy|vi-VN-HoaiMyNeural:Edge Hoài My (nữ)|vi-VN-NamMinhNeural:Edge Nam Minh (nam)"),
     F("dub_rate", "Tốc độ đọc lồng tiếng (%, vd 10 = nhanh hơn 10%, -10 = chậm hơn)", "number"),
-    F("source_audio", "Tiếng gốc khi lồng tiếng", "select", "separate:Tách bỏ giọng nói gốc, giữ nhạc nền và tiếng động|duck:Giảm nhỏ tiếng gốc (kiểu thuyết minh)|mute:Tắt hẳn tiếng gốc"),
+    F("source_audio", "Tiếng gốc khi lồng tiếng", "select", "separate:Tách bỏ giọng nói gốc, giữ nhạc nền và tiếng động|check:Tự kiểm tra nhạc bản quyền: chỉ đoạn nhạc dính bản quyền mới tắt hoặc thay|speech:Chỉ giữ giọng nói gốc thật nhỏ, bỏ nhạc nền (tránh nhạc bản quyền)|duck:Giảm nhỏ tiếng gốc (kiểu thuyết minh)|mute:Tắt hẳn tiếng gốc"),
+    F("music_claim", "Đoạn nhạc dính bản quyền (khi tự kiểm tra)", "select", "mute:Tắt nhạc đoạn đó, giữ giọng nói gốc|replace:Thay bằng nhạc khác trong thư viện nhạc (data/music)"),
+    F("source_volume", "Âm lượng tiếng gốc dưới giọng lồng (%, để trống = mặc định 10%)", "number"),
+    F("source_speech", "Tiếng nhân vật gốc so với nhạc phim (%, chỉ khi giữ tiếng gốc trừ nhạc bản quyền; để trống = 100%)", "number"),
     F("source_lang", "Ngôn ngữ của video nguồn", "select", ":Tự nhận dạng|zh:Tiếng Trung|ru:Tiếng Nga|en:Tiếng Anh|ja:Tiếng Nhật|ko:Tiếng Hàn|th:Tiếng Thái|es:Tiếng Tây Ban Nha|fr:Tiếng Pháp|de:Tiếng Đức"),
     F("sub_lang", "Phụ đề dịch sang", "select", ":Theo ngôn ngữ của kênh|vi:Tiếng Việt|en:Tiếng Anh|id:Tiếng Indonesia|es:Tiếng Tây Ban Nha|pt:Tiếng Bồ Đào Nha|fr:Tiếng Pháp|de:Tiếng Đức|ja:Tiếng Nhật|zh:Tiếng Trung|ko:Tiếng Hàn|ru:Tiếng Nga|th:Tiếng Thái|ar:Tiếng Ả Rập|hi:Tiếng Hindi"),
     F("title_tag", "Nhãn đầu tiêu đề (trống = tự đặt như [Vietsub], [Eng Sub]; gõ - để bỏ)"),
     F("crawl_count", "Số video mới lấy mỗi lần quét", "number"), F("crawl_max_minutes", "Bỏ qua video nguồn dài hơn (phút)", "number"),
+    F("keep_ads", "Giữ đoạn quảng cáo trong video gốc (mặc định máy tự tìm đoạn người làm video bán hàng, quảng cáo nhãn hàng rồi cắt khỏi hình, tiếng và phụ đề)", "check"),
+    F("crawl_series", "Nguồn là phim bộ: mỗi nhóm # là một bộ, làm hết bộ này (đúng thứ tự tập) rồi mới sang bộ sau; trên YouTube mỗi bộ vào một danh sách phát riêng (tên sau dấu ·)", "check"),
     F("credit_text", "Dòng ghi nguồn trên video và trong mô tả (trống = tự viết bằng ngôn ngữ phụ đề; dùng được {uploader}, {platform}, {url}, {title})"),
     F("rights_ok", "Tôi xác nhận có quyền dùng nội dung nguồn của kênh này: đăng lại video từ các nguồn trên, hoặc chuyển thể cuốn sách đã tải lên (của tôi, hết hạn bảo hộ, có giấy phép hoặc được chủ sở hữu đồng ý)", "check"),
     F("book_episodes", "Kênh chuyển thể sách: số tập khi lập kế hoạch (0 = AI tự quyết)", "number")]],
@@ -3839,6 +3865,8 @@ const FLOW_PROVIDERS = {
     { k: "hf_trial_tokens", label: "Token của cả nhóm để vẽ thử miễn phí (mỗi dòng một token, bao nhiêu cũng được)", ph: "mỗi dòng một token hf_…", type: "area",
       help: "Chỉ dùng để vẽ thử trên bản demo FLUX 3 Klein trước khi thuê máy: hết lượt miễn phí của token này thì dùng token kế. Dán lại cả danh sách khi thêm hay bớt. Không gửi lên máy GPU thuê." }],
     on: () => !!S.settings.hf_token_set, clear: ["hf_token", "hf_trial_tokens"], state: () => "Tải model cần đăng nhập" },
+  audd: { slot: "music", name: "AudD", color: "#0ea5e9", fields: [flSec("audd_token", "API token", "", "Lấy ở dashboard.audd.io. Dùng để kiểm tra nhạc bản quyền trong phim gốc của các kênh lồng tiếng: chỉ đoạn nhạc khớp bài có bản quyền mới bị tắt.")],
+    on: () => !!S.settings.audd_token_set, clear: ["audd_token"], state: () => "Kiểm tra nhạc bản quyền" },
   youtube: { slot: "publish", name: "YouTube", color: "#ff0000", fields: [{ k: "youtube_client_secret", label: "Nội dung file client_secret.json (OAuth client loại Desktop)", type: "area", ph: '{"installed": {…}}' }],
     on: () => !!S.settings.youtube_client_secret_set, clear: ["youtube_client_secret"], state: () => "Mỗi kênh đăng nhập ở trang kênh" },
   facebook: { slot: "publish", name: "Facebook", color: "#1877f2", fields: [flTxt("fb_app_id", "App ID"), flSec("fb_app_secret", "App Secret")],
@@ -4623,6 +4651,7 @@ function renderSettings() {
     <div id="peers-list" class="muted" style="margin-top:6px">Đang tìm…</div>
     <div class="muted" data-only="img" style="margin-top:6px">Workflow có sẵn: <b>qwen_image_2_1</b> (25 bước), <b>qwen_image_2_1_turbo</b> (8 bước), <b>qwen_image_2_1_bf16</b> (đủ độ chính xác, cần 24 GB), <b>flux3_klein</b> (16 bước) và <b>flux3_klein_base</b> (50 bước), <b>z_image_turbo</b> (card 12-16 GB). Tải model tương ứng ở tab Hệ thống. Muốn dùng model khác: dựng workflow trong ComfyUI, đặt <code>%PROMPT%</code> vào ô prompt, chọn Export (API) và lưu file .json vào thư mục <b>workflows/</b>.</div>
     <h3>Giọng đọc</h3><div class="grid">${txt("aivis_url", "AivisSpeech (tiếng Nhật)")}${txt("fish_url", "Máy chủ Fish Audio S2 Pro (WSL/Docker)")}${txt("voicevox_url", "VOICEVOX (tiếng Nhật)")}${txt("openai_tts_url", "Server TTS OpenAI-compatible tuỳ chọn (vd http://127.0.0.1:8000/v1)")}${secret("openai_tts_key", "API key của server đó (nếu có)")}</div>
+    <h3>Kiểm tra nhạc bản quyền</h3><div class="grid">${secret("audd_token", "AudD API token (dashboard.audd.io) - có thì dùng AudD")}${txt("acr_host", "Host (vd identify-ap-southeast-1.acrcloud.com)")}${secret("acr_key", "Access key")}${secret("acr_secret", "Access secret")}</div>
     <h3>Dựng video</h3><div class="grid">
       <div><label>Bộ mã hoá</label><select id="s-video_encoder">${[["auto", "Tự chọn (ưu tiên GPU)"], ["h264_nvenc", "GPU NVIDIA (NVENC)"], ["libx264", "CPU (x264)"]].map(([v, t]) => `<option value="${v}" ${v === s.video_encoder ? "selected" : ""}>${t}</option>`).join("")}</select></div>
       ${txt("fps", "Khung hình/giây", "number")}${txt("crossfade", "Chuyển cảnh mờ (giây, 0 = cắt thẳng)", "number")}</div>

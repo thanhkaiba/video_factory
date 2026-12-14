@@ -639,6 +639,18 @@ def new_video_seconds(ch: dict, pace: dict, vids: list[dict]) -> float:
     return total + sum(pace[k][0] for k in ("upload", "short") if k in pace)   # sending it up and cutting its Short
 
 
+def typical_seconds(videos: list[dict]) -> dict[int, float]:
+    """{channel id: median seconds of work of its last finished videos} (meta.cost.work_sec). A queued video waits for
+    the videos in front of it at their own channel's pace: the stage pace of all channels added together put 11 hours
+    on each subtitle video in the queue (they take 5 to 60 minutes; "khoảng 3439 phút nữa tới lượt", 2026-12-14)."""
+    seen: dict[int, list[float]] = {}
+    for v in videos:  # newest first
+        sec = float((v["meta"].get("cost") or {}).get("work_sec") or 0)
+        if sec > 0 and v["status"] in _DONE and len(seen.setdefault(v["channel_id"], [])) < 8:
+            seen[v["channel_id"]].append(sec)
+    return {cid: sorted(xs)[len(xs) // 2] for cid, xs in seen.items() if len(xs) >= 2}
+
+
 def eta(v: dict, cfg: dict, pace: dict) -> dict | None:
     """Seconds until this running video stops (finished, or waiting for the owner), and where it stops."""
     stage, elapsed = costs.current(_ident_of(v["id"]) or None) if v["id"] in busy() else ("", 0.0)
@@ -738,12 +750,19 @@ def _crawl(cid: int, limit: int | None = None, reserve=None) -> dict:
         raise RuntimeError("Kênh chưa có nguồn nào để quét. Thêm link kênh hoặc danh sách phát ở Thiết lập kênh.")
     want = max(1, min(20, int(limit or cfg.get("crawl_count") or 3)))
     max_sec = float(cfg.get("crawl_max_minutes") or 0) * 60
-    taken = {(v["meta"].get("source") or {}).get("key") for v in db.list_videos(cid)}
+    made = sorted(db.list_videos(cid), key=lambda v: v["id"])
+    taken = {(v["meta"].get("source") or {}).get("key") for v in made}   # every video ever made from a source: never twice
+    last = next((k for k in ((v["meta"].get("source") or {}).get("key") for v in reversed(made)) if k), "")
+    urls = vietsub.crawl_order(cfg, taken, last) or urls   # the creators take turns (# lines in the sources)
     work = config.DATA / "tmp" / f"crawl_{cid}"
     added, skipped, errors, ids = [], 0, [], []
     for url in urls:
         if len(added) >= want:
             break
+        if vietsub.is_douyin(url):  # a Douyin video link: skip one already made before asking DouyinSaver about it
+            did = vietsub.douyin_id(url)
+            if did and f"Douyin:{did}" in taken:
+                continue
         try:
             entries = vietsub.list_source(url, 15, work)
         except Exception as e:
@@ -760,7 +779,8 @@ def _crawl(cid: int, limit: int | None = None, reserve=None) -> dict:
                 taken.add(key)  # another machine has (or is making) this one
                 continue
             vid = db.create_video(cid, e.get("title") or e["url"])
-            db.update_video(vid, meta={"source": {**e, "key": key}})
+            series = vietsub.series_of(cfg, url)
+            db.update_video(vid, meta={"source": {**e, "key": key, **({"series": series} if series else {})}})
             enqueue(vid)
             ids.append(vid)
             taken.add(key)
@@ -779,9 +799,16 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
     meta = dict(db.get_video(vid)["meta"])
     source = dict(meta.get("source") or {})
     if not source.get("url"):
-        if not re.match(r"https?://", v["topic"].strip()) and not (vietsub.local(v["topic"]) or Path()).is_file():
+        link = vietsub.link_in(v["topic"])  # a Douyin share sentence pasted whole: its link
+        if not re.match(r"https?://", link) and not (vietsub.local(link) or Path()).is_file():
             raise RuntimeError("Video phụ đề cần link video nguồn (bắt đầu bằng http) hoặc đường dẫn file video trên máy. Dán ở trang Video của kênh, hoặc dùng nút Quét nguồn.")
-        source = {"url": v["topic"].strip()}
+        source = {"url": link}
+    if vietsub.is_douyin(source["url"]) and not (proj / "source.mp4").exists():  # the same Douyin video twice on one channel
+        did = vietsub.douyin_id(source["url"])
+        twin = next((o for o in db.list_videos(ch["id"]) if did and o["id"] != vid and o["status"] not in ("error", "cancelled")
+                     and (o["meta"].get("source") or {}).get("key") == f"Douyin:{did}"), None)
+        if twin:
+            raise RuntimeError(f"Video Douyin này kênh đã làm rồi (video #{twin['id']}: {twin['title'] or twin['topic']}).")
     progress = lambda lo, hi: (lambda n: (_check(vid), db.update_video(vid, progress=lo + (hi - lo) * min(100, n) / 100)))  # noqa: E731
 
     # 1. download
@@ -801,6 +828,17 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
     # 2. speech -> text
     stage("transcribe", 0.25)
     seg_file = proj / "source_subs.json"
+    cover_file = proj / "hardsub.json"
+    if not seg_file.exists() and cfg.get("hardsub_cover"):
+        # subtitles already in the picture: read them (exact words and times), and cover them with the translation
+        log("Tìm phụ đề có sẵn trên hình (đọc chữ OCR)...")
+        found = vietsub.read_hardsub(src, proj, progress(0.25, 0.55))
+        if found:
+            cover_file.write_text(json.dumps(found, ensure_ascii=False), encoding="utf-8")
+            seg_file.write_text(json.dumps({"language": cfg.get("source_lang") or "", "segments": found["segments"], "from": "ocr"}, ensure_ascii=False), encoding="utf-8")
+            log(f"Đọc được {len(found['segments'])} câu phụ đề trên hình; phụ đề dịch sẽ che đúng chỗ đó.")
+        else:
+            log("Không thấy phụ đề trên hình, chuyển sang nghe lời nói.")
     if not seg_file.exists():
         log(f"Nhận dạng lời nói ({config.get('asr_model') or 'small'})...")
         heard = vietsub.transcribe(src, cfg.get("source_lang") or "", proj, progress(0.25, 0.55))
@@ -810,6 +848,7 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
         log(f"Nghe được {len(heard['segments'])} câu, ngôn ngữ: {heard.get('language')}.")
     heard = json.loads(seg_file.read_text(encoding="utf-8"))
     segments = heard["segments"]
+    cover = json.loads(cover_file.read_text(encoding="utf-8")) if heard.get("from") == "ocr" and cover_file.exists() else None
 
     # 3. translate + packaging text
     stage("translate", 0.55)
@@ -817,9 +856,18 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
     if not vi_file.exists():
         log(f"Dịch {len(segments)} câu phụ đề sang {vietsub.TARGETS[vietsub.target(cfg)][0]} ({llm.describe('writer')})...")
         budget = [max(6, int(x * vietsub.DUB_CPS * 1.1)) for x in vietsub.slots(segments, dur)] if cfg.get("dub") else None
-        lines = vietsub.translate(segments, source, vietsub.target(cfg), log, progress(0.55, 0.68), budget)
+        lines = vietsub.translate(segments, source, vietsub.target(cfg), log, progress(0.55, 0.68), budget, emoji=bool(cfg.get("sub_emoji")))
         vi_file.write_text(json.dumps(lines, ensure_ascii=False), encoding="utf-8")
     lines = json.loads(vi_file.read_text(encoding="utf-8"))
+    if not cfg.get("keep_ads") and not (proj / "ads.json").exists():
+        # the maker's sponsored stretch (a herbal pack, an app, a code) cut out of picture, sound and subtitles; the
+        # owner, 2026-12-14, after #75 dubbed a mugwort-pack ad
+        from .pipeline import adcut
+
+        log("Tìm đoạn quảng cáo trong video gốc...")
+        segments, lines, dur = adcut.apply(proj, src, segments, lines, source, dur, log)
+        if cover:
+            cover = json.loads(cover_file.read_text(encoding="utf-8"))
     sb = load_storyboard(vid)
     if not sb:
         pack = vietsub.write_meta(lines, source, ch)
@@ -827,9 +875,9 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
         save_storyboard(vid, sb)
     credit_line = vietsub.credit(source, cfg.get("credit_text") or "", sb.get("source_label") or "")
     if not v["title"] or not meta.get("description"):
-        tags_line = " ".join("#" + x.lstrip("#").replace(" ", "") for x in sb.get("hashtags", []) if x.strip())
-        desc = "\n\n".join(p for p in (sb.get("summary", ""), f"{credit_line}\n{sb.get('original_label') or 'Video gốc'}: {source.get('title', '')}\n{source['url']}",
-                                        sb.get("rights_note") or "Phụ đề do kênh thực hiện. Mọi quyền với video gốc thuộc về tác giả.", tags_line) if p)
+        # short, as the owner asked (2026-12-14): a warm line on top, the source's channel name under it - no link to
+        # the source, no original title, no notes
+        desc = "\n\n".join(p for p in (sb.get("summary", ""), credit_line) if p)
         meta = {**db.get_video(vid)["meta"], "description": meta.get("description") or desc, "tags": meta.get("tags") or sb.get("tags", [])}
         db.update_video(vid, title=v["title"] or f"{vietsub.title_tag(cfg)} {sb['title']}".strip()[:100], meta=meta)
 
@@ -847,7 +895,7 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
     if not thumb.exists():
         bg = proj / "thumb_bg.png"
         if not bg.exists():
-            vietsub.frame(src, dur * 0.3, bg)
+            vietsub.frame(src, vietsub.clear_time(cover["segments"], dur * 0.3, dur) if cover else dur * 0.3, bg)  # not over the source's own subtitles
         sb.setdefault("thumb_layout", "bottom")
         tcfg = vietsub.thumb_cfg(cfg)  # None: this script cannot be drawn here - a clean frame beats broken letters
         compose_thumb(sb if tcfg else {**sb, "thumbnail_lines": []}, {**(tcfg or cfg), "format": "short" if h > w else "long"}, bg, thumb)
@@ -874,7 +922,10 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
     gpu_done(vid)
     with _render_lock:
         _check(vid)
-        vietsub.burn(proj, src, evs, cfg, credit_line, lambda f: (_check(vid), db.update_video(vid, progress=0.82 + 0.17 * f)), sound)
+        from . import brand
+
+        mark = str(brand.for_video(ch) or "")   # the channel's badge in a corner (empty: none)
+        vietsub.burn(proj, src, evs, {**cfg, "_watermark": mark}, credit_line, lambda f: (_check(vid), db.update_video(vid, progress=0.82 + 0.17 * f)), sound, cover)
         problems = _final_check(vid, proj / "final.mp4", dur, cfg, log)
     _check(vid)
     meta = dict(db.get_video(vid)["meta"])
@@ -2162,7 +2213,7 @@ def make_thumbnail_set(ch: dict, sb: dict, proj: Path, img_backend: str, log, re
         if design:
             design["accent"] = accent   # the picture's own colour, not one picked to stand out from it
         text = thumbnail.compose(bg, out, c["lines"], c["highlight"], cfg["language"], cfg["format"], accent, sb.get("thumb_layout") or "",
-                                 cfg.get("thumb_font") or "", design=design)
+                                 cfg.get("thumb_font") or "", design=design, look=thumb_look(cfg))
         made.append({**c, "bg": bg, "file": out, "text": text, "design": design, "accent": accent})
     if len(made) < 2:
         return False
@@ -2194,7 +2245,7 @@ def make_thumbnail_set(ch: dict, sb: dict, proj: Path, img_backend: str, log, re
                     d["accent"] = m["accent"]
                     m["design"] = d
                     m["text"] = thumbnail.compose(m["bg"], m["file"], m["lines"], m["highlight"], cfg["language"], cfg["format"], m["accent"],
-                                                  sb.get("thumb_layout") or "", cfg.get("thumb_font") or "", design=d)
+                                                  sb.get("thumb_layout") or "", cfg.get("thumb_font") or "", design=d, look=thumb_look(cfg))
                     redo = True
         if not redo:
             break
@@ -2224,10 +2275,29 @@ def make_thumbnail_set(ch: dict, sb: dict, proj: Path, img_backend: str, log, re
     return True
 
 
+def thumb_look(cfg: dict) -> dict:
+    """The channel's text look for thumbnails (thumbnail.compose `look`): "" = the usual bold one, "cute" = cutetext.py."""
+    return {"style": cfg.get("thumb_style") or "", "outline": cfg.get("thumb_outline") or "", "icon": cfg.get("thumb_icon") or ""}
+
+
+def poster_text(title: str) -> tuple[str, str]:
+    """A drama title -> (the film's name, its episode number as two digits or ""): "[Vietsub] Du Học Sinh Đông Bắc
+    Thu Phục Idol Hàn - Tập 1" -> ("Du Học Sinh Đông Bắc Thu Phục Idol Hàn", "01")."""
+    t = re.sub(r"^\s*[\[【(][^\]】)]*[\]】)]\s*", "", title or "").strip()
+    m = re.search(r"\s*[-–|:·]?\s*(?:Tập|Tap|Ep\.?|EP)\s*(\d+)\s*$", t, re.I)
+    if not m:
+        return t, ""
+    return t[: m.start()].strip(" -–|:·"), f"{int(m.group(1)):02d}"
+
+
 def compose_thumb(sb: dict, cfg: dict, bg: Path, thumb: Path) -> None:
+    if cfg.get("thumb_style") == "poster":   # a drama poster: the film's name and episode, not a hook line
+        name, ep = poster_text(sb.get("title") or "")
+        thumbnail.compose(bg, thumb, [name], ep, cfg["language"], cfg["format"], cfg.get("thumb_color") or "#FF4D6D", "", "", look=thumb_look(cfg))
+        return
     thumbnail.compose(bg, thumb, sb.get("thumbnail_lines") or [], sb.get("thumbnail_highlight", ""), cfg["language"], cfg["format"],
                       sb.get("thumb_accent") or cfg.get("thumb_color") or "#FFE600", sb.get("thumb_layout") or "", cfg.get("thumb_font") or "",
-                      design=sb.get("thumb_design"))
+                      design=sb.get("thumb_design"), look=thumb_look(cfg))
 
 
 def design_thumb(sb: dict, cfg: dict, bg: Path, log, feedback: str = "") -> None:
@@ -4737,6 +4807,13 @@ def publish(vid: int) -> None:
                 except Exception as e:  # noqa: BLE001 - the episode is up; the Short is said, not fatal
                     db.log(vid, f"Chưa chỉnh được Shorts theo bản mới ({str(e)[:160]}): xem lại link và giờ công khai của Shorts trong YouTube Studio.")
             db.notify(vid, "published", f"{'Đã hẹn giờ' if publish_at else 'Đã đăng'} lên YouTube: {v['title']}")
+            series = (v["meta"].get("source") or {}).get("series") or ""
+            if cfg.get("crawl_series") and vietsub.playlist_name(series):   # each series in its own playlist
+                try:
+                    youtube.add_to_named_playlist(ch["id"], yid, vietsub.playlist_name(series))
+                    db.log(vid, f"Đã thêm vào danh sách phát: {vietsub.playlist_name(series)}")
+                except Exception as e:  # noqa: BLE001 - the episode is up; the playlist is said, not fatal
+                    db.log(vid, f"Chưa thêm được vào danh sách phát ({str(e)[:160]}).")
             if cfg.get("fb_publish", True) and facebook.info(ch["id"])["connected"]:
                 publish_facebook(vid, publish_at)
             _drop_old_uploads(vid, yid)
@@ -5067,6 +5144,14 @@ def cut_teaser(vid: int) -> dict:
     secs = max(20, min(59, int(cfg.get("shorts_seconds") or 50)))
     title = (v["title"] or "")[:80]
     cta = languages.text(cfg.get("language") or "vi", "teaser_cta")
+    whole = _whole_short(proj, cfg)
+    if whole:   # the video is a Short already: the whole of it (the owner for Trà Sen 2026-12-14: "làm short full video")
+        db.log(vid, f"Shorts: cả video ({whole:.0f} giây) trong khung dọc...")
+        headline = re.sub(r"^\s*\[[^\]]*\]\s*", "", title) or title   # without a "[Vietsub]" tag in front
+        _whole_vertical(proj, {**cfg, "channel_name": ch["name"]}, src, headline, "teaser.mp4")
+        info = {"headline": headline, "t0": 0.0, "length": round(whole, 2), "whole": True, "at": time.time(), "of": (proj / "final.mp4").stat().st_mtime}
+        db.update_video(vid, meta={**db.get_video(vid)["meta"], "teaser_cut": info})
+        return info
     # which stretch: the strongest one the AI finds (or the opening)
     try:
         t0, length, why, hook = _teaser_window(vid, proj, cfg, secs, title)
@@ -5083,6 +5168,51 @@ def cut_teaser(vid: int) -> dict:
     info = {"headline": headline, "t0": round(t0, 2), "length": round(length, 2), "at": time.time(), "of": (proj / "final.mp4").stat().st_mtime}
     db.update_video(vid, meta={**db.get_video(vid)["meta"], "teaser_cut": info})
     return info
+
+
+SHORT_MAX = 180.0   # YouTube takes a vertical video up to 3 minutes as a Short
+
+
+def _whole_short(proj: Path, cfg: dict) -> float:
+    """The video's length when its Short is the whole video, else 0: a Vietsub video is a short clip already, its
+    lines in the picture in the clip's own style (the owner for Trà Sen 2026-12-14). Past YouTube's 3 minutes it
+    is cut as usual."""
+    if cfg.get("content_type") != "vietsub":
+        return 0.0
+    from .proc import media_duration
+
+    try:
+        dur = media_duration(proj / "final.mp4")
+    except Exception:  # noqa: BLE001 - no length: cut as usual
+        return 0.0
+    return dur if 0 < dur <= SHORT_MAX else 0.0
+
+
+def _whole_vertical(proj: Path, cfg: dict, src: Path, headline: str, out: str) -> None:
+    """The whole video as a vertical Short (1080 x 1920): the picture across the width over a blurred copy of itself,
+    the title above it and the channel's name below, in the channel's thumbnail look. Its own subtitles stay as they are."""
+    from PIL import Image
+
+    from .pipeline import cutetext, fonts
+    from .pipeline.vietsub import probe
+    from .proc import run
+
+    w, h, _ = probe(src)
+    ph = min(1920 - 520, round(1080 * h / w / 2) * 2)
+    py = (1920 - ph) // 2
+    key = cfg.get("thumb_font") or ""
+    path, _ = fonts.thumbnail_pick(cfg.get("language") or "vi", key)
+    outline = cfg.get("thumb_outline") or cutetext.darker(cfg.get("thumb_color") or "#FF8DB8")
+    icon = cfg.get("thumb_icon") or ""
+    layer = cutetext.subtitle(f"{headline} {icon}".strip(), 1080, 1920, path, key, 86, outline, (540, py // 2 + 10))
+    name = ((cfg.get("sub_icon") or "") + " " + (cfg.get("channel_name") or "")).strip()
+    if cfg.get("channel_name"):
+        layer.alpha_composite(cutetext.subtitle(name, 1080, 1920, path, key, 64, outline, (540, py + ph + (1920 - py - ph) // 2)))
+    layer.save(proj / "short_overlay.png")
+    vf = ("[0:v]split=2[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=28:3,eq=brightness=-0.18[bg];"
+          f"[b]scale=1080:{ph}:force_original_aspect_ratio=decrease,setsar=1[fg];[bg][fg]overlay=(W-w)/2:{py}+({ph}-h)/2[m];[m][1:v]overlay=0:0[v]")
+    run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(src), "-i", "short_overlay.png", "-filter_complex", vf, "-map", "[v]", "-map", "0:a?",
+         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out], cwd=proj, timeout=900)
 
 
 def _cut_vertical(proj: Path, cfg: dict, src: Path, t0: float, length: float, headline: str, cta: str, out: str) -> None:
@@ -5113,6 +5243,8 @@ def more_shorts(vid: int, full_id: str, publish_at: str | None = None) -> int:
     want = max(1, min(5, int(cfg.get("shorts_count") or 1))) - 1
     have = list(v["meta"].get("shorts_more") or [])
     proj = project_dir(vid)
+    if (v["meta"].get("teaser_cut") or {}).get("whole"):   # the Short is the whole video: nothing more to cut
+        return 0
     if len(have) >= want or not (proj / "subs.json").exists() or not script.has_key():
         return 0
     items = _sentences(json.loads((proj / "subs.json").read_text(encoding="utf-8")))

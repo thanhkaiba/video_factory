@@ -355,10 +355,21 @@ def describe(role: str = "writer") -> str:
     return PROVIDERS[p].split(" (")[0] + (f" · {m}" if m else "")
 
 
+CLAUDE_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
+def _effort(model: str) -> tuple[str, str]:
+    """A stored Claude choice "<model>@<effort>" (e.g. "claude-sonnet-5-5@high", the owner's pick for subtitle
+    translation, 2026-12-14) -> (model, effort); effort is "" when none or not one Claude knows."""
+    name, _, effort = (model or "").partition("@")
+    return name, effort if effort in CLAUDE_EFFORTS else ""
+
+
 # --- Claude API ---------------------------------------------------------------
 def _ask_anthropic(system: str, prompt: str, schema: dict, model: str, images: list[Path], max_tokens: int) -> dict:
     import anthropic
 
+    model, effort = _effort(model)
     content: list | str = prompt
     if images:
         content = [
@@ -371,7 +382,7 @@ def _ask_anthropic(system: str, prompt: str, schema: dict, model: str, images: l
         system=system,
         messages=[{"role": "user", "content": content}],
         thinking={"type": "adaptive"},
-        output_config={"effort": config.get("claude_effort") or "medium", "format": {"type": "json_schema", "schema": schema}},
+        output_config={"effort": effort or config.get("claude_effort") or "medium", "format": {"type": "json_schema", "schema": schema}},
     )
     key = config.get("anthropic_api_key")
     lim = {"timeout": _timeout()} if getattr(_limit, "s", None) else {}   # a review under time_limit (below)
@@ -678,8 +689,11 @@ def _ask_claude_code(system: str, prompt: str, schema: dict, model: str, images:
         cmd = [exe, "-p", "--output-format", "json", "--system-prompt-file", "system.txt", "--tools", "Read" if images else "", "--strict-mcp-config", "--no-session-persistence"]
         if images:
             cmd += ["--allowedTools", "Read"]
-        if model:
-            cmd += ["--model", model]
+        name, effort = _effort(model)
+        if name:
+            cmd += ["--model", name]
+        if effort:
+            cmd += ["--effort", effort]
         # A JSON schema on the command line survives a direct exe call, but not the cmd.exe quoting
         # used for the npm .cmd shim on Windows; there the schema travels inside the prompt instead.
         native = not exe.lower().endswith((".cmd", ".bat"))
@@ -966,8 +980,8 @@ def _research(system: str, prompt: str, provider: str, model: str) -> tuple[str,
         try:
             (work / "system.txt").write_text(system, encoding="utf-8")
             cmd = [exe, "-p", "--output-format", "json", "--system-prompt-file", "system.txt", "--tools", "WebSearch", "WebFetch", "--allowedTools", "WebSearch", "WebFetch", "--strict-mcp-config", "--no-session-persistence"]
-            if model:
-                cmd += ["--model", model]
+            name, effort = _effort(model)
+            cmd += (["--model", name] if name else []) + (["--effort", effort] if effort else [])
             p = _run_cli(cmd, prompt, work, "Claude Code")
             try:
                 out = json.loads(p.stdout)
@@ -1006,7 +1020,10 @@ def _research(system: str, prompt: str, provider: str, model: str) -> tuple[str,
         messages = [user]
         try:
             for _ in range(6):  # a long search can pause the turn; resend to let the server resume it
-                kwargs = dict(model=model, max_tokens=16000, system=system, messages=messages, thinking={"type": "adaptive"})
+                name, effort = _effort(model)
+                kwargs = dict(model=name, max_tokens=16000, system=system, messages=messages, thinking={"type": "adaptive"})
+                if effort:
+                    kwargs["output_config"] = {"effort": effort}
                 if tool:
                     kwargs["tools"] = [tool]
                 with client.messages.stream(**kwargs) as stream:

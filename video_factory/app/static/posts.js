@@ -1,7 +1,7 @@
 // "Bài đăng": picture posts of a channel (app/posts.py). The AI writes the lines and the status, Flow draws the
 // scene (Google's marks are taken off by themselves), the owner drags the bubbles if they are off and approves:
 // the post goes to the channel's Facebook Page. Nothing is posted without the owner's click.
-const PW = 1080, PH = 1350;
+const POST_W = 1080, POST_H = 1350;
 const POST_STATE = { draft: "Chưa có ảnh", drawing: "Flow đang vẽ…", ready: "Chờ bạn duyệt", posted: "Đã đăng Facebook" };
 let postsTimer = null;
 
@@ -39,7 +39,7 @@ function postCard(p, people) {
     <div class="head"><h2>${esc(p.topic || "Bài đăng")}</h2><span class="badge ${p.state === "posted" ? "" : "warn"}">${p.busy ? "Flow đang vẽ…" : POST_STATE[p.state] || p.state}</span></div>
     ${p.error ? `<div class="muted" role="alert" style="color:var(--danger,#c33)">Lỗi: ${esc(p.error)}</div>` : ""}
     <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
-      <div class="ps-pic" style="position:relative;width:min(432px,100%);aspect-ratio:${PW}/${PH};background:#0003;border-radius:8px;overflow:hidden;touch-action:none">
+      <div class="ps-pic" style="position:relative;width:min(432px,100%);aspect-ratio:${POST_W}/${POST_H};background:#0003;border-radius:8px;overflow:hidden;touch-action:none">
         ${pic ? `<img src="/api/channels/${encodeURIComponent(curChannel().id)}/posts/${encodeURIComponent(p.id)}/picture?t=${Date.now()}" alt="Ảnh bài đăng: ${esc(p.topic)}" style="width:100%;height:100%;display:block" draggable="false">${p.state === "ready" ? postHandles(p) : ""}`
               : `<div class="muted" style="padding:20px">${p.busy || p.state === "drawing" ? "Flow đang vẽ, khoảng 3 phút…" : "Chưa có ảnh."}</div>`}
       </div>
@@ -60,14 +60,14 @@ function postCard(p, people) {
 }
 
 function postHandles(p) {
-  const pct = (x, y) => `left:${(x / PW) * 100}%;top:${(y / PH) * 100}%`;
+  const pct = (x, y) => `left:${(x / POST_W) * 100}%;top:${(y / POST_H) * 100}%`;
   const dot = "position:absolute;transform:translate(-50%,-50%);cursor:grab;border-radius:50%;display:grid;place-items:center;font:700 12px/1 sans-serif;user-select:none;";
   let h = "";
   (p.layout || []).forEach((s, k) => {
     h += `<div class="ps-h" data-k="${k}" data-part="b" role="slider" aria-label="Bong bóng ${k + 1}" style="${dot}${pct(s[0], s[1])};width:26px;height:26px;background:#f5b400;color:#000;border:2px solid #000">${k + 1}</div>`;
     h += `<div class="ps-h" data-k="${k}" data-part="t" role="slider" aria-label="Đuôi bong bóng ${k + 1}" style="${dot}${pct(s[2], s[3])};width:20px;height:20px;background:#fff;color:#000;border:2px solid #f5b400">▾</div>`;
   });
-  const m = p.mark || [PW - 100, PH - 100];
+  const m = p.mark || [POST_W - 100, POST_H - 100];
   h += `<div class="ps-h" data-part="m" role="slider" aria-label="Logo" style="${dot}${pct(m[0], m[1])};width:40px;height:22px;border-radius:6px;background:#000a;color:#fff;border:1px solid #fff">Logo</div>`;
   return h;
 }
@@ -92,13 +92,13 @@ function bindPost(ch, p) {
   on("remove", async () => { if (!(await vfDialog("Bỏ bài này? (chuyển vào thùng posts/_bin, không xoá hẳn)", "Bỏ bài", true))) return; await api(url + "/remove", "POST"); await drawPosts(ch); });
   // dragging the bubbles, their tails and the logo; each drop re-makes the picture on the server
   const pic = card.querySelector(".ps-pic"); if (!pic || p.state !== "ready") return;
-  let layout = structuredClone(p.layout || []), mark = [...(p.mark || [PW - 100, PH - 100])];
+  let layout = structuredClone(p.layout || []), mark = [...(p.mark || [POST_W - 100, POST_H - 100])];
   pic.querySelectorAll(".ps-h").forEach((h) => {
     h.onpointerdown = (e) => {
       e.preventDefault(); h.setPointerCapture(e.pointerId); h.style.cursor = "grabbing";
       const r = pic.getBoundingClientRect();
-      const at = (ev) => [Math.round(Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)) * PW), Math.round(Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height)) * PH)];
-      h.onpointermove = (ev) => { const [x, y] = at(ev); h.style.left = `${(x / PW) * 100}%`; h.style.top = `${(y / PH) * 100}%`; };
+      const at = (ev) => [Math.round(Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)) * POST_W), Math.round(Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height)) * POST_H)];
+      h.onpointermove = (ev) => { const [x, y] = at(ev); h.style.left = `${(x / POST_W) * 100}%`; h.style.top = `${(y / POST_H) * 100}%`; };
       h.onpointerup = async (ev) => {
         h.onpointermove = h.onpointerup = null; h.style.cursor = "grab";
         const [x, y] = at(ev), k = +h.dataset.k;

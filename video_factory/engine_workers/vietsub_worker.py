@@ -9,8 +9,10 @@
 
   tts         {"mode": "tts", "lines": [{"i", "text"}], "voice": "vi-VN-HoaiMyNeural", "rate": "+0%", "out_dir": dir, "result": path}
               -> {"files": {"<i>": mp3 path}, "failed": [i...]}   (Edge TTS; its service drops connections now and then)
-  separate    {"mode": "separate", "audio": wav, "out_dir": dir, "models": dir, "model": "UVR-MDX-NET-Inst_HQ_3.onnx", "result": path}
+  separate    {"mode": "separate", "audio": wav, "out_dir": dir, "models": dir, "model": "UVR-MDX-NET-Inst_HQ_3.onnx", "stem": "Instrumental"|"Vocals"|"both", "result": path}
               -> {"background": wav path}   (the speech taken out, the music and sound effects kept)
+  ocr         {"mode": "ocr", "video": path, "times": [s...] | "every": 0.25, "crop": [x0, y0, x1, y1] | None, "result": path}
+              -> {"W", "H", "fps", "frames": [{"time", "items": [{"t", "s", "x0", "y0", "x1", "y1"}]}]}   (RapidOCR)
 
 Prints "DONE <n>" lines as progress (percent for download and transcribe).
 """
@@ -133,10 +135,33 @@ def do_tts(job: dict) -> dict:
 
     lines = job["lines"]
     os.makedirs(job["out_dir"], exist_ok=True)
+    # the text of each line as read: a line kept from an earlier try only when its text is the same
+    import json as _json
+    stamp = os.path.join(job["out_dir"], "texts.json")
+    old = None   # no record (a folder from before this): its lines are kept as they are
+    try:
+        with open(stamp, encoding="utf-8") as f:
+            old = _json.load(f)
+    except (OSError, ValueError):
+        pass
+    for item in lines if old is not None else []:
+        if old.get(str(item["i"])) != item["text"] or old.get("_voice") != [job.get("voice"), job.get("rate")]:
+            try:
+                os.remove(os.path.join(job["out_dir"], f"line_{int(item['i']):04d}.mp3"))
+            except OSError:
+                pass
+    old = old or {}
+    old.update({str(x["i"]): x["text"] for x in lines})
+    old["_voice"] = [job.get("voice"), job.get("rate")]
+    with open(stamp, "w", encoding="utf-8") as f:
+        _json.dump(old, f, ensure_ascii=False)
     files, failed = {}, []
 
     async def one(item) -> None:
         path = os.path.join(job["out_dir"], f"line_{int(item['i']):04d}.mp3")
+        if os.path.isfile(path) and os.path.getsize(path) > 0:
+            files[str(item["i"])] = path   # read on an earlier try of the same lines (a retry asked them all again: #68)
+            return
         for attempt in range(4):   # the service closes connections now and then (edge-tts 7.4 says so: retry)
             try:
                 await edge_tts.Communicate(item["text"], job.get("voice") or "vi-VN-HoaiMyNeural", rate=job.get("rate") or "+0%",
@@ -165,7 +190,8 @@ def do_tts(job: dict) -> dict:
 def do_separate(job: dict) -> dict:
     from audio_separator.separator import Separator
 
-    sep = Separator(output_dir=job["out_dir"], model_file_dir=job.get("models") or None, output_single_stem="Instrumental", output_format="WAV")
+    both = job.get("stem") == "both"   # the instrumental and the vocals in one pass
+    sep = Separator(output_dir=job["out_dir"], model_file_dir=job.get("models") or None, output_single_stem=None if both else (job.get("stem") or "Instrumental"), output_format="WAV")
     sep.load_model(model_filename=job.get("model") or "UVR-MDX-NET-Inst_HQ_3.onnx")
     print("DONE 10", flush=True)
     out = sep.separate(job["audio"])
@@ -173,12 +199,77 @@ def do_separate(job: dict) -> dict:
 
     files = [f if os.path.isabs(f) else os.path.join(job["out_dir"], f) for f in out]
     print("DONE 100", flush=True)
+    if both:
+        return {"background": next(f for f in files if "(Instrumental)" in os.path.basename(f)),
+                "vocals": next(f for f in files if "(Vocals)" in os.path.basename(f))}
     return {"background": files[0]}
+
+
+def do_ocr(job: dict) -> dict:
+    """Text burned into the picture (RapidOCR, PP-OCR models on onnxruntime). Either at the given `times`, or every
+    `every` seconds through the whole video; `crop` [x0, y0, x1, y1] limits the reading to that strip (much faster).
+    Boxes come back in the coordinates of the whole frame."""
+    import cv2
+    from rapidocr import RapidOCR
+
+    # "close": a close-up of the subtitle strip, every box the finder sees kept (its own 0.5 score cut-off off) and
+    # the strip enlarged: a thin second line (Korean under Chinese) is found only so, and only about half the time
+    eng = RapidOCR(params={"Global.text_score": 0.0, "Det.limit_type": "min", "Det.limit_side_len": 1100}) if job.get("close") else RapidOCR()
+    cap = cv2.VideoCapture(job["video"])
+    fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+    n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    W, H = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    x0, y0, x1, y1 = [int(v) for v in (job.get("crop") or [0, 0, W, H])]
+    x0, y0, x1, y1 = max(0, x0), max(0, y0), min(W, x1), min(H, y1)
+    min_score = float(job.get("min_score") or 0.5)
+
+    def read(img, t: float) -> dict:
+        part = img[y0:y1, x0:x1]
+        r = eng(part)
+        items, other = [], []
+        if r.boxes is not None:
+            for b, txt, s in zip(r.boxes, r.txts, r.scores):
+                xs, ys = [p[0] for p in b], [p[1] for p in b]
+                box = {"x0": int(min(xs)) + x0, "x1": int(max(xs)) + x0, "y0": int(min(ys)) + y0, "y1": int(max(ys)) + y0}
+                if float(s) < min_score or not str(txt).strip():
+                    # text the model could not read (Korean or Thai under a Chinese line): only where it is, so the
+                    # cover can take it in too (#71, 2026-12-14: the Korean line under the plate stayed bare)
+                    other.append(box)
+                    continue
+                items.append({"t": str(txt).strip(), "s": round(float(s), 3), **box})
+        return {"time": round(t, 3), "items": items, "other": other}
+
+    frames = []
+    if job.get("times"):
+        times = sorted(float(t) for t in job["times"])
+        for k, t in enumerate(times):
+            cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000)
+            ok, img = cap.read()
+            if ok:
+                frames.append(read(img, t))
+            print(f"DONE {int(100 * (k + 1) / len(times))}", flush=True)
+    else:
+        step = max(1, int(round(fps * float(job.get("every") or 0.25))))
+        i = 0
+        while True:
+            if i % step == 0:
+                ok, img = cap.read()
+                if not ok:
+                    break
+                frames.append(read(img, i / fps))
+                if n and len(frames) % 20 == 0:
+                    print(f"DONE {min(99, int(100 * i / n))}", flush=True)
+            elif not cap.grab():
+                break
+            i += 1
+        print("DONE 100", flush=True)
+    cap.release()
+    return {"W": W, "H": H, "fps": fps, "frames": frames}
 
 
 def main() -> None:
     job = json.loads(open(sys.argv[1], encoding="utf-8").read())
-    result = {"list": do_list, "download": do_download, "transcribe": do_transcribe, "tts": do_tts, "separate": do_separate}[job["mode"]](job)
+    result = {"list": do_list, "download": do_download, "transcribe": do_transcribe, "tts": do_tts, "separate": do_separate, "ocr": do_ocr}[job["mode"]](job)
     with open(job["result"], "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False)
 

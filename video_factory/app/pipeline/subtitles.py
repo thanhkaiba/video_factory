@@ -167,6 +167,10 @@ def write_ass(events, out: Path, cfg: dict, width: int, height: int, hook: str |
     pop = r"{\fscx85\fscy85\t(0,90,\fscx100\fscy100)}" if fmt == "short" or style == "word" else r"{\fad(60,40)}"
 
     lit = cfg.get("sub_numbers") is not False   # numbers in the highlight colour (not in karaoke, where colour shows the timing)
+    pos = cfg.get("subtitle_pos")  # (x, y): every line centred on this point (a translation laid over the source's own subtitles)
+    if pos:   # an: 5 centred on the point, 8 hanging under it, 2 standing on it (vietsub "under": below the source line)
+        an = {"top": 8, "bottom": 2}.get(str(cfg.get("subtitle_anchor") or ""), 5)
+        pop = f"{{\\an{an}\\pos({int(pos[0])},{int(pos[1])})}}" + pop
 
     def body(a: float, b: float, text: str) -> str:
         text = text.replace("{", "(").replace("}", ")")

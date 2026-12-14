@@ -146,6 +146,10 @@ DEFAULTS: dict = {
     "voicevox_url": "http://127.0.0.1:50021",
     "openai_tts_url": "",
     "openai_tts_key": "",
+    "audd_token": "",   # AudD music recognition (used first when set; the owner's pick after ACRCloud blocked the signup)
+    "acr_host": "",     # ACRCloud music recognition (copyrighted music under a dubbed film, pipeline/musiccheck.py)
+    "acr_key": "",
+    "acr_secret": "",
     # Render
     "video_encoder": "auto",  # auto | h264_nvenc | libx264
     "fps": 30,
