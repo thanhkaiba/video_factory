@@ -88,6 +88,8 @@ CHANNEL_DEFAULTS = {
     "sub_lang": "",  # language the subtitles are translated into ("" = the channel's language)
     "title_tag": "",  # put in front of the title ("" = the usual tag for that language, "-" = none)
     "crawl_count": 3,  # how many new videos one scan takes
+    "series_groups": [],   # the "#" groups (line without its note) that are series on a channel that is not all series
+    "series_off": [],   # groups the owner said are not series, though their line reads like one ("phim bộ", "tập 1-12")
     "crawl_series": False,  # sources are series ("#" group = one series): finish one before the next; one playlist each
     "crawl_max_minutes": 20,  # skip source videos longer than this
     "credit_text": "",  # "" = "<Source in the subtitle language>: {uploader} ({platform})"  # shown on the video and in the description
@@ -358,6 +360,12 @@ def get_channel_token(cid: int) -> str | None:
     with conn() as c:
         r = c.execute("SELECT yt_token FROM channels WHERE id=?", (cid,)).fetchone()
         return r["yt_token"] if r else None
+
+
+def set_yt_title(cid: int, title: str) -> None:
+    """The YouTube channel's name as YouTube shows it now (the owner may rename it after connecting)."""
+    with conn() as c:
+        c.execute("UPDATE channels SET yt_title=? WHERE id=? AND COALESCE(yt_title,'')<>?", (title, cid, title))
 
 
 def set_channel_token(cid: int, token: str | None, yt_id: str | None = None, yt_title: str | None = None) -> None:

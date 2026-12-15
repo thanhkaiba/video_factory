@@ -99,6 +99,8 @@ def _with_api(cid: int) -> dict | None:
     c = (yt.channels().list(part="snippet,statistics,contentDetails,brandingSettings", mine=True).execute().get("items") or [None])[0]
     if not c:
         return None
+    if (c.get("snippet") or {}).get("title") and not ch.get("yt_remote"):   # renamed on YouTube: the app follows
+        db.set_yt_title(cid, c["snippet"]["title"])
     st, th = c.get("statistics") or {}, (c.get("snippet") or {}).get("thumbnails") or {}
     items: list[dict] = []
     uploads, page = (c.get("contentDetails") or {}).get("relatedPlaylists", {}).get("uploads"), None

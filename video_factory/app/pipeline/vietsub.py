@@ -246,6 +246,63 @@ def crawl_order(cfg: dict, taken: set, last_key: str = "", pick: str = "") -> li
     return out
 
 
+_HAN = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]+")
+_names_busy: set = set()
+_names_tried: set = set()   # asked in this run and left unanswered: not asked again until the app restarts
+
+
+def _names_file() -> Path:
+    return config.DATA / "name_vi.json"
+
+
+def han_names(text: str) -> list[str]:
+    """The Chinese words in a source line (a creator's name, a series' title), each once."""
+    return list(dict.fromkeys(_HAN.findall(text or "")))
+
+
+def names_vi(words: list[str]) -> dict:
+    """Chinese names said for a Vietnamese owner: {word: {"hanviet": Hán-Việt reading, "meaning": what it means}}.
+    Read from the cache; the words not in it are asked of the AI in the background (once each), so the next look
+    has them. (Owner 2026-12-15: "虾仁布凡 thì tôi chịu".)"""
+    import threading
+
+    try:
+        known = json.loads(_names_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        known = {}
+    missing = [w for w in words if w not in known and w not in _names_busy and w not in _names_tried]
+    if missing:
+        _names_busy.update(missing)
+        _names_tried.update(missing)
+        threading.Thread(target=_ask_names, args=(missing,), daemon=True).start()
+    return {w: known[w] for w in words if w in known}
+
+
+def _ask_names(words: list[str]) -> None:
+    schema = {"type": "object", "properties": {"items": {"type": "array", "items": {"type": "object", "properties": {
+        "zh": {"type": "string"}, "hanviet": {"type": "string"}, "meaning": {"type": "string"}},
+        "required": ["zh", "hanviet", "meaning"]}}}, "required": ["items"]}
+    try:
+        got = llm.ask("You explain Chinese names to a Vietnamese reader who reads no Chinese.",
+                      "For each Chinese word below (a Douyin creator's name, or a series' title) give:\n"
+                      "- hanviet: its Hán-Việt reading, each syllable capitalised (虾仁布凡 -> Hà Nhân Bố Phàm)\n"
+                      "- meaning: a short plain Vietnamese gloss of what it means or plays on (a few words; for a "
+                      "title, its natural Vietnamese title)\n"
+                      "Keep zh exactly as given.\n\n" + "\n".join(words), schema, role="writer", max_tokens=3000)
+        items = {i["zh"]: {"hanviet": i["hanviet"].strip()[:80], "meaning": i["meaning"].strip()[:120]}
+                 for i in got.get("items") or [] if i.get("zh") in words and i.get("hanviet")}
+        try:
+            known = json.loads(_names_file().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            known = {}
+        known.update(items)
+        _names_file().write_text(json.dumps(known, ensure_ascii=False, indent=1), encoding="utf-8")
+    except Exception:  # noqa: BLE001 - only a help for reading: the names stay as they are, asked again next look
+        _names_tried.difference_update(words)
+    finally:
+        _names_busy.difference_update(words)
+
+
 def crawl_groups(cfg: dict, taken: set) -> list[dict]:
     """The "#" groups for the crawl card's choice: name, how many of its links are made, and how many it lists
     (total 0 when a link is a page of many videos, whose count the list does not tell)."""
@@ -253,6 +310,7 @@ def crawl_groups(cfg: dict, taken: set) -> list[dict]:
     for n, (name, links) in enumerate(source_groups(cfg)):
         keys = [_known_key(u) for u in links]
         out.append({"i": n, "name": (playlist_name(name) if cfg.get("crawl_series") else re.sub(r"\s*\(.*$", "", name).strip()) or f"Nhóm {n + 1}",
+                    "series": is_series(cfg, name), "playlist": playlist_name(name), "han": han_names(name),
                     "note": (re.search(r"\(([^)]*)\)", name) or [None, ""])[1].strip(),   # the owner's Vietnamese words for it
                     "done": sum(1 for k in keys if k and k in taken), "total": len(links) if all(keys) else 0,
                     "newest": max(map(_when, links), default=0)})
@@ -266,6 +324,26 @@ def series_of(cfg: dict, url: str) -> str:
         if any((_known_key(u) or u) == key for u in links):
             return name
     return ""
+
+
+def group_key(series: str) -> str:
+    """A "#" group as the channel's settings name it: its line without the note in brackets."""
+    return re.sub(r"\s*\(.*$", "", series or "").strip()
+
+
+SERIES_WORDS = re.compile(r"phim\s*bộ|\btập\s*\d|\bep(isode)?s?\s*\d|第\s*\d+\s*集|连续剧|合集", re.I)
+
+
+def is_series(cfg: dict, series: str) -> bool:
+    """A group whose episodes go into their own YouTube playlist: every group on a channel of series (crawl_series);
+    else a group the owner marked (series_groups), or one whose line says it is a series ("phim bộ", "tập 1-12")
+    unless the owner took it off (series_off)."""
+    if not series:
+        return False
+    key = group_key(series)
+    if cfg.get("crawl_series") or key in (cfg.get("series_groups") or []):
+        return True
+    return key not in (cfg.get("series_off") or []) and bool(SERIES_WORDS.search(series))
 
 
 def playlist_name(series: str) -> str:

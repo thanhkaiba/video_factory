@@ -4910,8 +4910,10 @@ def publish(vid: int) -> None:
                 except Exception as e:  # noqa: BLE001 - the episode is up; the Short is said, not fatal
                     db.log(vid, f"Chưa chỉnh được Shorts theo bản mới ({str(e)[:160]}): xem lại link và giờ công khai của Shorts trong YouTube Studio.")
             db.notify(vid, "published", f"{'Đã hẹn giờ' if publish_at else 'Đã đăng'} lên YouTube: {v['title']}")
-            series = (v["meta"].get("source") or {}).get("series") or ""
-            if cfg.get("crawl_series") and vietsub.playlist_name(series):   # each series in its own playlist
+            src = v["meta"].get("source") or {}
+            # the group as the sources name it now (a renamed line names the playlist), else as it was when crawled
+            series = vietsub.series_of(cfg, src.get("url") or "") or src.get("series") or ""
+            if vietsub.is_series(cfg, series) and vietsub.playlist_name(series):   # each series in its own playlist
                 try:
                     youtube.add_to_named_playlist(ch["id"], yid, vietsub.playlist_name(series))
                     db.log(vid, f"Đã thêm vào danh sách phát: {vietsub.playlist_name(series)}")

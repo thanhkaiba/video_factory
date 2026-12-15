@@ -3400,6 +3400,25 @@ def outro_act(cid: int, what: str, body: dict | None = None):
     return outro.overview(cid)
 
 
+@app.post("/api/channels/{cid}/crawl/series")
+def crawl_series_mark(cid: int, body: dict):
+    """One "#" group is a series or not ({"i": group index, "on": bool}): its episodes go into their own playlist."""
+    ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    groups = vietsub.source_groups(ch["config"])
+    i = int(body.get("i", -1))
+    if not 0 <= i < len(groups):
+        _fail(KeyError("Không có nhóm nguồn này"), 404)
+    key = vietsub.group_key(groups[i][0])
+    if not key:
+        _fail(ValueError("Nhóm này chưa có tên (dòng # trong Nguồn nội dung): đặt tên rồi mới làm danh sách phát được."))
+    on = bool(body.get("on"))
+    cfg = ch["config"]
+    keep = [k for k in (cfg.get("series_groups") or []) if k != key] + ([key] if on else [])
+    off = [k for k in (cfg.get("series_off") or []) if k != key] + ([] if on else [key])   # beats the words on its line
+    db.save_channel(cid, ch["name"], {**cfg, "series_groups": keep, "series_off": off})
+    return crawl_groups(cid)
+
+
 @app.get("/api/channels/{cid}/crawl/groups")
 def crawl_groups(cid: int):
     """The source groups (a series, or a creator) the crawl card lets the owner pick, with how far each one is made."""
@@ -3423,7 +3442,11 @@ def crawl_groups(cid: int):
                  likes=sum(num(x, "likeCount") for x in yt) + sum(num(x, "likes") for x in fb),
                  comments=sum(num(x, "commentCount") for x in yt) + sum(num(x, "comments") for x in fb),
                  thumb=f"/thumb/{shot['id']}/thumbnail.jpg?w=320" if shot else "")
-    return {"series": bool(ch["config"].get("crawl_series")), "groups": groups}
+    han = [w for g in groups for w in g.pop("han", [])]
+    names = vietsub.names_vi(han)
+    for g in groups:   # the Chinese words of each card, said in Vietnamese (Hán-Việt + meaning)
+        g["names"] = [{"zh": w, **names[w]} for w in vietsub.han_names(g["name"] + " " + g.get("note", "")) if w in names]
+    return {"series": bool(ch["config"].get("crawl_series")), "groups": groups, "names_pending": any(w not in names for w in han)}
 
 
 # --- cast: the fixed look and portrait of each recurring character ----------
