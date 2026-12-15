@@ -69,3 +69,28 @@ def test_checked_turns_the_original_voices_down(tmp_path, monkeypatch):
     assert abs(float(np.median(got)) - (0.2 + 0.2)) < 0.01
     full = dub._checked(tmp_path / "orig.wav", tmp_path, lambda n: None, {}, lambda m: None)
     assert full.name == "checked_mute.wav" and abs(float(np.median(musiccheck.decode(full, dub.RATE))) - 0.6) < 0.01
+
+
+def test_a_muted_dub_gets_the_channels_library_music(tmp_path, monkeypatch):
+    # Tủ Đồ Xinh #82 (2026-12-15): the Douyin song at 5% under the dub was found by Content ID, the video blocked
+    import subprocess
+    from app import config
+    from app.pipeline import dub
+
+    lib = tmp_path / "music" / "upbeat"
+    lib.mkdir(parents=True)
+    ff = config.find_tool("ffmpeg")
+    subprocess.run([ff, "-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", str(lib / "a.mp3")], check=True)
+    src = tmp_path / "src.mp4"
+    subprocess.run([ff, "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=64x64:d=8", "-f", "lavfi", "-i", "sine=frequency=220:duration=8",
+                    "-shortest", "-c:v", "libx264", "-c:a", "aac", str(src)], check=True)
+    monkeypatch.setattr(config, "MUSIC", tmp_path / "music")
+    work = tmp_path / "p" / "dub"
+    work.mkdir(parents=True)
+    bed = dub.background(src, "mute", work, cfg={"music_bed": "upbeat"}, log=lambda m: None)
+    assert bed and bed.exists()
+    out = subprocess.run([config.find_tool("ffprobe"), "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(bed)],
+                         capture_output=True, text=True).stdout
+    assert abs(float(out) - 8.0) < 0.2   # looped to the video's length
+    assert dub.level({"music_bed": "upbeat"}, "mute") == 0.12
+    assert dub.background(src, "mute", work, cfg={}, log=lambda m: None) is None   # no bed asked: the voice alone

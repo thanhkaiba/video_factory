@@ -557,6 +557,30 @@ def fb_token(cid: int, body: dict):
         _fail(e)
 
 
+@app.get("/api/facebook/guard")
+def fb_guard_status():
+    """The Facebook brake, today's counts against the limits, the latest writes (Settings > Facebook)."""
+    from .pipeline import fb_guard
+
+    return fb_guard.status()
+
+
+@app.post("/api/facebook/guard/clear")
+def fb_guard_clear():
+    from .pipeline import fb_guard
+
+    fb_guard.clear("chủ kênh mở lại")
+    return fb_guard.status()
+
+
+@app.post("/api/facebook/guard/stop")
+def fb_guard_stop():
+    from .pipeline import fb_guard
+
+    fb_guard.stop("chủ kênh tự tắt")
+    return fb_guard.status()
+
+
 @app.post("/api/channels/{cid}/facebook/disconnect")
 def fb_disconnect(cid: int):
     facebook.disconnect(cid)

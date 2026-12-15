@@ -529,7 +529,7 @@ def publish(cid: int, pid: str) -> dict:
         raise PostError("Kênh chưa kết nối Facebook Page (trang Nhân sự).")
     img = picture(cid, pid)
     r = F.call("POST", f"{page['page_id']}/photos", {"caption": p["status"], "published": "true"}, token=page["token"],
-               files={"source": (img.name, img.read_bytes())})
+               files={"source": (img.name, img.read_bytes())}, kind="publish", cid=cid)
     post_id = r.get("post_id") or r.get("id")
     p.update(fb={"id": post_id, "url": f"https://www.facebook.com/{post_id}", "at": time.time()}, state="posted", error="")
     return save(cid, p)

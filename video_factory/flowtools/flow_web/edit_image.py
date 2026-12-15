@@ -25,6 +25,15 @@ from trash_uploads import TILE
 UP = B.HERE / "uploads"
 
 
+def _search(page, text: str) -> None:
+    """Flow's search box (2026-12-15 layout: a Search button in the top bar opens it)."""
+    box = page.locator("input[aria-label=Search]").filter(visible=True)
+    if not box.count():
+        page.get_by_role("button", name="Search", exact=True).first.click()
+        page.wait_for_timeout(1000)
+    page.locator("input[aria-label=Search]").filter(visible=True).first.fill(text)
+
+
 def _up(page, src: Path, name: str) -> str:
     UP.mkdir(exist_ok=True)
     dst = UP / name
@@ -32,21 +41,25 @@ def _up(page, src: Path, name: str) -> str:
         shutil.copyfile(src, dst)
     page.keyboard.press("Escape")   # a menu left open by the last upload covers the sidebar
     page.wait_for_timeout(500)
-    ups = page.get_by_role("button").filter(has_text=re.compile(r"(^|\s)Uploads$")).filter(visible=True)
+    # the Uploads filter: a sidebar button until 2026-12-14, an icon button in the top bar (aria-label) since
+    ups = page.get_by_role("button", name="Uploads", exact=True).filter(visible=True)
+    if not ups.count():
+        ups = page.get_by_role("button").filter(has_text=re.compile(r"(^|\s)Uploads$")).filter(visible=True)
     if not ups.count():   # a search view (arrow_back at the top) hides the sidebar: back to the project's grid
         page.goto(page.url.split("/edit/")[0].split("?")[0], wait_until="domcontentloaded")
         page.wait_for_timeout(6000)
+        ups = page.get_by_role("button", name="Uploads", exact=True).filter(visible=True)
     ups.first.click()
     page.wait_for_timeout(2000)
-    page.locator("input[aria-label=Search]").first.fill(dst.stem)
+    _search(page, dst.stem)
     page.wait_for_timeout(2500)
     if not page.evaluate(TILE, dst.name):
-        page.locator("input[aria-label=Search]").first.fill("")
+        _search(page, "")
         page.get_by_role("button", name="Add media menu").click()
         page.wait_for_timeout(1500)
         S._upload(page, lambda: page.get_by_role("menuitem").filter(has_text="Upload").first.click(), dst)
         page.wait_for_timeout(2000)
-        page.locator("input[aria-label=Search]").first.fill(dst.stem)
+        _search(page, dst.stem)
         page.wait_for_timeout(2500)
     return dst.name
 

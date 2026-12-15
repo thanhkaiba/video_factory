@@ -144,7 +144,13 @@ def _shorten(lines: dict[int, str], room: dict[int, float], lang: str) -> dict[i
 
 
 def level(cfg: dict, mode: str) -> float:
-    """How loud the original sound sits under the voice: the channel's own source_volume (%), else the mode's level."""
+    """How loud the original sound sits under the voice: the channel's own source_volume (%), else the mode's level.
+    With the original sound off ("mute"), how loud the library music bed sits: music_bed_volume (%)."""
+    if mode == "mute":
+        try:
+            return round(max(1.0, float(cfg.get("music_bed_volume") or 12)) / 100, 4)
+        except (TypeError, ValueError):
+            return 0.12
     try:
         own = float(cfg.get("source_volume") or 0)
     except (TypeError, ValueError):
@@ -157,7 +163,7 @@ def background(src: Path, mode: str, work: Path, tick=lambda n: None, cfg: dict 
     music, often someone else's, taken out), with only its copyrighted music taken out ("check", musiccheck.py), as
     it is ("duck"), or none."""
     if mode == "mute":
-        return None
+        return _library_bed(src, work, cfg or {}, log) if (cfg or {}).get("music_bed") else None
     wav = work / "orig.wav"
     if not wav.exists():
         run([_ff(), "-y", "-v", "error", "-i", str(src), "-vn", "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", str(wav)])
@@ -171,6 +177,25 @@ def background(src: Path, mode: str, work: Path, tick=lambda n: None, cfg: dict 
         res = vietsub._worker({"mode": "separate", "audio": str(wav), "out_dir": str(work / f"sep_{stem.lower()}"), "model": MODEL, "stem": stem,
                                "models": str(config.TOOLS / "engines" / vietsub.ENGINE / "models" / "separator")}, work, tick)
         Path(res["background"]).replace(out)
+    return out
+
+
+def _library_bed(src: Path, work: Path, cfg: dict, log) -> Path | None:
+    """With the original sound off, a royalty-free track from data/music/<music_bed> (e.g. YouTube Audio Library,
+    no attribution) under the voice, looped to the video's length and faded in and out. YouTube's Content ID found
+    the Douyin song at 5% under Tủ Đồ Xinh's #82 dub and blocked the video everywhere (2026-12-15); AudD had missed it."""
+    from . import music
+
+    mood = str(cfg.get("music_bed") or "")
+    track = music.from_library(mood, seed=sum(map(ord, str(work.parent.name))))
+    if not track:
+        log(f"Thư viện nhạc (data/music/{mood}) trống: video chỉ có giọng lồng, không có nhạc nền.")
+        return None
+    dur = vietsub.probe(src)[2]
+    out = work / "bed.wav"
+    run([_ff(), "-y", "-v", "error", "-stream_loop", "-1", "-i", str(track), "-t", f"{dur:.3f}", "-af",
+         f"afade=t=in:d=1.5,afade=t=out:st={max(0.0, dur - 2.5):.3f}:d=2.5", "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", str(out)])
+    log(f"Nhạc nền miễn phí bản quyền: {track.stem}.")
     return out
 
 

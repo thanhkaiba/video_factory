@@ -3322,6 +3322,8 @@ const CH_FIELDS = [
     F("music_claim", "Đoạn nhạc dính bản quyền (khi tự kiểm tra)", "select", "mute:Tắt nhạc đoạn đó, giữ giọng nói gốc|replace:Thay bằng nhạc khác trong thư viện nhạc (data/music)"),
     F("source_volume", "Âm lượng tiếng gốc dưới giọng lồng (%, để trống = mặc định 10%)", "number"),
     F("source_speech", "Tiếng nhân vật gốc so với nhạc phim (%, chỉ khi giữ tiếng gốc trừ nhạc bản quyền; để trống = 100%)", "number"),
+    F("music_bed", "Nhạc nền khi tắt hẳn tiếng gốc: tên thư mục trong data/music (vd upbeat, calm; để trống = không nhạc)"),
+    F("music_bed_volume", "Âm lượng nhạc nền dưới giọng lồng (%, để trống = 12%)", "number"),
     F("source_lang", "Ngôn ngữ của video nguồn", "select", ":Tự nhận dạng|zh:Tiếng Trung|ru:Tiếng Nga|en:Tiếng Anh|ja:Tiếng Nhật|ko:Tiếng Hàn|th:Tiếng Thái|es:Tiếng Tây Ban Nha|fr:Tiếng Pháp|de:Tiếng Đức"),
     F("sub_lang", "Phụ đề dịch sang", "select", ":Theo ngôn ngữ của kênh|vi:Tiếng Việt|en:Tiếng Anh|id:Tiếng Indonesia|es:Tiếng Tây Ban Nha|pt:Tiếng Bồ Đào Nha|fr:Tiếng Pháp|de:Tiếng Đức|ja:Tiếng Nhật|zh:Tiếng Trung|ko:Tiếng Hàn|ru:Tiếng Nga|th:Tiếng Thái|ar:Tiếng Ả Rập|hi:Tiếng Hindi"),
     F("title_tag", "Nhãn đầu tiêu đề (trống = tự đặt như [Vietsub], [Eng Sub]; gõ - để bỏ)"),
@@ -4021,12 +4023,38 @@ function pasteClient() {
 // Cài đặt in tabs: the providers' accounts, the people who may use the app, how it looks
 let setTab = (() => { try { return localStorage.getItem("vf-settab") || "accounts"; } catch { return "accounts"; } })();
 function renderSettingsPage(el) {
-  const tabs = [...(isAdmin() ? [] : [["accounts", "Tài khoản dịch vụ"]]), ["users", "Người dùng & quyền"], ["prefs", "Giao diện & thông báo"], ...(S.settings.machine_mode || isAdmin() ? [] : [["machine", "Máy này"]])];
+  const tabs = [...(isAdmin() ? [] : [["accounts", "Tài khoản dịch vụ"]]), ["users", "Người dùng & quyền"], ["prefs", "Giao diện & thông báo"], ["fb", "Facebook"], ...(S.settings.machine_mode || isAdmin() ? [] : [["machine", "Máy này"]])];
   if (!tabs.some(([k]) => k === setTab)) setTab = tabs[0][0];
   el.innerHTML = `<div class="vf-tabs set-tabs" role="tablist" aria-label="Cài đặt">${tabs.map(([k, t]) => `<button type="button" role="tab" data-st="${k}" aria-selected="${k === setTab}" aria-pressed="${k === setTab}">${t}</button>`).join("")}</div>
-    <section id="tab-${{ accounts: "accounts", users: "users", prefs: "prefs", machine: "settings" }[setTab]}"></section>`;
+    <section id="tab-${{ accounts: "accounts", users: "users", prefs: "prefs", fb: "fb", machine: "settings" }[setTab]}"></section>`;
   el.querySelectorAll("[data-st]").forEach((b) => { b.onclick = () => { setTab = b.dataset.st; try { localStorage.setItem("vf-settab", setTab); } catch {} renderSettingsPage(el); }; });
-  ({ accounts: renderAccounts, users: renderUsers, prefs: renderPrefs, machine: renderSettings })[setTab]();
+  ({ accounts: renderAccounts, users: renderUsers, prefs: renderPrefs, fb: renderFbGuard, machine: renderSettings })[setTab]();
+}
+// Facebook guard (2026-12-15, after the owner's account was suspended): the brake, today's counts against the limits, the log
+async function renderFbGuard() {
+  const el = $("#tab-fb"); if (!el) return;
+  el.innerHTML = loading("Đang đọc…");
+  let g; try { g = await api("/api/facebook/guard"); } catch (e) { el.innerHTML = `<div class="err">${esc(e.message || e)}</div>`; return; }
+  const t = (x) => new Date(x * 1000).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
+  const name = (cid) => cid == null ? "Tài khoản" : esc((S.channels.find((c) => c.id === +cid) || {}).name || "#" + cid);
+  const state = g.stop ? `<div class="err"><b>Đã dừng mọi việc trên Facebook</b> từ ${t(g.stop.at)}: ${esc(g.stop.reason)}</div>`
+    : g.pause ? `<div class="err">Tạm nghỉ đến ${t(g.pause.until)}: ${esc(g.pause.reason)}</div>`
+    : `<div class="muted">Đang chạy bình thường${g.active ? "" : " (đang trỏ tới máy chủ thử, không giới hạn)"}.</div>`;
+  const pages = Object.entries(g.pages || {}).map(([cid, p]) => `<div class="err">Trang của kênh ${name(cid)} bị dừng: ${esc(p.reason)}</div>`).join("");
+  const lim = (k) => { const l = g.limits[k] || {}, c = g.counts[k] || {}, bits = [];
+    if (l.all_day) bits.push(`${c.day}/${l.all_day} trong 24 giờ`); if (l.page_day) bits.push(`tối đa ${l.page_day}/Trang/24 giờ`);
+    if (l.all_hour) bits.push(`${c.hour}/${l.all_hour} trong 1 giờ`); if (l.page_hour) bits.push(`tối đa ${l.page_hour}/Trang/giờ`);
+    if (l.gap) bits.push(`cách nhau ≥ ${l.gap} giây`);
+    return `<tr><td>${esc(g.labels[k] || k)}</td><td>${bits.join(" · ")}</td></tr>`; };
+  const log = (g.log || []).map((r) => `<tr><td>${t(r.at)}</td><td>${name(r.cid)}</td><td>${esc(g.labels[r.kind] || r.kind)}</td><td>${esc(r.what)}</td><td>${r.ok ? '<span class="badge ok">xong</span>' : `<span class="badge err" title="${esc(r.err)}">không</span> <small class="muted">${esc(r.err)}</small>`}</td></tr>`).join("");
+  el.innerHTML = `<div class="card"><div class="head"><h2>Facebook: an toàn tài khoản</h2></div>
+      ${state}${pages}
+      <p class="muted">Mọi lần app gọi Facebook đều qua đây: giới hạn số lượt, giãn cách giữa hai lần, và tự dừng hẳn khi Facebook báo chặn tài khoản (cần bạn mở lại sau khi tài khoản ổn). Đổi con số bằng khoá <code>fb_limits</code> trong file cài đặt.</p>
+      <table class="list"><tbody>${Object.keys(g.limits).map(lim).join("")}</tbody></table>
+      <div class="row" style="margin-top:10px">${g.stop || g.pause || pages ? '<button class="btn primary fit" id="fbg-clear" type="button">Tài khoản đã ổn: chạy lại Facebook</button>' : '<button class="btn fit" id="fbg-stop" type="button">Tạm dừng mọi việc trên Facebook</button>'}<span></span></div></div>
+    <div class="card"><div class="head"><h2>Nhật ký thao tác</h2></div>${log ? `<table class="list"><tbody>${log}</tbody></table>` : '<div class="muted">Chưa có thao tác nào.</div>'}</div>`;
+  if ($("#fbg-clear")) $("#fbg-clear").onclick = async () => { if (await sure("Chỉ chạy lại khi Facebook đã mở lại tài khoản (kháng nghị xong, đăng nhập facebook.com bình thường). Chạy lại?", "Chạy lại")) act(async () => { await api("/api/facebook/guard/clear", "POST"); renderFbGuard(); }, "Đã mở lại Facebook."); };
+  if ($("#fbg-stop")) $("#fbg-stop").onclick = () => act(async () => { await api("/api/facebook/guard/stop", "POST"); renderFbGuard(); }, "Đã dừng mọi việc trên Facebook.");
 }
 function renderPrefs() {
   const el = $("#tab-prefs"); if (!el) return;

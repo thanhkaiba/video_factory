@@ -19,6 +19,7 @@ import uuid
 from pathlib import Path
 
 from .. import config, db
+from . import fb_guard
 
 VERSION = "v27.0"
 PAGE_SCOPES = ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "pages_read_user_content", "pages_manage_engagement",
@@ -49,8 +50,19 @@ def _base(video: bool = False) -> str:
     return custom or f"https://{'graph-video' if video else 'graph'}.facebook.com/{VERSION}"
 
 
-def call(method: str, path: str, params: dict | None = None, token: str = "", files: dict | None = None, video: bool = False, timeout: float = 120) -> dict:
-    """One Graph API call -> the decoded answer. `files`: {field: (file name, bytes)} sends multipart."""
+def _cid_of(token: str):
+    """Which channel's Page a token is (for the guard's per-Page counts); None for a login token."""
+    for k, v in _all().items():
+        if token and v.get("token") == token:
+            return int(k) if str(k).isdigit() else k
+    return None
+
+
+def call(method: str, path: str, params: dict | None = None, token: str = "", files: dict | None = None, video: bool = False, timeout: float = 120,
+         kind: str = "", cid=None) -> dict:
+    """One Graph API call -> the decoded answer. `files`: {field: (file name, bytes)} sends multipart.
+    Every call passes fb_guard: `kind` (read, write, publish, delete, engage; part = a piece of an upload already let in)
+    picks the limit, a refusal raises FacebookError, and an answer that says blocked stops every later call."""
     if token.startswith("@remote:"):  # the login lives on the AI machine: it makes the call
         from .. import cloud, social
 
@@ -61,6 +73,26 @@ def call(method: str, path: str, params: dict | None = None, token: str = "", fi
             return social.remote("fb_call", key=key, which=which, method=method, path=path, params=params or {}, video=video)
         except cloud.ServiceError as e:
             raise FacebookError(str(e)) from e
+    kind = kind or ("read" if method == "GET" else "write")
+    cid = cid if cid is not None else _cid_of(token)
+    what = f"{method} {path.split('?')[0]}"
+    try:
+        if kind == "part":
+            fb_guard.check(cid)
+        else:
+            fb_guard.acquire(cid, kind, what)
+    except fb_guard.Refused as e:
+        raise FacebookError(str(e), -1) from e
+    try:
+        out, headers = _send(method, path, params, token, files, video, timeout)
+    except FacebookError as e:
+        fb_guard.result(cid, kind, what, False, str(e), e.code, e.subcode)
+        raise
+    fb_guard.result(cid, kind, what, True, usage=fb_guard.usage_of(headers))
+    return out
+
+
+def _send(method: str, path: str, params: dict | None, token: str, files: dict | None, video: bool, timeout: float) -> tuple[dict, dict]:
     params = {k: (json.dumps(v) if isinstance(v, (dict, list, bool)) else str(v)) for k, v in (params or {}).items() if v is not None}
     if token:
         params["access_token"] = token
@@ -82,7 +114,7 @@ def call(method: str, path: str, params: dict | None = None, token: str = "", fi
     req = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            raw = r.read()
+            raw, headers = r.read(), dict(r.headers.items())
     except urllib.error.HTTPError as e:
         raw = e.read()
         try:
@@ -93,7 +125,7 @@ def call(method: str, path: str, params: dict | None = None, token: str = "", fi
     except (urllib.error.URLError, OSError) as e:
         raise FacebookError(f"Không kết nối được tới Facebook: {e}") from e
     try:
-        return json.loads(raw)
+        return json.loads(raw), headers
     except ValueError as e:
         raise FacebookError("Facebook trả về dữ liệu không đọc được.") from e
 
@@ -232,6 +264,7 @@ def finish_auth(state: str, code: str) -> dict:
     pend = _pending.get(state)
     if not pend or time.time() - pend["at"] > 1800:
         raise FacebookError("Phiên đăng nhập đã hết hạn, hãy bấm Kết nối lại.")
+    fb_guard.clear("chủ kênh đăng nhập lại")   # the owner logs in again on purpose: Facebook gets another try
     got = call("GET", "oauth/access_token", {"client_id": str(config.get("fb_app_id")).strip(), "client_secret": str(config.get("fb_app_secret")).strip(), "redirect_uri": _redirect(), "code": code})
     user_token, expires = _long_lived(got["access_token"])
     pages = _pages(user_token)
@@ -259,6 +292,7 @@ def connect_token(cid: int, token: str, page_id: str = "") -> dict:
     token = token.strip()
     if len(token) < 30:
         raise FacebookError("Token không đúng dạng.")
+    fb_guard.clear("chủ kênh dán token mới")
     try:
         user_token, expires = _long_lived(token)
         pages = _pages(user_token)
@@ -296,7 +330,11 @@ def upload(cid: int, video: Path, title: str, description: str, thumbnail: Path 
                 if n:
                     cloud.drop_file(n)
     size = video.stat().st_size
-    start = call("POST", f"{p['page_id']}/videos", {"upload_phase": "start", "file_size": size}, p["token"], video=True)
+    try:
+        fb_guard.acquire(cid, "publish", f"video {title[:80]}")
+    except fb_guard.Refused as e:
+        raise FacebookError(str(e), -1) from e
+    start = call("POST", f"{p['page_id']}/videos", {"upload_phase": "start", "file_size": size}, p["token"], video=True, kind="part", cid=cid)
     session, vid = start["upload_session_id"], start.get("video_id", "")
     a, b = int(start["start_offset"]), int(start["end_offset"])
     with open(video, "rb") as f:
@@ -305,7 +343,7 @@ def upload(cid: int, video: Path, title: str, description: str, thumbnail: Path 
             blob = f.read(b - a)
             for attempt in range(4):  # a dropped connection repeats the same piece
                 try:
-                    got = call("POST", f"{p['page_id']}/videos", {"upload_phase": "transfer", "upload_session_id": session, "start_offset": a}, p["token"], files={"video_file_chunk": ("chunk.mp4", blob)}, video=True, timeout=600)
+                    got = call("POST", f"{p['page_id']}/videos", {"upload_phase": "transfer", "upload_session_id": session, "start_offset": a}, p["token"], files={"video_file_chunk": ("chunk.mp4", blob)}, video=True, timeout=600, kind="part", cid=cid)
                     break
                 except FacebookError as e:
                     if attempt == 3 or e.code:
@@ -321,7 +359,7 @@ def upload(cid: int, video: Path, title: str, description: str, thumbnail: Path 
         if when - time.time() > 11 * 60:
             fin.update(published=False, scheduled_publish_time=int(when))
     files = {"thumb": (thumbnail.name, thumbnail.read_bytes())} if thumbnail and thumbnail.exists() else None
-    done = call("POST", f"{p['page_id']}/videos", fin, p["token"], files=files, video=True, timeout=300)
+    done = call("POST", f"{p['page_id']}/videos", fin, p["token"], files=files, video=True, timeout=300, kind="part", cid=cid)
     if done.get("success") is False:
         raise FacebookError("Facebook không nhận video (bước hoàn tất).")
     vid = str(done.get("video_id") or done.get("id") or vid)
@@ -339,7 +377,11 @@ def upload_reel(cid: int, video: Path, description: str, log=print, tick=lambda 
     p = _need(cid)
     if p["token"].startswith("@remote:"):
         raise FacebookError("Đăng Reel phải làm trên máy giữ đăng nhập Facebook.")
-    start = call("POST", f"{p['page_id']}/video_reels", {"upload_phase": "start"}, p["token"])
+    try:
+        fb_guard.acquire(cid, "publish", f"reel {description[:80]}")
+    except fb_guard.Refused as e:
+        raise FacebookError(str(e), -1) from e
+    start = call("POST", f"{p['page_id']}/video_reels", {"upload_phase": "start"}, p["token"], kind="part", cid=cid)
     vid = str(start.get("video_id") or "")
     if not vid:
         raise FacebookError("Facebook không cấp mã cho Reel.")
@@ -359,7 +401,7 @@ def upload_reel(cid: int, video: Path, description: str, log=print, tick=lambda 
         raise FacebookError("Facebook không nhận file Reel.")
     tick(0.9)
     done = call("POST", f"{p['page_id']}/video_reels", {"upload_phase": "finish", "video_id": vid, "video_state": "PUBLISHED",
-                                                         "description": description[:2200]}, p["token"], timeout=300)
+                                                         "description": description[:2200]}, p["token"], timeout=300, kind="part", cid=cid)
     if done.get("success") is False:
         raise FacebookError("Facebook không đăng được Reel (bước hoàn tất).")
     tick(1.0)
@@ -451,7 +493,7 @@ def delete(cid: int, video_id: str) -> None:
     """Remove a video (and its post) from the Page for good."""
     p = _need(cid)
     try:
-        call("DELETE", video_id, {}, p["token"])
+        call("DELETE", video_id, {}, p["token"], kind="delete", cid=cid)
     except FacebookError as e:
         if e.code == 100 and "does not exist" in str(e):
             return  # already gone
@@ -461,9 +503,9 @@ def delete(cid: int, video_id: str) -> None:
 def like(cid: int, comment_id: str) -> None:
     """The Page likes a viewer's comment."""
     p = _need(cid)
-    call("POST", f"{comment_id}/likes", {}, p["token"])
+    call("POST", f"{comment_id}/likes", {}, p["token"], kind="engage", cid=cid)
 
 
 def reply(cid: int, comment_id: str, text: str) -> str:
     p = _need(cid)
-    return str(call("POST", f"{comment_id}/comments", {"message": text}, p["token"]).get("id") or "")
+    return str(call("POST", f"{comment_id}/comments", {"message": text}, p["token"], kind="engage", cid=cid).get("id") or "")
