@@ -881,7 +881,7 @@ def _with_fallback(provider: str, model: str, call):
     if _out.get(provider, 0) > time.time():
         fb = fallback_target()
         if fb and fb[0] != provider:
-            return _on_fallback(fb, call)
+            return _on_fallback(fb, call, provider)
     try:
         return call(provider, model)
     except QuotaError as e:
@@ -890,15 +890,24 @@ def _with_fallback(provider: str, model: str, call):
         if not fb or fb[0] == provider:
             raise
         fallback_note = f"{e} Đang dùng tạm {PROVIDERS[fb[0]].split(' (')[0]}" + (f" · {fb[1]}" if fb[1] else "") + "."
-        return _on_fallback(fb, call)
+        return _on_fallback(fb, call, provider)
 
 
-def _on_fallback(fb: tuple[str, str], call):
+def _on_fallback(fb: tuple[str, str], call, primary: str = ""):
     try:
         return call(*fb)
     except QuotaError as e:  # the fallback is out too: remember it, so the queue pauses instead of hammering it
         _mark_out(fb[0], e.retry_at or time.time() + 30 * 60)
-        raise
+        if not primary or primary == fb[0]:
+            raise
+        # both are out: say so (4090, 2026-12-15: only "Claude Code is out" was said while the channel's Codex was out
+        # first), and wake at whichever comes back first - the channel's own AI may well be back before the fallback
+        name = lambda p: PROVIDERS[p].split(" (")[0]  # noqa: E731
+        hm = lambda t: time.strftime("%H:%M", time.localtime(t))  # noqa: E731
+        back = min(_out.get(primary, 0) or float("inf"), _out.get(fb[0], 0) or float("inf"))
+        msg = (f"{name(primary)} (AI của kênh) đã hết hạn mức tới {hm(_out[primary])}; {name(fb[0])} (AI dự phòng) cũng hết, "
+               f"tới {hm(_out[fb[0]])}.") if _out.get(primary) else str(e)
+        raise QuotaError(msg + (f" Chạy lại lúc {hm(back)}." if back != float("inf") else ""), back if back != float("inf") else e.retry_at) from e
 
 
 def fallback_state() -> dict:
