@@ -920,6 +920,11 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
     heard = json.loads(seg_file.read_text(encoding="utf-8"))
     segments = heard["segments"]
     cover = json.loads(cover_file.read_text(encoding="utf-8")) if heard.get("from") == "ocr" and cover_file.exists() else None
+    if not (proj / "privacy.json").exists():
+        # phone numbers, e-mails, ID numbers shown on screen blurred out of the source (#77 removed by YouTube,
+        # 2026-12-15, for a sample spreadsheet of names and mobile numbers in a screen recording)
+        from .pipeline import privacy
+        privacy.apply(proj, src, log, progress(0.5, 0.55))
 
     # 3. translate + packaging text
     stage("translate", 0.55)
