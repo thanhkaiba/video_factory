@@ -3012,6 +3012,7 @@ def video_action(vid: int, action: str, body: dict | None = None):
             if meta.get("fb"):
                 meta["fb_before"] = [*meta.get("fb_before", []), meta.pop("fb")][-5:]
         meta["delete_old"] = action == "republish_replace"
+        meta.pop("post_to", None)   # (the choice made when it was approved was for that time)
         if v["status"] in ("published", "scheduled"):
             meta["was"] = v["status"]
         db.update_video(vid, status="uploading", progress=0, error="", publish_at=None, meta=meta)
@@ -3024,7 +3025,18 @@ def video_action(vid: int, action: str, body: dict | None = None):
         if v["status"] != "review" or not (jobs.project_dir(vid) / "final.mp4").exists():
             _fail(ValueError("Video chưa sẵn sàng để đăng."))
         pv = str((body or {}).get("privacy") or "")   # who can see this one (and its Short), chosen when publishing
-        meta = {**v["meta"], "privacy": pv} if pv in ("private", "unlisted", "public") else v["meta"]
+        meta = {**v["meta"], "privacy": pv} if pv in ("private", "unlisted", "public") else dict(v["meta"])
+        to = (body or {}).get("to")   # {"youtube": bool, "facebook": bool}: where to post it, ticked when approving
+        if isinstance(to, dict):
+            to = {k: bool(to.get(k)) for k in ("youtube", "facebook") if k in to}
+            yt_ok, fb_ok = bool(ch["yt_connected"]) and to.get("youtube", True), facebook.info(ch["id"])["connected"] and to.get("facebook", True)
+            if not yt_ok and not fb_ok:
+                _fail(ValueError("Chọn ít nhất một nơi để đăng (YouTube hoặc Facebook)."))
+            if not yt_ok and (meta.get("fb") or {}).get("video_id"):
+                _fail(ValueError("Video này đã có trên Trang Facebook rồi: chọn YouTube để đăng."))
+            meta["post_to"] = to
+        else:
+            meta.pop("post_to", None)
         if steps.stepwise(meta) and not steps.confirmed(meta, "publish"):   # "Duyệt & đăng" is the owner's go for the last step
             st = dict(meta.get("steps") or {})
             st["publish"] = {"machine": "local", "confirmed_at": time.time(), "started_at": time.time(), "auto": False}
@@ -3226,6 +3238,8 @@ def put_subs(vid: int, body: dict):
         return {"ok": True, "changed": False}
     f.write_text(json.dumps(new, ensure_ascii=False), encoding="utf-8")
     (proj / "final.mp4").unlink(missing_ok=True)  # the old picture carries the old lines
+    for f in ("dub.wav", "spoken.json", "mix.wav"):   # a dubbed video says the new lines too (only changed lines are voiced again)
+        (proj / "dub" / f).unlink(missing_ok=True)
     if body.get("burn", True):  # False: the caller queues the video itself right after (another button was pressed)
         jobs.enqueue(vid)
     return {"ok": True, "changed": True}

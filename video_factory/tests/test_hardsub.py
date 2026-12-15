@@ -220,3 +220,14 @@ def test_under_mode_hangs_the_line_below_the_source_or_stands_it_above():
     out = __import__("pathlib").Path(__import__("tempfile").mkdtemp()) / "s.ass"
     subtitles.write_ass([(0.0, 1.0, "Xin chào")], out, {"subtitle_pos": (640, 609), "subtitle_anchor": "top", "subtitle_style": "page", "format": "long", "language": "vi"}, 1280, 720)
     assert "\\an8\\pos(640,609)" in out.read_text(encoding="utf-8")
+
+
+def test_a_vertical_video_keeps_the_line_out_of_the_shorts_buttons():
+    """Sử Vui #87: the line hung under the source's at 85% of the height, under YouTube's title and buttons on a phone."""
+    from app.pipeline import vietsub
+
+    cover = {"size": [720, 1280], "box": [60, 990, 660, 1070], "segments": [{"start": 0, "end": 2, "x0": 220, "x1": 500, "y0": 1000, "y1": 1060}]}
+    got = vietsub.under_spot(cover, 720, 1280, 720, 1280, 41)
+    assert got["subtitle_anchor"] == "bottom" and got["subtitle_pos"][1] < 1000
+    high = {"size": [720, 1280], "box": [60, 700, 660, 760], "segments": [{"start": 0, "end": 2, "x0": 220, "x1": 500, "y0": 700, "y1": 750}]}
+    assert vietsub.under_spot(high, 720, 1280, 720, 1280, 41)["subtitle_anchor"] == "top"   # room below, inside the safe part

@@ -478,6 +478,9 @@ def publish(vid: int, body: dict):
 
             r = facebook.upload(v["channel_id"], out, pub["title"], pub["description"], log=log, tick=tick)
             d = T.get(vid); d["publish"]["facebook_id"] = r.get("video_id", ""); T.save(vid, d)
+            if r.get("video_id"):   # the video's own record too: the channel's Facebook numbers and stats read it from there
+                cur = db.get_video(vid)
+                db.update_video(vid, meta={**cur["meta"], "fb": {**r, "at": time.time()}})
             return r
         raise RuntimeError("Đăng lên đâu?")
 

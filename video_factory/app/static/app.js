@@ -537,7 +537,8 @@ async function loadEstimate(el, path) {
   } catch (err) { if (el.isConnected) el.textContent = ""; }
 }
 // "còn khoảng 6 phút (xong lúc 21:40)" for the running video, "khoảng 12 phút nữa tới lượt" for queued ones.
-const progLabel = (v) => v.status === "uploading" ? `Đang đăng lên YouTube… ${Math.round((v.progress || 0) * 100)}%`
+const progLabel = (v) => v.status === "uploading" && v.stage === "short" ? "Video đã lên YouTube; đang đăng Facebook và làm Short…"
+  : v.status === "uploading" ? `Đang đăng lên YouTube… ${Math.round((v.progress || 0) * 100)}%`
   : v.step || `${(STAGE[v.stage] || "đang làm").replace(/^./, (c) => c.toUpperCase())}… ${Math.round((v.progress || 0) * 100)}%`;
 const etaText = (v) => {
   const e = v.eta;
@@ -1373,7 +1374,7 @@ async function drawOverview(ch, light = false) {
   const fbViews = onFb.reduce((a, v) => a + (+(v.meta.fb.stats?.views ?? v.meta.fb.views ?? 0) || 0), 0);
   const fbRows = fb ? (fb.followers != null ? row(OVI.user, "Người theo dõi", ovNum(fb.followers)) : "")
     + (fbViews ? row(OVI.eye, "Lượt xem video", ovNum(fbViews)) : "")
-    + `<div class="ov-m"><span class="ov-m-ic" aria-hidden="true">${OVI.fb}</span><span class="ov-m-l">Đăng tháng này</span><b class="ov-m-v">${posted(OVI.fb, "fb", onFb.filter((v) => (v.publish_at || "").slice(0, 7) === month).length, "video")}</b></div>`
+    + `<div class="ov-m"><span class="ov-m-ic" aria-hidden="true">${OVI.fb}</span><span class="ov-m-l">Đăng tháng này</span><b class="ov-m-v">${posted(OVI.fb, "fb", onFb.filter((v) => (v.meta.fb.at ? new Date(v.meta.fb.at * 1000).toISOString() : v.publish_at || "").slice(0, 7) === month).length, "video")}</b></div>`
     + row(OVI.fb, "Video trên Trang", ovNum(onFb.length)) : "";
   const SVG_SH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.8 9.6 14 7.3l3.2-1.8a3.5 3.5 0 0 0-3.4-6.1L6.4 3.6a3.5 3.5 0 0 0 .1 6.2l.6.3-3.3 1.9a3.5 3.5 0 0 0 3.4 6.1l7.4-4.2a3.5 3.5 0 0 0-.1-6.2ZM10 15V9l5 3-5 3Z"/></svg>';
   const topOne = [y.top_long, y.top_short].filter(Boolean).sort((a, b) => (+b.views || 0) - (+a.views || 0))[0];
@@ -2102,6 +2103,14 @@ function renderVietsub(el, ch) {
 }
 
 // ------------------------------------------------------- Audio-story channel
+// The approve button says where it posts: YouTube, the channel's Facebook Page too when it posts there (jobs.publish)
+function pubLabel(ch, v) {
+  const box = (k) => document.getElementById(k);   // the ticks next to the button, once drawn
+  const yt = !!ch?.yt_connected && (box("d-to-yt") ? box("d-to-yt").checked : true);
+  const fb = !!ch?.fb?.connected && !v?.meta?.fb?.video_id && (box("d-to-fb") ? box("d-to-fb").checked : ch.config?.fb_publish !== false);
+  return "Duyệt & đăng " + (yt && fb ? "YouTube + Facebook" : fb ? "Facebook" : "YouTube");
+}
+
 function renderAudioStory(el, ch) {
   const c = ch.config;
   el.innerHTML = `<div class="card"><div class="head"><h2>Thêm truyện mới</h2><span class="badge">${c.auto_publish ? "Tự đăng công khai + Short" : "Chờ bạn duyệt rồi mới đăng"}</span></div>
@@ -2265,10 +2274,11 @@ function drawVideoList() {
     // a video waiting on the rented GPU it is booting is at work, not just waiting its turn
     const sw = v.status === "gate" && v.meta?.step_wait?.step;   // a per-step stop: the owner picks the machine and runs it
     const [label, cls] = sw ? [`Chờ bạn: bước ${STEP_TITLE[sw] || sw}`, "warn"] : v.status === "queued" && S.ai_pause?.manual ? ["Chờ: hàng đợi tạm dừng", "warn"]
-      : v.status === "queued" && /^GPU thuê/.test(v.step || "") ? ["Đang thuê GPU", "run"] : STATUS[v.status] || [v.status, ""];
+      : v.status === "queued" && /^GPU thuê/.test(v.step || "") ? ["Đang thuê GPU", "run"]
+      : v.status === "uploading" && v.stage === "short" ? ["Đã lên YouTube, đang đăng Facebook / Short", "run"] : STATUS[v.status] || [v.status, ""];
     const busy = v.status === "running" || v.status === "uploading";
     const pct = Math.round((v.progress || 0) * 100);
-    const stage = v.status === "running" && v.stage ? ` · ${STAGE[v.stage] || v.stage}` : v.status === "uploading" ? ` ${pct}%` : "";
+    const stage = v.status === "running" && v.stage ? ` · ${STAGE[v.stage] || v.stage}` : v.status === "uploading" && v.stage !== "short" ? ` ${pct}%` : "";
     const eta = etaText(v);
     const thumb = v.locked ? `<div class="ph ph-lock" title="Đã khoá: mở video và nhập mã PIN">${icon("lock")}</div>` : v.has_thumb ? `<img src="${thumbOf(v.id, "thumbnail.jpg", v.stamp)}" alt="" width="128" height="72" loading="lazy" decoding="async">` : `<div class="ph ph-art">${uiArt(sw ? "st_wait" : v.status === "error" ? "note_error" : v.status === "queued" && S.ai_pause?.manual ? "st_paused" : busy ? "st_working" : ["published", "scheduled"].includes(v.status) ? "note_published" : "st_empty")}</div>`;
     const yt = v.youtube_id ? ` · <a href="https://youtu.be/${v.youtube_id}" target="_blank">YouTube</a>${v.meta.stats ? ` · ${nf(v.meta.stats.viewCount)} xem · ${nf(v.meta.stats.likeCount)} thích · ${nf(v.meta.stats.commentCount)} bình luận` : ""}` : "";
@@ -2278,7 +2288,7 @@ function drawVideoList() {
         ${v.status === "running" ? `<div class="steps" role="img" aria-label="Bước ${Math.max(1, orderOf(v).indexOf(v.stage === "sheets" ? "images" : v.stage) + 1)} trên ${orderOf(v).length}: ${STAGE[v.stage] || ""}">${orderOf(v).map((st, i) => `<span class="${i < orderOf(v).indexOf(v.stage === "sheets" ? "images" : v.stage) ? "done" : i === orderOf(v).indexOf(v.stage === "sheets" ? "images" : v.stage) ? "now" : ""}"></span>`).join("")}</div>` : ""}
         ${gateLine(v) || (v.status === "queued" && S.ai_pause?.manual ? '<div class="vstep" role="status">Hàng đợi đang tạm dừng: bấm <b>Chạy tiếp</b> ở trên để video làm tiếp.</div>' : "") || (v.step && (busy || v.status === "queued") ? `<div class="vstep" role="status">${esc(v.step)}</div>` : "")}
         ${v.status === "running" ? `<div class="vlast" data-last="${v.id}" aria-live="polite">${lastLine(v.id)}</div>` : ""}
-        ${v.status === "uploading" ? `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(v.progress * 100)}"><i style="width:${Math.round(v.progress * 100)}%"></i></div>` : ""}
+        ${v.status === "uploading" && v.stage !== "short" ? `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(v.progress * 100)}"><i style="width:${Math.round(v.progress * 100)}%"></i></div>` : ""}
         ${v.error ? `<div class="err">${esc(v.error.slice(0, 300))}</div>` : ""}</div>
       <div class="acts">
         ${["script_review", "refs", "gate", "review"].includes(v.status) ? `<button class="btn small primary" data-open="${v.id}">${sw ? "Chọn máy & chạy" : v.status === "gate" ? "Mở & duyệt" : v.status === "review" ? "Xem & duyệt" : v.status === "script_review" ? "Duyệt kịch bản" : "Ảnh tham khảo"}</button>` : ""}
@@ -2997,7 +3007,8 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
       <div class="card">${review ? "" : v.has_video ? `<video controls src="/files/${v.id}/final.mp4?${v.stamp}"></video>` : v.meta.files_purged ? '<div class="muted">Đã dọn file để nhẹ ổ (video vẫn còn trên YouTube). Muốn có lại file thì bấm "Dựng lại".</div>' : ["running", "queued", "uploading"].includes(v.status) ? "" : '<div class="muted">Video chưa dựng xong.</div>'}
         ${["running", "uploading"].includes(v.status) ? `<div class="muted" id="d-prog-label" style="margin-top:8px">${progLabel(v)}</div><div class="bar"><i id="d-prog-bar" style="width:${Math.round((v.progress || 0) * 100)}%"></i></div>` : ""}
         <div class="row" style="margin-top:10px">
-          <button class="btn primary fit" id="d-publish" ${v.status === "review" && v.has_video ? "" : "disabled"}>Duyệt & đăng YouTube</button>
+          <button class="btn primary fit" id="d-publish" ${v.status === "review" && v.has_video ? "" : "disabled"}>${pubLabel(ch, v)}</button>
+          ${v.status === "review" && v.has_video && ch?.yt_connected && ch?.fb?.connected ? `<span class="row" style="gap:10px;flex:0 0 auto"><label class="fit" style="margin:0"><input type="checkbox" id="d-to-yt" checked> YouTube</label><label class="fit" style="margin:0"><input type="checkbox" id="d-to-fb" ${v.meta.fb?.video_id ? "disabled" : ch.config.fb_publish !== false ? "checked" : ""}> Facebook${v.meta.fb?.video_id ? " (đã đăng rồi)" : ""}</label></span>` : ""}
           ${v.status === "review" && v.has_video && ch?.yt_connected ? `<select id="d-privacy" class="fit" aria-label="Chế độ khi đăng">${[["private", "Riêng tư"], ["unlisted", "Không công khai"], ["public", "Công khai"]].map(([k, t]) => `<option value="${k}" ${(v.meta.privacy || ch.config.privacy || "private") === k ? "selected" : ""}>${t}</option>`).join("")}</select>` : ""}
           <button class="btn fit" id="d-rerender" ${isSub ? "hidden" : ""} ${editable && !scriptStage && !refsStage ? "" : "disabled"}>Dựng lại (áp dụng chỉnh sửa)</button>
           ${v.youtube_id || v.meta.fb || v.meta.youtube_before?.length || v.meta.fb_before?.length ? `<button class="btn fit" id="d-reup" ${["review", "published", "scheduled"].includes(v.status) && v.has_video ? "" : "disabled"} title="Tải bản dựng hiện tại lên thành video mới; có thể xoá bản cũ">Đăng lại</button>` : ""}
@@ -3006,7 +3017,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
           <button class="btn fit" id="d-music" ${isSub ? "hidden" : ""} ${editable && !scriptStage && !refsStage ? "" : "disabled"}>Đổi nhạc nền</button>
           <button class="btn fit danger" id="d-rewrite" ${isSub ? "hidden" : ""} ${editable ? "" : "disabled"}>Viết lại từ đầu</button>
           ${v.has_video && !["running", "uploading", "queued"].includes(v.status) ? `<button class="btn fit" id="d-purge" title="Xoá file nặng để nhẹ ổ, giữ video trong danh sách">Dọn file</button>` : ""}<span></span></div>
-        <div class="muted" style="margin-top:8px">${ch?.yt_connected ? `Đăng lên: <b>${esc(ch.yt_title || "")}</b> · chế độ <b>${esc(({ private: "Riêng tư (chỉ bạn xem được)", unlisted: "Không công khai (ai có link mới xem được)", public: "Công khai" })[ch.config.privacy] || ch.config.privacy)}</b>` : "Kênh chưa kết nối YouTube: mở trang của kênh và bấm Kết nối YouTube. Bạn vẫn có thể tải file final.mp4 về."}
+        <div class="muted" style="margin-top:8px">${ch?.yt_connected ? `Đăng lên: <b>${esc(ch.yt_title || "")}</b>${ch.fb?.connected && ch.config.fb_publish !== false ? ` và Trang Facebook <b>${esc(ch.fb.page_name || "")}</b>` : ""} · chế độ <b>${esc(({ private: "Riêng tư (chỉ bạn xem được)", unlisted: "Không công khai (ai có link mới xem được)", public: "Công khai" })[ch.config.privacy] || ch.config.privacy)}</b>` : "Kênh chưa kết nối YouTube: mở trang của kênh và bấm Kết nối YouTube. Bạn vẫn có thể tải file final.mp4 về."}
           ${v.meta.delete_old && (v.meta.youtube_before?.length || v.meta.fb_before?.length) ? ` · <b style="color:var(--danger,#e5484d)">Đăng xong sẽ xoá bản cũ</b> (muốn giữ: bấm "Đăng lại" và chọn giữ)` : ""}
           ${v.has_video ? ` · <a href="/files/${v.id}/final.mp4" download="video_${v.id}.mp4">Tải video</a> · <a href="/files/${v.id}/subs.srt" download>Tải phụ đề</a>` : ""}${v.has_thumb ? ` · <a href="/files/${v.id}/thumbnail.jpg" download="banner_${v.id}.jpg">Tải ảnh bìa</a>` : ""}</div>
         ${costSummary(v.meta.cost, !isSub && !["review", "scheduled", "published"].includes(v.status))}
@@ -3068,16 +3079,20 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
   $("#d-seo").onclick = async () => { if (await sure("AI sẽ viết lại tiêu đề, mô tả và từ khoá của video này (thay nội dung đang có). Tiếp tục?", "Viết lại", true)) act(async () => { toast("AI đang viết lại...", 8000); if (editable) { await saveSubs(); await saveAllScenes(); } await api(`/api/videos/${id}/metadata/redo`, "POST"); await pollVideos(); await drawDetail(); }, "Đã viết lại. Xem và sửa nếu cần."); };
   if ($("#d-yt")) $("#d-yt").onclick = () => act(async () => { await saveMeta(); await api(`/api/videos/${id}/metadata/youtube`, "POST"); }, "Đã cập nhật tiêu đề, mô tả, từ khoá trên YouTube.");
   if ($("#d-titles")) $("#d-titles").onclick = (e) => { if (e.target.dataset.title) $("#d-title").value = e.target.dataset.title; };
+  ["#d-to-yt", "#d-to-fb"].forEach((k) => { if ($(k)) $(k).onchange = () => { $("#d-publish").textContent = pubLabel(ch, v); }; });
   $("#d-publish").onclick = () => act(async () => {
     // the question says everything this button will do: where, when, who can see it, and what it deletes
-    const when = $("#d-when")?.value, fbToo = ch?.fb?.connected && ch.config.fb_publish !== false, pv = $("#d-privacy")?.value || ch?.config.privacy;
-    const q = `Bạn đã xem video và muốn đăng lên YouTube${fbToo ? " và Facebook" : ""}?\n\n`
+    const when = $("#d-when")?.value, pv = $("#d-privacy")?.value || ch?.config.privacy, boxes = !!$("#d-to-yt");
+    const ytToo = boxes ? $("#d-to-yt").checked : !!ch?.yt_connected, fbToo = boxes ? $("#d-to-fb").checked : ch?.fb?.connected && ch.config.fb_publish !== false && !v.meta.fb?.video_id;
+    if (!ytToo && !fbToo) throw new Error("Chọn ít nhất một nơi để đăng: YouTube hoặc Facebook.");
+    const q = `Bạn đã xem video và muốn đăng lên ${[ytToo && "YouTube", fbToo && "Facebook"].filter(Boolean).join(" và ")}?\n\n`
       + (when ? `• Hẹn giờ công khai: ${new Date(when).toLocaleString()}.` : ch?.config.publish_time ? `• Công khai theo giờ của kênh (${ch.config.publish_time}).` : "• Đăng ngay.")
       + `\n• Chế độ: ${({ private: "Riêng tư (chỉ bạn xem được)", unlisted: "Không công khai (ai có link mới xem được)", public: "Công khai" })[pv] || pv || "theo kênh"}${v.has_short ? " (cả video và Shorts)" : ""}.`
       + (v.meta.delete_old ? "\n• Bản cũ trên YouTube/Facebook sẽ bị XOÁ VĨNH VIỄN sau khi bản này lên xong (bạn đã chọn vậy lúc đọc lại giọng / đăng lại)." : "");
     if (!(await sure(q, when ? "Hẹn giờ đăng" : "Đăng", !!v.meta.delete_old))) return;
     toast("Đang gửi lệnh đăng...", 6000);
-    await keep(); await api(`/api/videos/${id}/publish`, "POST", { privacy: pv }); toast("Đã nhận lệnh: video đang được đăng lên YouTube.", 8000); await pollVideos(); await drawDetail();
+    await keep(); await api(`/api/videos/${id}/publish`, "POST", { privacy: pv, ...(boxes ? { to: { youtube: ytToo, facebook: fbToo } } : {}) });
+    toast(`Đã nhận lệnh: video đang được đăng lên ${[ytToo && "YouTube", fbToo && "Facebook"].filter(Boolean).join(" và ")}.`, 8000); await pollVideos(); await drawDetail();
   });
   async function saveAll() { await saveMeta(); await saveSubs(); return saveAllScenes(); }
   // Subtitle lines typed but not saved yet: kept before any other action redraws the dialog.
@@ -3340,7 +3355,7 @@ const CH_FIELDS = [
     F("style_prompt", "Phong cách ảnh (tiếng Anh, tự nối vào mọi prompt)", "area"), F("negative_prompt", "Không muốn thấy trong ảnh"), F("thumb_color", "Màu chữ nhấn trên thumbnail", "color")]],
   ["Phụ đề & nhạc", [F("subtitle_enabled", "Chèn phụ đề vào video", "check"), F("subtitle_font", "Font phụ đề (để trống = tự chọn theo ngôn ngữ)"), F("subtitle_size", "Cỡ chữ (0 = tự động)", "number"),
     F("subtitle_color", "Màu chữ phụ đề", "color"), F("music_mood", "Thư mục nhạc trong data/music (để trống = Claude chọn mood)")]],
-  ["YouTube", [F("hold_for_review", "Dừng chờ tôi duyệt trước khi đăng: video và Shorts làm xong thì lưu trên máy, tôi xem, đánh dấu cảnh lỗi, rồi tự bấm đăng và chọn chế độ", "check"), F("privacy", "Chế độ khi đăng", "select", "private:Riêng tư|unlisted:Không công khai|public:Công khai"), F("publish_time", "Giờ công khai mỗi ngày (HH:MM, để trống = đăng ngay)"), F("publish_days", "Đăng vào các thứ (vd 3,5,7 = thứ Ba, Năm, Bảy; CN = Chủ nhật; để trống = mỗi ngày)"),
+  ["YouTube", [F("steps_auto", "Tự chạy hết các bước: video mới không dừng trước từng bước (giọng, ảnh, clip...), chạy liền trên máy của kênh tới khi xong", "check"), F("hold_for_review", "Dừng chờ tôi duyệt trước khi đăng: video và Shorts làm xong thì lưu trên máy, tôi xem, đánh dấu cảnh lỗi, rồi tự bấm đăng và chọn chế độ", "check"), F("privacy", "Chế độ khi đăng", "select", "private:Riêng tư|unlisted:Không công khai|public:Công khai"), F("publish_time", "Giờ công khai mỗi ngày (HH:MM, để trống = đăng ngay)"), F("publish_days", "Đăng vào các thứ (vd 3,5,7 = thứ Ba, Năm, Bảy; CN = Chủ nhật; để trống = mỗi ngày)"),
     F("keep_ready", "Giữ sẵn bao nhiêu video (server tự tạo thêm khi số video đã làm hoặc đang làm chờ đăng ít hơn số này; 0 = tắt)", "number"),
     F("shorts_teaser", "Mỗi tập dài tự cắt một Shorts dọc, phụ đề chữ lớn chạy theo lời đọc, đăng kèm link về tập đầy đủ", "check"), F("shorts_seconds", "Độ dài Shorts tối đa (20–59 giây)", "number"),
     F("teaser_pick", "Shorts cắt từ đoạn nào", "select", "best:Đoạn hay nhất (AI đọc cả tập, chọn đoạn mở đầu cuốn, có cảm xúc, dừng ở chỗ còn bỏ ngỏ; không lộ kết)|opening:Đoạn mở đầu tập"),

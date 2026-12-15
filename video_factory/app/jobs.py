@@ -4847,7 +4847,9 @@ def publish(vid: int) -> None:
         cfg = _publish_cfg(ch["config"], v)
         proj = project_dir(vid)
         uploaded = False
-        if not ch.get("yt_connected") and facebook.info(ch["id"])["connected"]:   # a Page-only channel (a reup Page)
+        to = v["meta"].get("post_to") or {}   # where the owner chose to post it when approving (default: everywhere the channel posts)
+        fb_on = facebook.info(ch["id"])["connected"]
+        if fb_on and (not ch.get("yt_connected") or to.get("youtube") is False):   # a Page-only channel (a reup Page), or Facebook only
             db.update_video(vid, status="uploading", progress=0, error="")
             publish_facebook(vid)
             got = (db.get_video(vid)["meta"].get("fb") or {}).get("video_id")
@@ -4880,7 +4882,8 @@ def publish(vid: int) -> None:
             )
             uploaded = True
             final = "scheduled" if publish_at else "published"
-            want_short = bool(cfg.get("shorts_teaser") and cfg.get("format", "long") != "short" and not v["meta"].get("teaser_id"))
+            want_short = bool(cfg.get("shorts_teaser") and cfg.get("format", "long") != "short" and not v["meta"].get("teaser_id")
+                              and not _is_short_itself(proj / "final.mp4"))
             done_meta = {**db.get_video(vid)["meta"], "published_at": time.time()}
             for k in ("upload_retry_at", "upload_retries"):
                 done_meta.pop(k, None)
@@ -4906,8 +4909,10 @@ def publish(vid: int) -> None:
                     db.log(vid, f"Đã thêm vào danh sách phát: {vietsub.playlist_name(series)}")
                 except Exception as e:  # noqa: BLE001 - the episode is up; the playlist is said, not fatal
                     db.log(vid, f"Chưa thêm được vào danh sách phát ({str(e)[:160]}).")
-            if cfg.get("fb_publish", True) and facebook.info(ch["id"])["connected"]:
+            if to.get("facebook", cfg.get("fb_publish", True)) and fb_on:
                 publish_facebook(vid, publish_at)
+            elif fb_on and to.get("facebook") is False:
+                db.log(vid, "Không đăng Facebook lần này (bạn bỏ chọn lúc duyệt).")
             _drop_old_uploads(vid, yid)
             if want_short:
                 short_step(vid)
@@ -5469,6 +5474,16 @@ def _keep_old_facebook(meta: dict) -> bool:
     meta["fb"] = meta["fb_before"][-1]
     meta["fb_before"] = meta["fb_before"][:-1]
     return True
+
+
+def _is_short_itself(video: Path) -> bool:
+    """A vertical video of 3 minutes or less is a Short on YouTube already: a teaser Short of it would be the same clip
+    twice on the Shorts shelf (Sử Vui #80, a 56 s Douyin clip, got one)."""
+    try:
+        w, h, dur = vietsub.probe(video)
+        return h > w and dur <= 180
+    except Exception:  # noqa: BLE001 - unreadable: keep the channel's setting
+        return False
 
 
 def publish_facebook(vid: int, publish_at: str | None = None) -> None:

@@ -98,6 +98,8 @@ def begin(vid: int, auto: bool = False, machines: dict | None = None, by: str = 
         st.setdefault("topic", {"machine": "local", "confirmed_at": now, "auto": False, "by": by})
         st.setdefault("script", {"machine": default_machine(cfg, "script"), "confirmed_at": now, "auto": False, "by": by})
         kw = {"steps": st}
+        if not (auto or machines) and cfg.get("steps_auto"):   # the channel runs every step by itself, on its own machines
+            auto = True
         if auto or machines:
             kw["steps_auto"] = {"on": bool(auto), "at": now, "machines": _clean_machines(machines)}
         return _save(vid, **kw)

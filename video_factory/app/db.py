@@ -122,6 +122,7 @@ CHANNEL_DEFAULTS = {
     "script_review": True,  # pause after the script is written until the owner approves it
     "owner_gates": False,  # review stops while the rented GPU waits: character sets, places, pictures with voices, first two clips (gates.py)
     "gates_auto": False,   # the same flow (sets, places, the director's blocking) with every stop passed at once: the AI's checks review
+    "steps_auto": False,   # the channel's new videos run every step by themselves (no stop before the voice, the pictures...): owner 2026-12-15 for the 4090
 
     "script_first": False,  # the script of every video asked for is written at once, one after another, while the GPU makes another video
     "image_learn": True,  # what the picture checks keep rejecting becomes a rule for the channel's next pictures (learn.py)

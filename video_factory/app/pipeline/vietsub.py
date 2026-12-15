@@ -675,7 +675,9 @@ def translate(segments: list[dict], source: dict, lang: str, log=print, tick=lam
         "You get numbered subtitle lines in order, with their times. Translate the MEANING, the way a good human "
         "subtitler would: short, spoken, easy to read in the time shown - one line of about 40 characters where "
         f"possible, two at most. Keep names, numbers and units exact; write names of people and places the way {name} "
-        "media writes them; keep a term consistent once you have chosen it. Speech recognition makes mistakes: when a "
+        "media writes them; keep a term consistent once you have chosen it. A short form or loanword the original's viewers use "
+        f"but {name} viewers do not becomes the word {name} viewers actually use for that thing (Chinese \"PPT\" for a slide deck "
+        "is \"slide\" in Vietnamese, not \"PPT\"). Speech recognition makes mistakes: when a "
         "line is garbled, use the lines around it to give what was most likely said, and never invent content. "
         "Return exactly one item per input line with the same number `i`; an empty string only for noise that is not speech."
     ) + (" These lines are also SPOKEN as a voice-over in the same time as the original: each line shows its limit "
@@ -916,6 +918,9 @@ def lines_filter(cover: dict, w: int, h: int, mask_input: int) -> str:
             f"[base][blur]overlay={x0}:{y0}:eof_action=pass,scale={w}:{h}")
 
 
+SHORT_SAFE_BOTTOM = 0.78   # below this share of a vertical picture YouTube / Facebook draw their own text and buttons
+
+
 def under_spot(cover: dict, w: int, h: int, sw: int, sh: int, size: int) -> dict:
     """subtitle_pos + subtitle_anchor for a translation under the source's usual line (output pixels); over it when two
     rows of text would not fit below."""
@@ -924,7 +929,10 @@ def under_spot(cover: dict, w: int, h: int, sw: int, sh: int, size: int) -> dict
     cx = med([(s["x0"] + s["x1"]) / 2 for s in segs]) * w / sw
     top, bottom = med([s["y0"] for s in segs]) * h / sh, med([s["y1"] for s in segs]) * h / sh
     gap = max(4, int(size * 0.25))
-    if bottom + gap + 2.5 * size <= h * 0.985:
+    # a vertical video is watched as a Short: its title, channel name and buttons cover the bottom fifth of the picture
+    # (Sử Vui #87, 2026-12-15: the line under the source's sat there, unseen on a phone), so it goes over the line instead
+    floor = h * (SHORT_SAFE_BOTTOM if h > w else 0.985)
+    if bottom + gap + 2.5 * size <= floor:
         return {"subtitle_pos": (round(cx), round(bottom + gap)), "subtitle_anchor": "top"}
     return {"subtitle_pos": (round(cx), round(top - gap)), "subtitle_anchor": "bottom"}
 
