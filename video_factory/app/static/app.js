@@ -560,7 +560,7 @@ const chName = (id) => S.channels.find((c) => c.id === id)?.name || "(kênh đã
 // ---------------------------------------------------------------- navigation
 // Layout follows a publishing console: "all channels" home, then a workspace per channel with its own menu.
 const PAGES = { home: "Tất cả kênh", review: "Duyệt cảnh", queue: "Hàng đợi", setup: "Bắt đầu", system: "Hệ thống", connect: "Nhân sự", factory: "Xưởng", settings: "Cài đặt", selfheal: "Tự sửa lỗi", usage: "Mức dùng", cleanup: "Dọn dẹp" };
-const SUBS = { overview: "Tổng quan", charts: "Biểu đồ", videos: "Video", posts: "Bài đăng", characters: "Nhân vật", content: "Nội dung kênh", comments: "Bình luận", sources: "Nguồn nội dung", staff: "Nhân sự", factory: "Xưởng", schedule: "Lịch đăng", settings: "Thiết lập kênh" };
+const SUBS = { overview: "Tổng quan", charts: "Biểu đồ", videos: "Video", posts: "Bài đăng", characters: "Nhân vật", content: "Nội dung kênh", comments: "Bình luận", sources: "Nguồn nội dung", staff: "Nhân sự", factory: "Xưởng", schedule: "Lịch đăng", outro: "Đoạn kết Shorts", settings: "Thiết lập kênh" };
 const curChannel = () => S.channels.find((c) => c.id === route.cid);
 // A machine paired with a portal is a worker: channels, videos and keys are managed on the portal, and the
 // machine's own screens show what it is doing (the videos it makes can still be opened to review them).
@@ -604,7 +604,7 @@ function parseHash() {
   return { page: PAGES[p[0]] ? p[0] : "home", cid: null, sub: "overview" };
 }
 const PAGE_ICONS = { home: "grid", queue: "list", system: "cpu", settings: "gear", selfheal: "heal", usage: "chart", cleanup: "broom" };
-const SUB_ICONS = { overview: "grid", charts: "chart", videos: "film", posts: "image", characters: "users", content: "bulb", comments: "chat", sources: "link", staff: "users", factory: "cpu", schedule: "calendar", settings: "sliders" };
+const SUB_ICONS = { overview: "grid", charts: "chart", videos: "film", posts: "image", characters: "users", content: "bulb", comments: "chat", sources: "link", staff: "users", factory: "cpu", schedule: "calendar", outro: "film", settings: "sliders" };
 function drawSide() {
   const need = count(S.videos, "review", "script_review", "refs", "music", "gate"), busy = count(S.videos, "queued", "running");
   const item = (label, ic, href, on, badge = "") => `<a href="${href}" ${on ? 'aria-current="page"' : ""}>${icon(ic)}<span class="label">${label}</span>${badge}</a>`;
@@ -1196,6 +1196,7 @@ function renderChannel(el) {
   if (route.sub === "videos") { listFilter = { cid: ch.id, status: listFilter.cid === ch.id ? listFilter.status : "" }; return renderVideos(el, ch); }
   if (route.sub === "comments") { el.innerHTML = `<div class="cm-cols"><div class="card" id="cm-card"><div class="head"><h2>Bình luận</h2></div>${loading("Đang tải bình luận…")}</div><div class="card cm-auto"><div class="head"><h2>Kênh tự bình luận</h2></div><div id="cm-auto"></div></div></div>`; chPartInline($("#cm-auto"), "Bình luận tự động", ch); return drawChannelComments(ch); }
   if (route.sub === "posts") return renderPosts(el, ch);
+  if (route.sub === "outro") return renderOutro(el, ch);
   if (route.sub === "charts") { el.innerHTML = `<div class="card"><div class="head"><h2>Biểu đồ</h2><span class="muted">28 ngày qua, từ YouTube Analytics</span></div><div id="ch-box">${loading("Đang lấy số liệu từ YouTube Analytics…")}</div></div>`; return drawCharts(ch); }
   if (route.sub === "content") { el.innerHTML = `<div class="card"><div class="head"><h2>Nội dung kênh</h2></div><p class="muted">AI đọc phần này để nghĩ chủ đề và viết mọi video của kênh.</p><div id="content-form"></div></div>${ch.config.content_type === "story" ? '<div class="card" id="facts-card"></div>' : ""}<div class="card" id="learned-card"></div>`; chPartInline($("#content-form"), "Nội dung kênh", ch); return contentMemory(ch); }
   if (route.sub === "sources") { el.innerHTML = `<div class="card"><div class="head"><h2>Nguồn nội dung</h2></div><p class="muted">${ch.config.content_type === "book" ? "Cuốn sách kênh chuyển thể và số tập." : "Các kênh, danh sách phát hoặc video kênh lấy về để dịch phụ đề."}</p><div id="src-form"></div></div>`; return chPartInline($("#src-form"), "Nguồn nội dung", ch); }
@@ -2066,18 +2067,64 @@ function drawBook(ch, d, running) {
 }
 const nextEp = (d, total) => { for (let i = 1; i <= total; i++) if (!d.made?.[i]) return i; return total; };
 
+// ----------------------------------------------------------- Short ending (app/outro.py)
+// The few seconds after every YouTube Short asking to subscribe, in the channel's own look: Google Flow makes the clip
+// from the channel's art, the channel's voice says its line over it; each step waits for the owner's approval.
+async function renderOutro(el, ch) {
+  const o = await api(`/api/channels/${ch.id}/outro`).catch((e) => ({ error: e.message }));
+  if (o.error) { el.innerHTML = `<div class="card">${note(esc(o.error), "warn")}</div>`; return; }
+  const st = o.state || {}, clip = st.clip || {}, end = st.outro || {};
+  const verdict = (s) => s.ok === true ? '<span class="badge ok">Đã duyệt</span>' : s.ok === false ? '<span class="badge warn">Không duyệt</span>' : s.at ? '<span class="badge">Chờ bạn duyệt</span>' : "";
+  const vid = (k) => o.files[k] ? `<video src="${o.files[k]}" controls playsinline preload="metadata" style="width:100%;max-width:300px;aspect-ratio:9/16;background:#000;border-radius:10px"></video>` : '<div class="muted">Chưa có.</div>';
+  el.innerHTML = `<div class="card"><div class="head"><h2>Đoạn kết Shorts</h2>${o.ready ? '<span class="badge ok">Đang nối vào cuối mỗi Shorts</span>' : '<span class="badge">Chưa dùng</span>'}</div>
+      <p class="muted">Vài giây cuối mỗi Shorts trên YouTube mời người xem đăng ký kênh: Google Flow làm clip theo hình của kênh${o.style ? ` (theo ${esc(o.style)})` : ""}, giọng của kênh đọc câu mời. Chỉ dùng khi bạn đã duyệt cả clip và đoạn kết. Trang Facebook không gắn đoạn này.</p>
+      ${o.busy ? note(`Đang ${esc(o.busy)}… (trang tự cập nhật)`, "info") : ""}
+      <label class="check"><input type="checkbox" id="oc-on" ${o.on ? "checked" : ""}> Nối đoạn kết vào Shorts của kênh (khi đã duyệt)</label>
+      <label for="oc-line" style="margin-top:10px">Câu giọng đọc nói</label>
+      <div class="row"><input id="oc-line" value="${esc(o.own_line)}" placeholder="${esc(o.line)}"><button class="btn fit" id="oc-line-save">Lưu câu</button></div></div>
+    <div class="two">
+      <div class="card"><div class="head"><h2>1. Clip (Google Flow)</h2>${verdict(clip)}</div>${vid("clip.mp4")}
+        ${clip.error ? note(esc(clip.error), "warn") : ""}${clip.price ? `<div class="muted">Flow tính ${clip.price} credit.</div>` : ""}
+        <div class="row" style="margin-top:10px">${o.files["clip.mp4"] ? '<button class="btn primary fit" data-ok="clip">Duyệt clip</button><button class="btn fit" data-no="clip">Không duyệt</button>' : ""}
+          <button class="btn fit" id="oc-clip" ${o.busy ? "disabled" : ""}>${o.files["clip.mp4"] ? "Làm lại clip" : "Làm clip"} (~${o.credits} credit, ${o.secs} giây)</button></div></div>
+      <div class="card"><div class="head"><h2>2. Đoạn kết (clip + giọng đọc)</h2>${verdict(end)}</div>${vid("outro.mp4")}
+        ${end.error ? note(esc(end.error), "warn") : ""}
+        <div class="row" style="margin-top:10px">${o.files["outro.mp4"] ? '<button class="btn primary fit" data-ok="outro">Duyệt đoạn kết</button><button class="btn fit" data-no="outro">Không duyệt</button>' : ""}
+          <button class="btn fit" id="oc-build" ${o.busy || !o.files["clip.mp4"] ? "disabled" : ""}>Dựng lại đoạn kết</button></div></div></div>`;
+  const go = (what, body) => act(async () => { await api(`/api/channels/${ch.id}/outro/${what}`, "POST", body); renderOutro(el, ch); });
+  $("#oc-on").onchange = (e) => go("switch", { on: e.target.checked });
+  $("#oc-line-save").onclick = () => go("line", { text: $("#oc-line").value });
+  $("#oc-clip").onclick = async () => { if (await sure(`Google Flow sẽ làm một clip ${o.secs} giây, tốn khoảng ${o.credits} credit (tối đa ${Math.ceil(o.credits * 1.2)}). Làm không?`, "Làm clip")) go("clip"); };
+  $("#oc-build").onclick = () => go("build");
+  el.querySelectorAll("[data-ok]").forEach((b) => { b.onclick = () => go("ok", { step: b.dataset.ok, ok: true }); });
+  el.querySelectorAll("[data-no]").forEach((b) => { b.onclick = () => go("ok", { step: b.dataset.no, ok: false }); });
+  if (o.busy) setTimeout(() => { if (route.page === "channel" && route.sub === "outro" && route.cid === ch.id) renderOutro(el, ch); }, 5000);
+}
+
 // ----------------------------------------------------------- Vietsub channel
 // The crawl card's choice: in order (default), the newest first, or one "#" group (a series, or a creator).
 async function vsGroups(ch) {
-  const r = await api(`/api/channels/${ch.id}/crawl/groups`).catch(() => null), sel = $("#vs-pick");
-  if (!sel || !r || r.groups.length < 2) return;
-  const key = `vs-pick-${ch.id}`, was = sel.value || localStorage.getItem(key) || "";
-  const left = (g) => !g.total || g.done < g.total;
-  sel.innerHTML = `<option value="">${r.series ? "Theo thứ tự trong danh sách" : "Lần lượt từng nguồn"}</option><option value="newest">${r.series ? "Bộ mới đăng nhất trên Douyin" : "Video mới đăng nhất trước"}</option>`
-    + r.groups.map((g) => `<option value="${g.i}">${esc(g.name)}${g.total ? ` (${g.done}/${g.total}${left(g) ? "" : ", xong"})` : ""}</option>`).join("");
-  sel.value = [...sel.options].some((o) => o.value === was) ? was : "";
-  sel.onchange = () => localStorage.setItem(key, sel.value);
-  $("#vs-pickbox").style.display = "flex";
+  const r = await api(`/api/channels/${ch.id}/crawl/groups`).catch(() => null), box = $("#vs-pickbox"), inp = $("#vs-pick");
+  if (!box || !inp || !r || r.groups.length < 2) return;
+  const key = `vs-pick-${ch.id}`;
+  const n = (x) => Number(x || 0).toLocaleString("vi-VN");
+  const opts = [{ v: "", name: r.series ? "Theo thứ tự trong danh sách" : "Lần lượt từng nguồn" }, { v: "newest", name: r.series ? "Bộ mới đăng nhất trên Douyin" : "Video mới đăng nhất trước" },
+    ...r.groups.map((g) => ({ v: String(g.i), g }))];
+  const spent = (o) => !!(o.g && o.g.total && o.g.done >= o.g.total);   // every listed episode made: nothing left to take
+  const usable = (v) => opts.some((o) => o.v === v && !spent(o));
+  if (!usable(inp.value)) inp.value = usable(localStorage.getItem(key)) ? localStorage.getItem(key) : "";
+  const card = (o) => {
+    const g = o.g, on = inp.value === o.v, left = spent(o);
+    const pic = g ? (g.thumb ? `<img src="${g.thumb}" alt="" loading="lazy" style="width:96px;height:54px;object-fit:cover;border-radius:6px;flex:none">` : '<div style="width:96px;height:54px;border-radius:6px;background:var(--line,#333);flex:none;display:grid;place-items:center" class="muted">chưa có</div>') : "";
+    const nums = g ? (g.posted ? `▶ ${n(g.views)} lượt xem · 👍 ${n(g.likes)} · 💬 ${n(g.comments)} · ${g.posted} video đã đăng` : "Chưa đăng video nào từ đây") : "";
+    const done = left ? `<small style="display:block">Đã làm hết ${g.done}/${g.total} ${r.series ? "tập" : "video"} có trong nguồn: thêm link mới ở Nguồn nội dung để làm tiếp.</small>` : "";
+    return `<button type="button" class="vs-card" data-v="${o.v}" aria-pressed="${on}" ${left ? 'disabled aria-disabled="true"' : ""} style="opacity:${left ? 0.5 : 1};display:flex;gap:10px;align-items:center;width:100%;text-align:left;padding:8px;margin:0 0 6px;border-radius:10px;border:2px solid ${on ? "var(--accent,#e33)" : "var(--line,#333)"};background:transparent;color:inherit;cursor:pointer">
+      ${pic}<span style="min-width:0"><b style="display:block">${esc(g ? g.name : o.name)}${g && g.total && !left ? ` <span class="muted">(đã làm ${g.done}/${g.total})</span>` : ""}</b>${g && g.note ? `<small style="display:block">${esc(g.note)}</small>` : ""}${nums ? `<small class="muted">${nums}</small>` : ""}${done}</span></button>`;
+  };
+  const draw = () => { box.innerHTML = `<label style="margin:0 0 6px">${r.series ? "Lấy bộ nào:" : "Lấy từ nguồn nào:"}</label>` + opts.map(card).join(""); };
+  box.onclick = (e) => { const b = e.target.closest(".vs-card"); if (!b || b.disabled) return; inp.value = b.dataset.v; localStorage.setItem(key, inp.value); draw(); };
+  draw();
+  box.hidden = false;
 }
 function renderVietsub(el, ch) {
   const c = ch.config, srcs = (c.sources || "").split("\n").map((x) => x.trim()).filter(Boolean);
@@ -2087,8 +2134,8 @@ function renderVietsub(el, ch) {
       ${c.rights_ok ? "" : note('Kênh chưa xác nhận quyền đăng lại nội dung nguồn nên chưa lấy video được. Tích ô xác nhận ở <a href="#/c/' + ch.id + '/settings">Thiết lập kênh</a>, mục Nguồn nội dung.', "warn")}
       <div class="muted">Nguồn đang theo dõi (${srcs.length}): ${srcs.length ? srcs.map((u) => `<br>· ${esc(u)}`).join("") : 'chưa có - thêm ở <a href="#/c/' + ch.id + '/settings">Thiết lập kênh</a>'}</div>
       <div class="row" style="margin-top:10px"><button class="btn primary fit" id="vs-crawl" ${srcs.length && c.rights_ok ? "" : "disabled"}>Quét nguồn, lấy video mới</button>
-        <span class="fit" style="display:flex;gap:6px;align-items:center"><label for="vs-n" style="margin:0;white-space:nowrap">Số video:</label><input id="vs-n" type="number" min="1" max="20" value="${c.crawl_count || 3}" style="width:72px"></span>
-        <span class="fit" id="vs-pickbox" style="display:none;gap:6px;align-items:center"><label for="vs-pick" style="margin:0;white-space:nowrap">${c.crawl_series ? "Bộ:" : "Lấy từ:"}</label><select id="vs-pick" style="max-width:340px"></select></span><span class="muted" id="vs-msg"></span></div>
+        <span class="fit" style="display:flex;gap:6px;align-items:center"><label for="vs-n" style="margin:0;white-space:nowrap">Số video:</label><input id="vs-n" type="number" min="1" max="20" value="${c.crawl_count || 3}" style="width:72px"></span><span class="muted" id="vs-msg"></span></div>
+      <input type="hidden" id="vs-pick" value=""><div id="vs-pickbox" hidden style="margin-top:12px"></div>
       <label for="vs-links" style="margin-top:12px">Hoặc dán link video cụ thể (mỗi dòng một video)</label>
       <textarea id="vs-links" rows="3" placeholder="https://rutube.ru/video/...&#10;https://www.bilibili.com/video/BV..."></textarea>
       <div class="row" style="margin-top:8px"><button class="btn fit" id="vs-add" ${c.rights_ok ? "" : "disabled"}>Làm phụ đề cho các link này</button><span></span></div>

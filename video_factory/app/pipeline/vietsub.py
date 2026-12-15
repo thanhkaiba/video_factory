@@ -253,6 +253,7 @@ def crawl_groups(cfg: dict, taken: set) -> list[dict]:
     for n, (name, links) in enumerate(source_groups(cfg)):
         keys = [_known_key(u) for u in links]
         out.append({"i": n, "name": (playlist_name(name) if cfg.get("crawl_series") else re.sub(r"\s*\(.*$", "", name).strip()) or f"Nhóm {n + 1}",
+                    "note": (re.search(r"\(([^)]*)\)", name) or [None, ""])[1].strip(),   # the owner's Vietnamese words for it
                     "done": sum(1 for k in keys if k and k in taken), "total": len(links) if all(keys) else 0,
                     "newest": max(map(_when, links), default=0)})
     return out

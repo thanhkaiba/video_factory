@@ -35,3 +35,20 @@ def test_groups_show_progress():
     assert [(x["name"], x["done"], x["total"]) for x in g] == [("Bộ cũ", 2, 2), ("Bộ mới", 0, 3), ("Bộ giữa", 0, 1)]
     page = vietsub.crawl_groups({"sources": "# a · Kênh A (ghi chú)\nhttps://www.douyin.com/user/abc"}, set())
     assert page[0]["name"] == "a · Kênh A" and page[0]["total"] == 0
+
+
+def test_groups_show_what_they_reached_on_the_channel():
+    """Each group's card: what the videos made from it reached here (YouTube + Facebook)."""
+    from fastapi.testclient import TestClient
+
+    from app import db, main
+
+    db.init()
+    cid = db.save_channel(None, "Kênh bộ", {"content_type": "vietsub", "crawl_series": True, "sources": SRC})
+    vid = db.create_video(cid, "Tập 1")
+    db.update_video(vid, youtube_id="abc", meta={"source": {"key": "Douyin:7300000000000000001"},
+                                                 "stats": {"viewCount": "1200", "likeCount": "30", "commentCount": "4"},
+                                                 "fb": {"video_id": "9", "stats": {"likes": 5, "comments": 1}}})
+    g = TestClient(main.app, base_url="http://127.0.0.1").get(f"/api/channels/{cid}/crawl/groups").json()["groups"]
+    assert (g[1]["done"], g[1]["posted"], g[1]["views"], g[1]["likes"], g[1]["comments"]) == (1, 1, 1200, 35, 5)
+    assert g[0]["posted"] == 0 and g[0]["views"] == 0

@@ -137,7 +137,7 @@ def run(url: str, prompt_file: Path, out: Path, cap: int, dry: bool) -> dict:
                 page.wait_for_timeout(7000)
             if not B.signed_in(page):
                 raise RuntimeError("Chrome của tool chưa đăng nhập Google")
-            ask = (f"Make exactly 1 video, {meta.get('duration', '10')} seconds long, 16:9, 720p, with your default "
+            ask = (f"Make exactly 1 video, {meta.get('duration', '10')} seconds long, {meta.get('aspect', '16:9')}, 720p, with your default "
                    "video model, using exactly this prompt and the referenced characters and place: ")
             _all_media(page)
             rec["linked"] = _type_prompt(page, ask + prompt)
@@ -158,6 +158,12 @@ def run(url: str, prompt_file: Path, out: Path, cap: int, dry: bool) -> dict:
                 text = _panel(page)
                 at = text.rfind(anchor)
                 tail = text[at:] if at >= 0 else ""
+                short = re.search(r"requires\s+([\d,]+)\s+credits?,?\s+and you have\s+([\d,]+)\s+credits?", tail, re.I)
+                if short:   # not enough credits: Flow says so instead of asking (2026-12-15); nothing is spent
+                    rec["error"] = f"Flow hết credit: cần {short.group(1)}, còn {short.group(2)}"
+                    rec["agent_said"] = tail[-400:]
+                    rec["result"] = "lỗi"
+                    return rec
                 m = list(PRICE.finditer(tail))
                 if m and _choice(page, "Approve").count():
                     price = int(m[-1].group(1).replace(",", ""))

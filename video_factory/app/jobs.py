@@ -18,7 +18,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import blockout, cast, config, costs, db, flowdraw, gates, languages, layout, learn, license, llm, preflight_steps, proc, redraws, rig, sets, steps, voicedesign
+from . import blockout, cast, config, costs, db, flowdraw, gates, languages, layout, learn, license, llm, outro, preflight_steps, proc, redraws, rig, sets, steps, voicedesign
 from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, videocheck, youtube, sfx, facebook, visref
 from .proc import media_duration, run
 
@@ -5219,7 +5219,8 @@ def _teaser_ready(vid: int) -> dict | None:
     proj = project_dir(vid)
     info = db.get_video(vid)["meta"].get("teaser_cut")
     src, out = proj / "final.mp4", proj / "teaser.mp4"
-    if info and out.exists() and src.exists() and abs(src.stat().st_mtime - float(info.get("of") or 0)) < 1:
+    if info and out.exists() and src.exists() and abs(src.stat().st_mtime - float(info.get("of") or 0)) < 1 \
+            and (info.get("outro") or outro.ready(db.get_video(vid)["channel_id"]) is None):   # an ending approved since: cut again
         return info
     return None
 
@@ -5254,7 +5255,8 @@ def cut_teaser(vid: int) -> dict:
         db.log(vid, f"Shorts: cả video ({whole:.0f} giây) trong khung dọc...")
         headline = re.sub(r"^\s*\[[^\]]*\]\s*", "", title) or title   # without a "[Vietsub]" tag in front
         _whole_vertical(proj, {**cfg, "channel_name": ch["name"]}, src, headline, "teaser.mp4")
-        info = {"headline": headline, "t0": 0.0, "length": round(whole, 2), "whole": True, "at": time.time(), "of": (proj / "final.mp4").stat().st_mtime}
+        info = {"headline": headline, "t0": 0.0, "length": round(whole, 2), "whole": True, "at": time.time(), "of": (proj / "final.mp4").stat().st_mtime,
+                "outro": outro.append(v["channel_id"], proj / "teaser.mp4", lambda m: db.log(vid, m))}
         db.update_video(vid, meta={**db.get_video(vid)["meta"], "teaser_cut": info})
         return info
     # which stretch: the strongest one the AI finds (or the opening)
@@ -5270,7 +5272,8 @@ def cut_teaser(vid: int) -> dict:
     # subtitles at the bottom of its picture are cut off so the words are not shown twice
     db.log(vid, f"Cắt Shorts {length:.0f} giây " + (f"từ phút {int(t0 // 60)}:{int(t0 % 60):02d} (AI chọn: {why})" if t0 > 0.5 else "từ đầu tập") + (f", hook: \"{hook}\"" if hook else "") + "...")
     _cut_vertical(proj, cfg, src, t0, length, headline, cta, "teaser.mp4")
-    info = {"headline": headline, "t0": round(t0, 2), "length": round(length, 2), "at": time.time(), "of": (proj / "final.mp4").stat().st_mtime}
+    info = {"headline": headline, "t0": round(t0, 2), "length": round(length, 2), "at": time.time(), "of": (proj / "final.mp4").stat().st_mtime,
+            "outro": outro.append(v["channel_id"], proj / "teaser.mp4", lambda m: db.log(vid, m))}   # the channel's subscribe ending
     db.update_video(vid, meta={**db.get_video(vid)["meta"], "teaser_cut": info})
     return info
 
@@ -5390,6 +5393,7 @@ def more_shorts(vid: int, full_id: str, publish_at: str | None = None) -> int:
         out = f"short{k}.mp4"
         db.log(vid, f"Cắt Short thứ {k} ({length:.0f} giây từ phút {int(t0 // 60)}:{int(t0 % 60):02d}), hook: \"{hook}\"...")
         _cut_vertical(proj, cfg, src, t0, length, hook, cta, out)
+        outro.append(v["channel_id"], proj / out, lambda m: db.log(vid, m))
         desc = f"{cta.rstrip(' »')}: https://youtu.be/{full_id}\n{title}\n\n{_whole_sentences(v['meta'].get('description') or '', 600)}\n\n#shorts"
         sid = youtube.upload(ch["id"], proj / out, f"{hook} #shorts"[:100], desc, v["meta"].get("tags", [])[:10], cfg, publish_at, None, None,
                              lambda m, k=k: db.log(vid, f"Short {k}: {m}"), lambda f: None)

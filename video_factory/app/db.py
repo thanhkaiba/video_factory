@@ -176,6 +176,8 @@ CHANNEL_DEFAULTS = {
     "video_comment_text": "",  # for "text": {title} and {link} are filled in
     "teaser_comment": True,   # under the Short cut from an episode: a comment leading to the full episode
     "teaser_comment_text": "",  # its words ("" = the default thanks + link); {link} = the full episode
+    "short_outro": True,  # Shorts end with the channel's approved subscribe ending (app/outro.py), once there is one
+    "short_outro_text": "",  # what the voice says over it ("" = "Đăng ký kênh <name> để xem ..." with a reason)
     "auto_reply": "off",  # replies to comments: off | draft (AI writes, the owner sends) | auto (posted by themselves)
     "reply_style": "",  # the owner's notes on how to answer viewers
     "reply_daily": 30,  # at most this many replies a day per channel (YouTube's daily allowance is shared with uploads)

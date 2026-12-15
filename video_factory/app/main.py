@@ -3359,13 +3359,71 @@ def crawl_channel(cid: int, body: dict | None = None):
         _fail(e)
 
 
+@app.get("/api/channels/{cid}/outro")
+def outro_overview(cid: int):
+    """The channel's Short ending (app/outro.py): its clip, the built ending, what each step's approval is."""
+    db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    from . import outro
+    return outro.overview(cid)
+
+
+@app.get("/api/channels/{cid}/outro/file/{name}")
+def outro_file(cid: int, name: str):
+    from . import outro
+    if name not in ("clip.mp4", "outro.mp4") or not (outro.folder(cid) / name).exists():
+        _fail(KeyError("Không có file này"), 404)
+    return FileResponse(outro.folder(cid) / name)
+
+
+@app.post("/api/channels/{cid}/outro/{what}")
+def outro_act(cid: int, what: str, body: dict | None = None):
+    """clip: Google Flow makes the clip (credits); build: the ending is built; ok: the owner approves or rejects a step
+    ({"step": "clip"|"outro", "ok": bool}); line: the words the voice says ({"text": ""} = the default)."""
+    ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    from . import outro
+    body = body or {}
+    try:
+        if what in ("clip", "build"):
+            outro.start(cid, what)
+        elif what == "ok" and body.get("step") in ("clip", "outro"):
+            outro.mark(cid, body["step"], ok=bool(body.get("ok")))
+            if body["step"] == "clip" and body.get("ok"):
+                outro.start(cid, "build")
+        elif what == "line":
+            db.save_channel(cid, ch["name"], {**ch["config"], "short_outro_text": str(body.get("text") or "").strip()[:200]})
+        elif what == "switch":
+            db.save_channel(cid, ch["name"], {**ch["config"], "short_outro": bool(body.get("on"))})
+        else:
+            _fail(KeyError("Không có việc này"), 404)
+    except RuntimeError as e:
+        _fail(e)
+    return outro.overview(cid)
+
+
 @app.get("/api/channels/{cid}/crawl/groups")
 def crawl_groups(cid: int):
     """The source groups (a series, or a creator) the crawl card lets the owner pick, with how far each one is made."""
     ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
     from .pipeline import vietsub
-    taken = {(v["meta"].get("source") or {}).get("key") for v in db.list_videos(cid)}
-    return {"series": bool(ch["config"].get("crawl_series")), "groups": vietsub.crawl_groups(ch["config"], taken)}
+    vids = db.list_videos(cid)
+    taken = {(v["meta"].get("source") or {}).get("key") for v in vids}
+    groups = vietsub.crawl_groups(ch["config"], taken)
+    num = lambda d, k: int((d or {}).get(k) or 0)  # noqa: E731
+    for g, (name, links) in zip(groups, vietsub.source_groups(ch["config"])):
+        # what the group's videos reached on this channel: the owner picks by it (2026-12-15: "tổng view của bộ đó
+        # mà đạt được trên kênh của tôi")
+        keys = {vietsub._known_key(u) or u for u in links}
+        mine = sorted((v for v in vids if (v["meta"].get("source") or {}).get("key") in keys
+                       or (v["meta"].get("source") or {}).get("series") == name), key=lambda v: -v["id"])
+        posted = [v for v in mine if v.get("youtube_id") or (v["meta"].get("fb") or {}).get("video_id")]
+        yt = [v["meta"].get("stats") or {} for v in posted]
+        fb = [(v["meta"].get("fb") or {}).get("stats") or {} for v in posted]
+        shot = next((v for v in mine if (jobs.project_dir(v["id"]) / "thumbnail.jpg").exists()), None)
+        g.update(posted=len(posted), views=sum(num(x, "viewCount") for x in yt) + sum(num(x, "views") for x in fb),
+                 likes=sum(num(x, "likeCount") for x in yt) + sum(num(x, "likes") for x in fb),
+                 comments=sum(num(x, "commentCount") for x in yt) + sum(num(x, "comments") for x in fb),
+                 thumb=f"/thumb/{shot['id']}/thumbnail.jpg?w=320" if shot else "")
+    return {"series": bool(ch["config"].get("crawl_series")), "groups": groups}
 
 
 # --- cast: the fixed look and portrait of each recurring character ----------
