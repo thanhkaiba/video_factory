@@ -1021,6 +1021,18 @@ def _run_audiostory(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None
     meta = dict(db.get_video(vid)["meta"])
     source = dict(meta.get("source") or {})
     audio = proj / "source.mp3"
+    if not audio.exists() and source.get("url"):   # queued from the channel's sources (crawl): the post's sound is the story
+        stage("download", 0.01)
+        log(f"Tải truyện từ link gốc: {source['url']}")
+        part = proj / "source.dl.mp4"
+        info = vietsub.download(source["url"], part)
+        run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(part), "-vn", "-ac", "2", "-c:a", "libmp3lame", "-q:a", "2", str(audio)])
+        part.unlink(missing_ok=True)
+        source = {**source, **{k: val for k, val in info.items() if val and k not in source}}
+        source.setdefault("caption", str(info.get("title") or info.get("description") or ""))
+        meta = {**dict(db.get_video(vid)["meta"]), "source": source}
+        db.update_video(vid, meta=meta)
+        log(f"Đã tách tiếng truyện: {AS._seconds(audio) / 60:.1f} phút.")
     if not audio.exists():
         raise RuntimeError("Video này chưa có file âm thanh của truyện (source.mp3). Tạo lại ở trang Video của kênh.")
     progress = lambda lo, hi: (lambda n: (_check(vid), db.update_video(vid, progress=lo + (hi - lo) * min(100, n) / 100)))  # noqa: E731

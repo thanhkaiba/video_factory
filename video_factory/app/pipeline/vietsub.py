@@ -261,8 +261,8 @@ def douyin_id(url: str) -> str | None:
     (a creator's page, an image post that has no number in its address)."""
     import urllib.request
 
-    m = re.search(r"/(?:video|note|share/video|share/note)/(\d{8,})", url)
-    if m:
+    m = re.search(r"/(?:video|note|share/video|share/note)/(\d{8,})", url) or re.search(r"[?&]modal_id=(\d{8,})", url)
+    if m:   # (a creator's page opened on one video carries it as modal_id: www.douyin.com/user/…?modal_id=…)
         return m.group(1)
     if re.match(r"https?://v\.douyin\.com/", url):
         try:

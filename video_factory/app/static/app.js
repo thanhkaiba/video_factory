@@ -2109,7 +2109,7 @@ function renderAudioStory(el, ch) {
       <input id="as-file" type="file" accept="audio/*,.mp3,.m4a,.wav">
       <label for="as-path" style="margin-top:8px">Hoặc đường dẫn file trên máy này</label>
       <input id="as-path" placeholder="D:\\VF\\files\\truyen.mp3">
-      <label for="as-url" style="margin-top:8px">Link bài gốc (Douyin...)</label>
+      <label for="as-url" style="margin-top:8px">Link bài gốc (Douyin...): chỉ cần link là đủ, app tự tải tiếng của truyện; có file thì chọn ở trên</label>
       <input id="as-url" placeholder="https://www.douyin.com/...">
       <label for="as-cap" style="margin-top:8px">Chú thích của bài gốc (không bắt buộc, để AI đặt tiêu đề theo ý đó)</label>
       <textarea id="as-cap" rows="2" placeholder="Dán chú thích / tiêu đề của video gốc nếu có"></textarea>
@@ -2120,7 +2120,7 @@ function renderAudioStory(el, ch) {
   bindFilter(); chVideosTabs(ch);
   $("#as-go").onclick = () => act(async () => {
     const fd = new FormData(), f = $("#as-file").files[0], path = $("#as-path").value.trim();
-    if (!f && !path) throw new Error("Chọn file mp3 của truyện, hoặc dán đường dẫn file trên máy.");
+    if (!f && !path && !$("#as-url").value.trim()) throw new Error("Dán link bài gốc (app tự tải tiếng), hoặc chọn file mp3 của truyện.");
     if (f) fd.append("file", f); else fd.append("path", path);
     fd.append("url", $("#as-url").value.trim()); fd.append("caption", $("#as-cap").value.trim());
     $("#as-msg").textContent = f ? "Đang tải file lên..." : "";

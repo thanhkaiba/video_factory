@@ -1646,11 +1646,22 @@ async def audiostory_add(cid: int, request: Request, file: UploadFile | None = F
     if ch["config"].get("content_type") != "audiostory":
         _fail(ValueError("Kênh này không phải kênh truyện audio."))
     local = Path(path.strip().strip('"')) if path.strip() else None
-    if not file and not (local and local.is_file()):
-        _fail(ValueError("Chọn file mp3 của truyện (hoặc dán đường dẫn file trên máy)."))
-    url = url.strip()
+    url = vietsub.link_in(url.strip())   # (a pasted Douyin share sentence counts as its link)
     if url and not re.match(r"https?://", url):
         _fail(ValueError("Link bài gốc phải bắt đầu bằng http."))
+    if not file and not (local and local.is_file()):
+        if not url:
+            _fail(ValueError("Dán link bài gốc (app tự tải tiếng của truyện), hoặc chọn file mp3 của truyện."))
+        # only the link: the job downloads the post and keeps its sound (jobs._run_audiostory); never the same story twice
+        did = vietsub.douyin_id(url) if vietsub.is_douyin(url) else None
+        key = f"Douyin:{did}" if did else url
+        if any((v["meta"].get("source") or {}).get("key") == key for v in db.list_videos(cid)):
+            _fail(ValueError("Truyện này kênh đã làm rồi."))
+        vid = db.create_video(cid, url, "")
+        db.update_video(vid, meta={**db.get_video(vid)["meta"], "source": {"url": url, "caption": caption.strip(), "key": key}})
+        db.log(vid, f"Nhận link truyện {url}: app tự tải tiếng của bài.")
+        jobs.enqueue(vid)
+        return {"id": vid}
     name = (file.filename if file else local.name) or "story.mp3"
     vid = db.create_video(cid, url or name, "")
     dst = jobs.project_dir(vid) / "source.mp3"
