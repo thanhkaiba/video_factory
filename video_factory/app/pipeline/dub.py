@@ -54,7 +54,8 @@ def plan(segments: list[dict], durs: dict[int, float], total: float, base: float
     for k, seg in enumerate(segments):
         if k not in durs:
             continue
-        limit = float(segments[k + 1]["start"]) if k + 1 < len(segments) else max(total, float(seg["end"]))
+        nxt = next((j for j in range(k + 1, len(segments)) if j in durs), None)   # (a sentence over several lines: all their time)
+        limit = float(segments[nxt]["start"]) if nxt is not None else max(total, float(seg["end"]))
         t = max(float(seg["start"]), prev_end + GAP)
         avail = max(0.3, limit - t)
         d = durs[k]
@@ -257,7 +258,7 @@ def build(project: Path, src: Path, segments: list[dict], lines: list[str], cfg:
     work = project / "dub"
     work.mkdir(exist_ok=True)
     lang = vietsub.target(cfg)
-    text = {k: t.strip() for k, t in enumerate(lines) if t and t.strip()}
+    text = {k: t.strip() for k, t in enumerate(lines) if t and t.strip() and t.strip() != vietsub.CONT}   # ("+": said in the line before)
     log(f"Đọc lồng tiếng {len(text)} câu ({voice_name(cfg)})...")
     files = _speak(text, cfg, work / "lines", lambda n: tick(0.45 * n / 100))
     durs = {k: len(_decode(f)) / RATE for k, f in files.items()}
@@ -268,7 +269,8 @@ def build(project: Path, src: Path, segments: list[dict], lines: list[str], cfg:
         log(f"{len(over)} câu dài quá thời gian của nó: AI rút gọn rồi đọc lại.")
         room = {}
         for k in over:
-            limit = float(segments[k + 1]["start"]) if k + 1 < len(segments) else total
+            nxt = next((j for j in range(k + 1, len(segments)) if j in text), None)
+            limit = float(segments[nxt]["start"]) if nxt is not None else total
             room[k] = max(0.5, limit - float(segments[k]["start"]))
         short = _shorten({k: text[k] for k in over}, room, lang)
         text.update(short)

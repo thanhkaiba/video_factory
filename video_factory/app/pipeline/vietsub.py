@@ -679,9 +679,17 @@ def translate(segments: list[dict], source: dict, lang: str, log=print, tick=lam
         f"but {name} viewers do not becomes the word {name} viewers actually use for that thing (Chinese \"PPT\" for a slide deck "
         "is \"slide\" in Vietnamese, not \"PPT\"). Speech recognition makes mistakes: when a "
         "line is garbled, use the lines around it to give what was most likely said, and never invent content. "
+        "Translate SENTENCE BY SENTENCE, not line by line: the original often splits one sentence over two or three short "
+        "lines, and translating each piece alone reads choppy and is hard to follow. When lines belong to one sentence (or "
+        f"one breath of speech), write the whole thought once, in natural {name} word order, on the FIRST of those lines, and "
+        f"put \"{CONT}\" (a lone plus sign) on each line it also covers; it stays on screen through all of them. Break where a "
+        "speaker would pause: a written line is one sentence or a natural part of one, readable in two short rows at most - "
+        "a long sentence is split at a natural pause into two written lines, never mid-phrase. A line that is a complete "
+        "thought on its own stays its own line. "
         "Return exactly one item per input line with the same number `i`; an empty string only for noise that is not speech."
     ) + (" These lines are also SPOKEN as a voice-over in the same time as the original: each line shows its limit "
          "(max N chars) - stay within it, saying the gist naturally rather than every word; never cut a line off mid-thought. "
+         "Lines joined with \"+\" are spoken as one: their limits add up. "
          "Write every word the way it is SAID: no shortened forms a listener would hear as letters (\"hệ điều hành\", never "
          "\"HĐH\"; \"thương mại điện tử\", never \"TMĐT\"; \"khoảng\", never \"kh.\") - only names that are themselves "
          "spoken as letters stay (AI, MCP, LLM, USB)." if budget else "") + (
@@ -710,13 +718,39 @@ def translate(segments: list[dict], source: dict, lang: str, log=print, tick=lam
         for i in missing:
             out[i] = ""
         tick(min(100, int(100 * (a + len(block)) / len(segments))))
-    return [out.get(i, "") for i in range(len(segments))]
+    return tidy([out.get(i, "") for i in range(len(segments))])
+
+
+CONT = "+"   # a translated line that is the line before it going on: one sentence over several source lines
+
+
+def tidy(lines: list[str]) -> list[str]:
+    """A "+" with no written line before it (the first, after noise, after a cut) is noise; a written line that is
+    only a "+"-like mark of the model's is kept as it is."""
+    out: list[str] = []
+    for t in lines:
+        t = str(t or "").strip()
+        if t == CONT and not (out and out[-1]):
+            t = ""
+        out.append(t)
+    return out
+
+
+def groups(lines: list[str]) -> list[tuple[int, int]]:
+    """(first, last) source line of each written line: a line and the "+" lines after it."""
+    out: list[tuple[int, int]] = []
+    for k, t in enumerate(tidy(lines)):
+        if t == CONT:
+            out[-1] = (out[-1][0], k)
+        elif t:
+            out.append((k, k))
+    return out
 
 
 def write_meta(lines: list[str], source: dict, ch: dict) -> dict:
     """Title, summary, tags and thumbnail text for the translated video, in the subtitle language."""
     name = TARGETS[target(ch["config"])][1]
-    sample = " ".join(x for x in lines if x)[:6000]
+    sample = " ".join(x for x in lines if x and x != CONT)[:6000]
     return llm.ask(
         f"You package a foreign video that the YouTube channel \"{ch['name']}\" republishes with {name} subtitles. "
         f"Everything you write is in natural {name}. `title`: 30-50 characters (60 at most), the hook in the first "
@@ -766,13 +800,12 @@ HOLD = 1.0   # seconds: a gap this short between two lines keeps the line (and i
 def events(segments: list[dict], lines: list[str]) -> list[tuple[float, float, str]]:
     """(start, end, text) for every translated line; a line stays up long enough to be read."""
     out = []
-    for k, (seg, text) in enumerate(zip(segments, lines)):
-        text = re.sub(r"\s+", " ", text).strip()
-        if not text:
-            continue
-        end = max(float(seg["end"]), float(seg["start"]) + min(6.0, max(1.2, len(text) / 16)))
-        if k + 1 < len(segments):  # never still on screen when the next line starts
-            nxt = float(segments[k + 1]["start"])
+    lines = list(lines)[: len(segments)]
+    for k, last in groups(lines):   # a sentence over several source lines stays up through all of them
+        seg, text = segments[k], re.sub(r"\s+", " ", lines[k]).strip()
+        end = max(float(segments[last]["end"]), float(seg["start"]) + min(6.0, max(1.2, len(text) / 16)))
+        if last + 1 < len(segments):  # never still on screen when the next line starts
+            nxt = float(segments[last + 1]["start"])
             if nxt - end <= HOLD:   # a short gap is bridged (no flicker), as the cover over the source line is
                 end = nxt - 0.04
             end = max(float(seg["start"]) + 0.1, min(end, nxt - 0.04))
