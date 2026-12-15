@@ -2273,8 +2273,8 @@ def redo_metadata(vid: int):
             if sb.get("vietsub"):  # a subtitle video has no script: write from the translated subtitles
                 subs = jobs.project_dir(vid) / "subs_vi.json"
                 pack = vietsub.write_meta(json.loads(subs.read_text(encoding="utf-8")) if subs.exists() else [], v["meta"].get("source") or {}, ch)
-                tag = vietsub.title_tag(ch["config"])
-                new = {"title": f"{tag} {pack.get('title', '')}".strip()[:100], "title_options": [f"{tag} {t}".strip() for t in pack.get("title_options") or []],
+                new = {"title": vietsub.tagged(ch["config"], pack.get("title", "")),
+                       "title_options": [vietsub.tagged(ch["config"], t) for t in pack.get("title_options") or []],
                        "description": str(pack.get("summary") or ""), "tags": pack.get("tags") or [], "hashtags": pack.get("hashtags") or []}
                 src = v["meta"].get("source") or {}
                 new["description"] += f"\n\n{vietsub.credit(src, ch['config'].get('credit_text') or '', pack.get('source_label') or '')}\n{pack.get('original_label') or 'Video gốc'}: {src.get('title', '')}\n{src.get('url', '')}\n\n{pack.get('rights_note') or ''}".rstrip()
@@ -3370,7 +3370,7 @@ def outro_overview(cid: int):
 @app.get("/api/channels/{cid}/outro/file/{name}")
 def outro_file(cid: int, name: str):
     from . import outro
-    if name not in ("clip.mp4", "outro.mp4") or not (outro.folder(cid) / name).exists():
+    if name not in ("clip.mp4", "outro.mp4", "outro_wide.mp4") or not (outro.folder(cid) / name).exists():
         _fail(KeyError("Không có file này"), 404)
     return FileResponse(outro.folder(cid) / name)
 

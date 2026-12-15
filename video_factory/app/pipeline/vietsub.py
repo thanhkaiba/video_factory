@@ -70,6 +70,17 @@ def title_tag(cfg: dict) -> str:
     return "" if tag == "-" else tag or TARGETS[target(cfg)][2]
 
 
+def tagged(cfg: dict, title: str) -> str:
+    """The title with the channel's tag in front once: a tag the AI (or an earlier pass) already put there is not
+    doubled ("[Vietsub] [Vietsub] Du Học Sinh…" went up on YouTube, 2026-12-15)."""
+    tag = title_tag(cfg)
+    t = str(title or "").strip()
+    if tag:
+        while t.lower().startswith(tag.lower()):
+            t = t[len(tag):].lstrip(" :-–|")
+    return f"{tag} {t}".strip()[:100]
+
+
 ASR_MODELS = {"tiny": "Tiny - nhanh nhất, hay sai", "base": "Base", "small": "Small - cân bằng (nên dùng)", "medium": "Medium - chính xác hơn, chậm", "large-v3": "Large v3 - chính xác nhất, cần GPU"}
 
 

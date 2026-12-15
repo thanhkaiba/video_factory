@@ -560,7 +560,7 @@ const chName = (id) => S.channels.find((c) => c.id === id)?.name || "(kênh đã
 // ---------------------------------------------------------------- navigation
 // Layout follows a publishing console: "all channels" home, then a workspace per channel with its own menu.
 const PAGES = { home: "Tất cả kênh", review: "Duyệt cảnh", queue: "Hàng đợi", setup: "Bắt đầu", system: "Hệ thống", connect: "Nhân sự", factory: "Xưởng", settings: "Cài đặt", selfheal: "Tự sửa lỗi", usage: "Mức dùng", cleanup: "Dọn dẹp" };
-const SUBS = { overview: "Tổng quan", charts: "Biểu đồ", videos: "Video", posts: "Bài đăng", characters: "Nhân vật", content: "Nội dung kênh", comments: "Bình luận", sources: "Nguồn nội dung", staff: "Nhân sự", factory: "Xưởng", schedule: "Lịch đăng", outro: "Đoạn kết Shorts", settings: "Thiết lập kênh" };
+const SUBS = { overview: "Tổng quan", charts: "Biểu đồ", videos: "Video", posts: "Bài đăng", characters: "Nhân vật", content: "Nội dung kênh", comments: "Bình luận", sources: "Nguồn nội dung", staff: "Nhân sự", factory: "Xưởng", schedule: "Lịch đăng", outro: "Đoạn kết mời đăng ký", settings: "Thiết lập kênh" };
 const curChannel = () => S.channels.find((c) => c.id === route.cid);
 // A machine paired with a portal is a worker: channels, videos and keys are managed on the portal, and the
 // machine's own screens show what it is doing (the videos it makes can still be opened to review them).
@@ -2075,11 +2075,11 @@ async function renderOutro(el, ch) {
   if (o.error) { el.innerHTML = `<div class="card">${note(esc(o.error), "warn")}</div>`; return; }
   const st = o.state || {}, clip = st.clip || {}, end = st.outro || {};
   const verdict = (s) => s.ok === true ? '<span class="badge ok">Đã duyệt</span>' : s.ok === false ? '<span class="badge warn">Không duyệt</span>' : s.at ? '<span class="badge">Chờ bạn duyệt</span>' : "";
-  const vid = (k) => o.files[k] ? `<video src="${o.files[k]}" controls playsinline preload="metadata" style="width:100%;max-width:300px;aspect-ratio:9/16;background:#000;border-radius:10px"></video>` : '<div class="muted">Chưa có.</div>';
-  el.innerHTML = `<div class="card"><div class="head"><h2>Đoạn kết Shorts</h2>${o.ready ? '<span class="badge ok">Đang nối vào cuối mỗi Shorts</span>' : '<span class="badge">Chưa dùng</span>'}</div>
-      <p class="muted">Vài giây cuối mỗi Shorts trên YouTube mời người xem đăng ký kênh: Google Flow làm clip theo hình của kênh${o.style ? ` (theo ${esc(o.style)})` : ""}, giọng của kênh đọc câu mời. Chỉ dùng khi bạn đã duyệt cả clip và đoạn kết. Trang Facebook không gắn đoạn này.</p>
+  const vid = (k) => o.files[k] ? `<video src="${o.files[k]}" controls playsinline preload="metadata" style="width:100%;max-width:${/wide/.test(k) ? 480 : 300}px;aspect-ratio:${/wide/.test(k) ? "16/9" : "9/16"};background:#000;border-radius:10px"></video>` : '<div class="muted">Chưa có.</div>';
+  el.innerHTML = `<div class="card"><div class="head"><h2>Đoạn kết mời đăng ký</h2>${o.ready ? '<span class="badge ok">Đang nối vào cuối mỗi video và Shorts</span>' : '<span class="badge">Chưa dùng</span>'}</div>
+      <p class="muted">Vài giây cuối mỗi video (bản ngang) và mỗi Shorts (bản dọc) mời người xem đăng ký kênh, trên YouTube và Facebook: Google Flow làm clip theo hình của kênh${o.style ? ` (theo ${esc(o.style)})` : ""} (dấu ✦ của Flow được xoá), giọng của kênh đọc câu mời. Chỉ dùng khi bạn đã duyệt cả clip và đoạn kết. Shorts dài quá 3 phút hoặc Reels quá 90 giây sau khi nối thì đăng như cũ.</p>
       ${o.busy ? note(`Đang ${esc(o.busy)}… (trang tự cập nhật)`, "info") : ""}
-      <label class="check"><input type="checkbox" id="oc-on" ${o.on ? "checked" : ""}> Nối đoạn kết vào Shorts của kênh (khi đã duyệt)</label>
+      <label class="check"><input type="checkbox" id="oc-on" ${o.on ? "checked" : ""}> Nối đoạn kết vào video và Shorts của kênh (khi đã duyệt)</label>
       <label for="oc-line" style="margin-top:10px">Câu giọng đọc nói</label>
       <div class="row"><input id="oc-line" value="${esc(o.own_line)}" placeholder="${esc(o.line)}"><button class="btn fit" id="oc-line-save">Lưu câu</button></div></div>
     <div class="two">
@@ -2087,7 +2087,7 @@ async function renderOutro(el, ch) {
         ${clip.error ? note(esc(clip.error), "warn") : ""}${clip.price ? `<div class="muted">Flow tính ${clip.price} credit.</div>` : ""}
         <div class="row" style="margin-top:10px">${o.files["clip.mp4"] ? '<button class="btn primary fit" data-ok="clip">Duyệt clip</button><button class="btn fit" data-no="clip">Không duyệt</button>' : ""}
           <button class="btn fit" id="oc-clip" ${o.busy ? "disabled" : ""}>${o.files["clip.mp4"] ? "Làm lại clip" : "Làm clip"} (~${o.credits} credit, ${o.secs} giây)</button></div></div>
-      <div class="card"><div class="head"><h2>2. Đoạn kết (clip + giọng đọc)</h2>${verdict(end)}</div>${vid("outro.mp4")}
+      <div class="card"><div class="head"><h2>2. Đoạn kết (clip + giọng đọc)</h2>${verdict(end)}</div>${vid("outro.mp4")}${o.files["outro_wide.mp4"] ? `<p class="muted" style="margin:8px 0 4px">Bản ngang (cuối video dài):</p>${vid("outro_wide.mp4")}` : ""}
         ${end.error ? note(esc(end.error), "warn") : ""}
         <div class="row" style="margin-top:10px">${o.files["outro.mp4"] ? '<button class="btn primary fit" data-ok="outro">Duyệt đoạn kết</button><button class="btn fit" data-no="outro">Không duyệt</button>' : ""}
           <button class="btn fit" id="oc-build" ${o.busy || !o.files["clip.mp4"] ? "disabled" : ""}>Dựng lại đoạn kết</button></div></div></div>`;

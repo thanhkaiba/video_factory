@@ -958,7 +958,7 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
         # the source, no original title, no notes
         desc = "\n\n".join(p for p in (sb.get("summary", ""), credit_line) if p)
         meta = {**db.get_video(vid)["meta"], "description": meta.get("description") or desc, "tags": meta.get("tags") or sb.get("tags", [])}
-        db.update_video(vid, title=v["title"] or f"{vietsub.title_tag(cfg)} {sb['title']}".strip()[:100], meta=meta)
+        db.update_video(vid, title=v["title"] or vietsub.tagged(cfg, sb["title"]), meta=meta)
 
     # 4. thumbnail from a frame of the video
     stage("thumbnail", 0.70)
@@ -4884,7 +4884,7 @@ def publish(vid: int) -> None:
             # Subtitles burned into the picture: a caption track too shows every line twice for viewers with CC on.
             srt = None if cfg.get("subtitle_enabled", True) else proj / "subs.srt"
             yid = youtube.upload(
-                ch["id"], proj / "final.mp4", v["title"], full_description(v["meta"]), v["meta"].get("tags", []), cfg, publish_at,
+                ch["id"], _going_up(vid, proj / "final.mp4", 180 if _is_short_itself(proj / "final.mp4") else 0), v["title"], full_description(v["meta"]), v["meta"].get("tags", []), cfg, publish_at,
                 proj / "thumbnail.jpg", srt, lambda m: db.log(vid, m), lambda f: db.update_video(vid, progress=f, step=f"Tải lên YouTube: {round(100 * f)}%"),
                 on_warn=lambda m: db.notify(vid, "error", f"Ảnh bìa: {v['title']}"),
             )
@@ -5216,6 +5216,20 @@ def _wants_short(cfg: dict) -> bool:
     return bool(cfg.get("shorts_teaser") and cfg.get("format", "long") != "short")
 
 
+def _going_up(vid: int, video: Path, most: float = 0) -> Path:
+    """The file that is uploaded: the video with the channel's approved ending after it (outro.with_ending), unless
+    that would take it past `most` seconds (a Short past 3 minutes, a Reel past 90 s: then it goes as it is)."""
+    v = db.get_video(vid)
+    out = outro.with_ending(v["channel_id"], video, lambda m: db.log(vid, m))
+    if out != video and most:
+        from .proc import media_duration
+
+        if float(media_duration(out)) > most:
+            db.log(vid, f"Không nối đoạn kết: video sẽ dài quá {most:.0f} giây.")
+            return video
+    return out
+
+
 def _teaser_ready(vid: int) -> dict | None:
     """The Short cut earlier (to be watched before publishing), while the video it was cut from is unchanged."""
     proj = project_dir(vid)
@@ -5255,7 +5269,7 @@ def cut_teaser(vid: int) -> dict:
     whole = _whole_short(proj, cfg)
     if whole:   # the video is a Short already: the whole of it (the owner for Trà Sen 2026-12-14: "làm short full video")
         db.log(vid, f"Shorts: cả video ({whole:.0f} giây) trong khung dọc...")
-        headline = re.sub(r"^\s*\[[^\]]*\]\s*", "", title) or title   # without a "[Vietsub]" tag in front
+        headline = re.sub(r"^\s*(\[[^\]]*\]\s*)+", "", title) or title   # without the "[Vietsub]" tag(s) in front
         _whole_vertical(proj, {**cfg, "channel_name": ch["name"]}, src, headline, "teaser.mp4")
         info = {"headline": headline, "t0": 0.0, "length": round(whole, 2), "whole": True, "at": time.time(), "of": (proj / "final.mp4").stat().st_mtime,
                 "outro": outro.append(v["channel_id"], proj / "teaser.mp4", lambda m: db.log(vid, m))}
@@ -5273,7 +5287,8 @@ def cut_teaser(vid: int) -> dict:
     # the lines said in it, large and lit word by word, in the band under the picture; the long video's own small
     # subtitles at the bottom of its picture are cut off so the words are not shown twice
     db.log(vid, f"Cắt Shorts {length:.0f} giây " + (f"từ phút {int(t0 // 60)}:{int(t0 % 60):02d} (AI chọn: {why})" if t0 > 0.5 else "từ đầu tập") + (f", hook: \"{hook}\"" if hook else "") + "...")
-    _cut_vertical(proj, cfg, src, t0, length, headline, cta, "teaser.mp4")
+    # drawn over the clip without the "[Vietsub]" tag (the Short's title on YouTube keeps it, once)
+    _cut_vertical(proj, cfg, src, t0, length, re.sub(r"^\s*(\[[^\]]*\]\s*)+", "", headline) or headline, cta, "teaser.mp4")
     info = {"headline": headline, "t0": round(t0, 2), "length": round(length, 2), "at": time.time(), "of": (proj / "final.mp4").stat().st_mtime,
             "outro": outro.append(v["channel_id"], proj / "teaser.mp4", lambda m: db.log(vid, m))}   # the channel's subscribe ending
     db.update_video(vid, meta={**db.get_video(vid)["meta"], "teaser_cut": info})
@@ -5512,9 +5527,9 @@ def publish_facebook(vid: int, publish_at: str | None = None) -> None:
         db.log(vid, "Đăng lên Trang Facebook...")
         w, h, dur = vietsub.probe(proj / "final.mp4")
         if h > w and dur <= 90 and not publish_at:   # a vertical clip (Douyin, Shorts): a Reel, where the Page's short videos are watched
-            got = facebook.upload_reel(ch["id"], proj / "final.mp4", f"{v['title']}\n\n{full_description(v['meta'])}", lambda m: db.log(vid, m))
+            got = facebook.upload_reel(ch["id"], _going_up(vid, proj / "final.mp4", 90), f"{v['title']}\n\n{full_description(v['meta'])}", lambda m: db.log(vid, m))
         else:
-            got = facebook.upload(ch["id"], proj / "final.mp4", v["title"], full_description(v["meta"]), proj / "thumbnail.jpg", publish_at, lambda m: db.log(vid, m))
+            got = facebook.upload(ch["id"], _going_up(vid, proj / "final.mp4"), v["title"], full_description(v["meta"]), proj / "thumbnail.jpg", publish_at, lambda m: db.log(vid, m))
         meta = {k: val for k, val in db.get_video(vid)["meta"].items() if k != "fb_error"}
         db.update_video(vid, meta={**meta, "fb": got})
         db.log(vid, f"Đã đăng lên Facebook: {got['url']}")

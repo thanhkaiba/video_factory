@@ -75,3 +75,37 @@ def test_the_page_approves_and_words(tmp_path):
     assert c.get(f"/api/channels/{cid}/outro/file/state.json").status_code == 404
     o = c.post(f"/api/channels/{cid}/outro/switch", json={"on": False}).json()
     assert not o["on"] and not o["ready"]
+
+
+def test_ending_joined_to_the_video_itself(tmp_path, monkeypatch):
+    """The wide ending after a landscape video, joined without encoding the video again; none when not approved."""
+    import subprocess
+
+    from app import config, db, outro
+
+    ff = config.find_tool("ffmpeg")
+    db.init()
+    cid = db.save_channel(None, "Kênh nối đuôi", {})
+    vid = tmp_path / "final.mp4"
+    subprocess.run([ff, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=30:duration=3", "-f", "lavfi", "-i",
+                    "sine=frequency=440:sample_rate=48000:duration=3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(vid)], check=True)
+    assert outro.with_ending(cid, vid) == vid   # no ending yet
+    f = outro.folder(cid)
+    f.mkdir(parents=True, exist_ok=True)
+    subprocess.run([ff, "-v", "error", "-y", "-f", "lavfi", "-i", "color=red:size=1920x1080:rate=30:duration=2", "-f", "lavfi", "-i",
+                    "sine=frequency=880:sample_rate=48000:duration=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
+                    str(f / "outro_wide.mp4")], check=True)
+    outro.mark(cid, "outro", ok=True)
+    out = outro.with_ending(cid, vid)
+    assert out.name == "final.end.mp4" and abs(outro._dur(out) - 5.0) < 0.4
+    assert outro.with_ending(cid, vid) == out   # made once, kept while neither changes
+    db.save_channel(cid, "Kênh nối đuôi", {"short_outro": False})
+    assert outro.with_ending(cid, vid) == vid
+
+
+def test_tag_is_never_doubled():
+    from app.pipeline import vietsub
+
+    cfg = {"title_tag": "[Vietsub]"}
+    assert vietsub.tagged(cfg, "[Vietsub] [Vietsub] Du Học Sinh - Tập 5") == "[Vietsub] Du Học Sinh - Tập 5"
+    assert vietsub.tagged(cfg, "Du Học Sinh") == "[Vietsub] Du Học Sinh"
