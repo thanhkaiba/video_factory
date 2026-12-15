@@ -566,6 +566,24 @@ def cover_box(segments: list[dict], band: tuple[int, int], W: int, H: int) -> li
     return [max(0, x0), max(0, y0 - pad_y), min(W, x1), min(H, y1 + pad_y)]
 
 
+HARDSUB_MIN_SHARE = 0.35  # text on screen for less of the video than this: listen too before trusting it
+
+
+def _span(segments: list[dict]) -> float:
+    return sum(max(0.0, float(s["end"]) - float(s["start"])) for s in segments)
+
+
+def doubt_hardsub(segments: list[dict], dur: float) -> bool:
+    """Text read off the picture that is on screen for only a small part of the video may not be subtitles at all
+    (#77, 2026-12-15: a spreadsheet in a screen recording read as 56 'lines', 37 s of 258 s, the speech never heard)."""
+    return dur > 0 and _span(segments) < dur * HARDSUB_MIN_SHARE
+
+
+def prefer_speech(ocr: list[dict], speech: list[dict]) -> bool:
+    """Speech heard for far longer than the text on screen: the text was not the subtitles - use the speech."""
+    return _span(speech) > 2 * _span(ocr)
+
+
 def read_hardsub(video: Path, work: Path, tick=lambda n: None) -> dict | None:
     """Subtitles burned into the source picture -> {"segments", "box", "size"}; None when it has none."""
     W, H, dur = probe(video)

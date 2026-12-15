@@ -45,6 +45,28 @@ def engine_for(cfg: dict) -> str:
     return cfg.get("tts_engine") or languages.get(cfg["language"])["default_engine"]
 
 
+_JA = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
+_LATIN = re.compile(r"[A-Za-zÀ-ỹĐđ]")
+
+
+def japanese_only(text: str) -> bool:
+    """A line in Japanese and nothing else (a dialogue of a listening lesson): no voice of another language reads it."""
+    t = re.sub(r"\[[^\]]*\]", "", text)   # delivery tags ([cười]) are not words of the line
+    return bool(_JA.search(t)) and not _LATIN.search(t)
+
+
+def japanese_voice(cfg: dict) -> dict | None:
+    """The settings that read a Japanese line on a channel whose voice speaks another language: AivisSpeech, else
+    VOICEVOX (whichever this machine has), or the channel's own ja_engine / ja_voice. None on a Japanese channel.
+    #91 on the 4090 (2026-12-15): VieNeu was handed 「六時はちょっと早いです。」 and gave back no sound."""
+    if str(cfg.get("language") or "") == "ja" or engine_for(cfg) in ("aivis", "voicevox"):
+        return None
+    eng = str(cfg.get("ja_engine") or "") or next((e for e in ("aivis", "voicevox") if health(e)[0]), "")
+    if not eng:
+        raise TTSError("Kịch bản có câu tiếng Nhật nhưng máy này chưa có giọng tiếng Nhật. Vào trang Hệ thống, cài AivisSpeech hoặc VOICEVOX.")
+    return {**cfg, "tts_engine": eng, "tts_voice": str(cfg.get("ja_voice") or "")}
+
+
 # --- VOICEVOX-compatible (AivisSpeech, VOICEVOX) ------------------------------
 def _vv_url(engine: str) -> str:
     return config.get("aivis_url" if engine == "aivis" else "voicevox_url").rstrip("/")

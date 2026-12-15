@@ -791,6 +791,58 @@ def _crawl(cid: int, limit: int | None = None, reserve=None) -> dict:
     return {"added": added, "skipped_long": skipped, "errors": errors, "ids": ids}
 
 
+_fetching: dict[int, threading.Event] = {}   # queued subtitle videos whose source is being downloaded ahead
+_fetch_lock = threading.Lock()
+
+
+def _fetch_source(vid: int, proj: Path, source: dict, tick=lambda n: None) -> dict:
+    """Download a subtitle video's source into its folder (source.mp4) and keep what the download learned in its meta."""
+    part = proj / "source.dl.mp4"
+    info = vietsub.download(source["url"], part, tick)
+    part.replace(proj / "source.mp4")
+    source = {**source, **{k: val for k, val in info.items() if val}, "key": source.get("key") or f"{info.get('platform', '')}:{info.get('id')}"}
+    v = db.get_video(vid)
+    if v:
+        db.update_video(vid, meta={**v["meta"], "source": source}, topic=source.get("title") or v["topic"])
+    return source
+
+
+def _prefetch_sources(current: int, ahead: int = 2) -> None:
+    """While this subtitle video is made, the next ones' sources download in the background (the owner, 2026-12-14:
+    "làm gối nhau vụ download video đi cho nhanh"); their own run then finds source.mp4 there."""
+    def go():
+        picks = sorted((o for o in db.list_videos() if o["status"] == "queued" and o["id"] != current
+                        and (o["meta"].get("source") or {}).get("url")), key=lambda o: o["id"])
+        n = 0
+        for o in picks:
+            if n >= ahead:
+                break
+            ch = db.get_channel(o["channel_id"]) or {"config": {}}
+            if ch["config"].get("content_type") != "vietsub":
+                continue
+            proj = config.PROJECTS / str(o["id"])
+            if (proj / "source.mp4").exists():
+                n += 1
+                continue
+            with _fetch_lock:
+                if o["id"] in _fetching:
+                    continue
+                ev = _fetching[o["id"]] = threading.Event()
+            n += 1
+            try:
+                proj.mkdir(parents=True, exist_ok=True)
+                _fetch_source(o["id"], proj, dict(o["meta"]["source"]))
+                db.log(o["id"], "Đã tải trước video nguồn trong lúc video khác đang làm.")
+            except Exception as e:  # noqa: BLE001 - its own run downloads it again
+                db.log(o["id"], f"Tải trước video nguồn chưa được ({str(e)[:160]}); sẽ tải lại khi tới lượt.")
+            finally:
+                with _fetch_lock:
+                    _fetching.pop(o["id"], None)
+                ev.set()
+
+    threading.Thread(target=go, daemon=True, name=f"prefetch-{current}").start()
+
+
 def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
     """A foreign video -> the same video with Vietnamese subtitles and its source credit."""
     cfg = ch["config"]
@@ -814,14 +866,26 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
     # 1. download
     stage("download", 0.02)
     src = proj / "source.mp4"
+    ev = _fetching.get(vid)
+    if ev and not src.exists():
+        log("Video nguồn đang được tải trước, đợi tải xong...")
+        ev.wait(3600)
+    if src.exists():   # downloaded ahead (or earlier): what the download learned is in the meta now
+        source = dict(db.get_video(vid)["meta"].get("source") or source)
     if not src.exists():
         log(f"Tải video nguồn: {source['url']}")
-        info = vietsub.download(source["url"], src, progress(0.02, 0.25))
-        source = {**source, **{k: val for k, val in info.items() if val}, "key": source.get("key") or f"{info.get('platform', '')}:{info.get('id')}"}
-        meta = {**db.get_video(vid)["meta"], "source": source}
-        db.update_video(vid, meta=meta, topic=source.get("title") or v["topic"])
+        source = _fetch_source(vid, proj, source, progress(0.02, 0.25))
+    _prefetch_sources(vid)
     limit = float(cfg.get("crawl_max_minutes") or 0) * 60
     w, h, dur = vietsub.probe(src)
+    bili = bool(re.search(r"bilibili\.com|b23\.tv", str(source.get("url") or "")))
+    if bili and not (proj / "logos.json").exists():
+        # the uploader's name + "bilibili" burned into a corner: YouTube and Facebook take it for a re-upload (the
+        # owner, 2026-12-14); blurred out of the source itself, so subtitles, thumbnail and Short are all clean
+        from .pipeline import delogo
+        log("Tìm logo Bilibili trên hình...")
+        if delogo.apply(proj, src, w, h, dur, log):
+            w, h, dur = vietsub.probe(src)
     if limit and dur > limit * 1.5:
         raise RuntimeError(f"Video nguồn dài {dur / 60:.0f} phút, vượt giới hạn {cfg['crawl_max_minutes']} phút của kênh.")
 
@@ -832,12 +896,19 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
     if not seg_file.exists() and cfg.get("hardsub_cover"):
         # subtitles already in the picture: read them (exact words and times), and cover them with the translation
         log("Tìm phụ đề có sẵn trên hình (đọc chữ OCR)...")
-        found = vietsub.read_hardsub(src, proj, progress(0.25, 0.55))
+        found = vietsub.read_hardsub(src, proj, progress(0.25, 0.45))
+        if found and vietsub.doubt_hardsub(found["segments"], dur):
+            log(f"Chữ trên hình chỉ hiện {vietsub._span(found['segments']):.0f}/{dur:.0f} giây; nghe thêm lời nói để so...")
+            heard = vietsub.transcribe(src, cfg.get("source_lang") or "", proj, progress(0.45, 0.55))
+            if vietsub.prefer_speech(found["segments"], heard.get("segments") or []):
+                log(f"Lời nói dài hơn hẳn ({vietsub._span(heard['segments']):.0f} giây): chữ trên hình không phải phụ đề, dùng lời nói.")
+                seg_file.write_text(json.dumps(heard, ensure_ascii=False), encoding="utf-8")
+                found = None
         if found:
             cover_file.write_text(json.dumps(found, ensure_ascii=False), encoding="utf-8")
             seg_file.write_text(json.dumps({"language": cfg.get("source_lang") or "", "segments": found["segments"], "from": "ocr"}, ensure_ascii=False), encoding="utf-8")
             log(f"Đọc được {len(found['segments'])} câu phụ đề trên hình; phụ đề dịch sẽ che đúng chỗ đó.")
-        else:
+        elif not seg_file.exists():
             log("Không thấy phụ đề trên hình, chuyển sang nghe lời nói.")
     if not seg_file.exists():
         log(f"Nhận dạng lời nói ({config.get('asr_model') or 'small'})...")
@@ -925,7 +996,8 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
         from . import brand
 
         mark = str(brand.for_video(ch) or "")   # the channel's badge in a corner (empty: none)
-        vietsub.burn(proj, src, evs, {**cfg, "_watermark": mark}, credit_line, lambda f: (_check(vid), db.update_video(vid, progress=0.82 + 0.17 * f)), sound, cover)
+        # a Bilibili source is named in the description only, never on the picture (the owner, 2026-12-14)
+        vietsub.burn(proj, src, evs, {**cfg, "_watermark": mark}, "" if bili else credit_line, lambda f: (_check(vid), db.update_video(vid, progress=0.82 + 0.17 * f)), sound, cover)
         problems = _final_check(vid, proj / "final.mp4", dur, cfg, log)
     _check(vid)
     meta = dict(db.get_video(vid)["meta"])
@@ -2592,8 +2664,15 @@ def _voice_scenes(ch: dict, scenes: list[dict], todo: list[tuple[str, Path]], ti
             # an engine that acts is told how the line is said; the narrator's part already carries the scene's tag
             text = tts.directed(g["text"], g["delivery"], vcfg) if g["quote"] and g["delivery"] else g["text"]
             groups.setdefault(voice, []).append((text, g["wav"]))
+    # a line wholly in Japanese (a listening lesson's dialogue) is read by a Japanese voice, not the channel's own
+    jp = [(re.sub(r"\[[^\]]*\]\s*", "", t), o) for items in groups.values() for t, o in items if tts.japanese_only(t)]
+    if jp:
+        groups = {v: [(t, o) for t, o in items if not tts.japanese_only(t)] for v, items in groups.items()}
     done = 0
-    total = sum(len(v) for v in groups.values())
+    total = sum(len(v) for v in groups.values()) + len(jp)
+    if jp:
+        tts.synthesize(jp, tts.japanese_voice(cfg) or cfg, lambda k: tick(min(len(todo), round(k * len(todo) / max(1, total)))))
+        done = len(jp)
     if tts.engine_for(cfg) == "voxcpm" and len(groups) > 1:  # every voice in one go: the model is loaded once per video
         groups = {"": [(tts.voiced(t, v), o) for v, items in groups.items() for t, o in items]}
     for voice, items in groups.items():

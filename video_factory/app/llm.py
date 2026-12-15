@@ -760,13 +760,58 @@ def codex_models() -> list[dict]:
     return [{"model": m, "efforts": e} for m, e in found.items()]
 
 
+def _strict(schema):
+    """OpenAI's structured output (Codex) takes only "strict" schemas: every object lists all its properties in
+    `required` and forbids others. An optional property becomes a required one that may be null (_unnull takes the
+    nulls out again). Without this Codex refused the director's schema outright and the step was skipped (#91 on the
+    4090, 2026-12-15)."""
+    if isinstance(schema, list):
+        return [_strict(x) for x in schema]
+    if not isinstance(schema, dict):
+        return schema
+    out = {k: _strict(v) for k, v in schema.items()}
+    props = out.get("properties")
+    if isinstance(props, dict):
+        need = set(schema.get("required") or [])
+        for k, v in list(props.items()):
+            if k not in need:
+                props[k] = _nullable(v)
+        out["required"] = list(props)
+        out["additionalProperties"] = False
+    return out
+
+
+def _nullable(v: dict) -> dict:
+    if not isinstance(v, dict):
+        return v
+    if "anyOf" in v:
+        return {**v, "anyOf": [*v["anyOf"], {"type": "null"}]}
+    t = v.get("type")
+    if t is None:
+        return {"anyOf": [v, {"type": "null"}]}
+    v = {**v, "type": sorted({*(t if isinstance(t, list) else [t]), "null"})}
+    if "enum" in v:
+        v["enum"] = [*v["enum"], None]
+    return v
+
+
+def _unnull(data, schema):
+    """An optional property Codex answered with null is left out, as the other AIs leave it out."""
+    if isinstance(data, list) and isinstance(schema, dict):
+        return [_unnull(x, schema.get("items") or {}) for x in data]
+    if not isinstance(data, dict) or not isinstance(schema, dict):
+        return data
+    props, need = schema.get("properties") or {}, set(schema.get("required") or [])
+    return {k: _unnull(v, props.get(k) or {}) for k, v in data.items() if not (v is None and k in props and k not in need)}
+
+
 def _ask_codex(system: str, prompt: str, schema: dict, model: str, images: list[Path]) -> dict:
     exe = _exe("codex")
     if not exe:
         raise LLMError(available("codex")[1])
     work = _work_dir(images)
     try:
-        (work / "schema.json").write_text(json.dumps(schema, ensure_ascii=False), encoding="utf-8")
+        (work / "schema.json").write_text(json.dumps(_strict(schema), ensure_ascii=False), encoding="utf-8")
         cmd = [exe, "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--ephemeral", "--output-schema", "schema.json", "-o", "answer.txt"]
         cmd += _codex_args(model)
         for i, p in enumerate(images):
@@ -777,7 +822,7 @@ def _ask_codex(system: str, prompt: str, schema: dict, model: str, images: list[
         if p.returncode != 0 or not answer.exists():
             raise _cli_error("Codex", (p.stderr or p.stdout) or f"mã thoát {p.returncode}", " (đã đăng nhập bằng lệnh `codex` chưa?)")
         _count(provider="codex")  # Codex CLI does not report token counts; the call is still counted
-        return _parse(answer.read_text(encoding="utf-8", errors="replace"), schema, "Codex")
+        return _unnull(_parse(answer.read_text(encoding="utf-8", errors="replace"), schema, "Codex"), schema)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
