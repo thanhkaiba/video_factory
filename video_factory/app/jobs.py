@@ -728,7 +728,7 @@ def _next_episodes(cid: int, count: int, reserve=None) -> list[int]:
 
 
 # --- Vietsub channels --------------------------------------------------------------
-def crawl(cid: int, limit: int | None = None) -> dict:
+def crawl(cid: int, limit: int | None = None, pick: str = "") -> dict:
     """Look at the channel's source pages and queue the newest videos not taken yet. Returns what it found."""
     lic = license.status()
     if not lic["valid"]:
@@ -737,10 +737,10 @@ def crawl(cid: int, limit: int | None = None) -> dict:
 
     _not_handed_over(cid)
     with _channel_lock(cid):
-        return _crawl(cid, limit, hub.reserver(cid))
+        return _crawl(cid, limit, hub.reserver(cid), pick)
 
 
-def _crawl(cid: int, limit: int | None = None, reserve=None) -> dict:
+def _crawl(cid: int, limit: int | None = None, reserve=None, pick: str = "") -> dict:
     ch = db.get_channel(cid)
     cfg = ch["config"]
     if not cfg.get("rights_ok"):
@@ -753,7 +753,10 @@ def _crawl(cid: int, limit: int | None = None, reserve=None) -> dict:
     made = sorted(db.list_videos(cid), key=lambda v: v["id"])
     taken = {(v["meta"].get("source") or {}).get("key") for v in made}   # every video ever made from a source: never twice
     last = next((k for k in ((v["meta"].get("source") or {}).get("key") for v in reversed(made)) if k), "")
-    urls = vietsub.crawl_order(cfg, taken, last) or urls   # the creators take turns (# lines in the sources)
+    order = vietsub.crawl_order(cfg, taken, last, pick)   # the creators take turns (# lines in the sources)
+    if pick and not order:   # the owner picked one group (or "newest") and nothing in it is left to make
+        return {"added": [], "skipped_long": 0, "errors": [], "ids": [], "done_pick": True}
+    urls = order or urls
     work = config.DATA / "tmp" / f"crawl_{cid}"
     added, skipped, errors, ids = [], 0, [], []
     for url in urls:

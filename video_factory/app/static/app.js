@@ -2067,6 +2067,18 @@ function drawBook(ch, d, running) {
 const nextEp = (d, total) => { for (let i = 1; i <= total; i++) if (!d.made?.[i]) return i; return total; };
 
 // ----------------------------------------------------------- Vietsub channel
+// The crawl card's choice: in order (default), the newest first, or one "#" group (a series, or a creator).
+async function vsGroups(ch) {
+  const r = await api(`/api/channels/${ch.id}/crawl/groups`).catch(() => null), sel = $("#vs-pick");
+  if (!sel || !r || r.groups.length < 2) return;
+  const key = `vs-pick-${ch.id}`, was = sel.value || localStorage.getItem(key) || "";
+  const left = (g) => !g.total || g.done < g.total;
+  sel.innerHTML = `<option value="">${r.series ? "Theo thứ tự trong danh sách" : "Lần lượt từng nguồn"}</option><option value="newest">${r.series ? "Bộ mới đăng nhất trên Douyin" : "Video mới đăng nhất trước"}</option>`
+    + r.groups.map((g) => `<option value="${g.i}">${esc(g.name)}${g.total ? ` (${g.done}/${g.total}${left(g) ? "" : ", xong"})` : ""}</option>`).join("");
+  sel.value = [...sel.options].some((o) => o.value === was) ? was : "";
+  sel.onchange = () => localStorage.setItem(key, sel.value);
+  $("#vs-pickbox").style.display = "flex";
+}
 function renderVietsub(el, ch) {
   const c = ch.config, srcs = (c.sources || "").split("\n").map((x) => x.trim()).filter(Boolean);
   const tgt = S.vietsub?.targets?.[c.sub_lang || c.language] || langLabel(c.language);
@@ -2075,7 +2087,8 @@ function renderVietsub(el, ch) {
       ${c.rights_ok ? "" : note('Kênh chưa xác nhận quyền đăng lại nội dung nguồn nên chưa lấy video được. Tích ô xác nhận ở <a href="#/c/' + ch.id + '/settings">Thiết lập kênh</a>, mục Nguồn nội dung.', "warn")}
       <div class="muted">Nguồn đang theo dõi (${srcs.length}): ${srcs.length ? srcs.map((u) => `<br>· ${esc(u)}`).join("") : 'chưa có - thêm ở <a href="#/c/' + ch.id + '/settings">Thiết lập kênh</a>'}</div>
       <div class="row" style="margin-top:10px"><button class="btn primary fit" id="vs-crawl" ${srcs.length && c.rights_ok ? "" : "disabled"}>Quét nguồn, lấy video mới</button>
-        <span class="fit" style="display:flex;gap:6px;align-items:center"><label for="vs-n" style="margin:0;white-space:nowrap">Số video:</label><input id="vs-n" type="number" min="1" max="20" value="${c.crawl_count || 3}" style="width:72px"></span><span class="muted" id="vs-msg"></span></div>
+        <span class="fit" style="display:flex;gap:6px;align-items:center"><label for="vs-n" style="margin:0;white-space:nowrap">Số video:</label><input id="vs-n" type="number" min="1" max="20" value="${c.crawl_count || 3}" style="width:72px"></span>
+        <span class="fit" id="vs-pickbox" style="display:none;gap:6px;align-items:center"><label for="vs-pick" style="margin:0;white-space:nowrap">${c.crawl_series ? "Bộ:" : "Lấy từ:"}</label><select id="vs-pick" style="max-width:340px"></select></span><span class="muted" id="vs-msg"></span></div>
       <label for="vs-links" style="margin-top:12px">Hoặc dán link video cụ thể (mỗi dòng một video)</label>
       <textarea id="vs-links" rows="3" placeholder="https://rutube.ru/video/...&#10;https://www.bilibili.com/video/BV..."></textarea>
       <div class="row" style="margin-top:8px"><button class="btn fit" id="vs-add" ${c.rights_ok ? "" : "disabled"}>Làm phụ đề cho các link này</button><span></span></div>
@@ -2084,11 +2097,14 @@ function renderVietsub(el, ch) {
   listFilter = { cid: ch.id, status: listFilter.cid === ch.id ? listFilter.status : "" };
   bindFilter(); chVideosTabs(ch);
   if ($("#vs-install")) $("#vs-install").onclick = () => act(async () => { await api("/api/system/install/vietsub", "POST"); }, "Đang cài. Xem tiến độ ở trang Hệ thống.");
+  vsGroups(ch);
   $("#vs-crawl").onclick = () => act(async () => {
     $("#vs-msg").textContent = "Đang xem các nguồn...";
-    const r = await api(`/api/channels/${ch.id}/crawl`, "POST", { limit: +$("#vs-n").value || 3 });
+    const pick = $("#vs-pick")?.value || "";
+    const r = await api(`/api/channels/${ch.id}/crawl`, "POST", { limit: +$("#vs-n").value || 3, pick });
     if (!$("#vs-msg")) return;  // left the page while the sources were being read
-    $("#vs-msg").textContent = r.added.length ? `Đã lấy ${r.added.length} video mới.` : "Không có video mới ở các nguồn." + (r.skipped_long ? ` (${r.skipped_long} video bị bỏ qua vì quá dài)` : "");
+    $("#vs-msg").textContent = r.added.length ? `Đã lấy ${r.added.length} video mới.` : (r.done_pick ? (c.crawl_series ? "Lựa chọn này đã làm hết tập." : "Lựa chọn này đã làm hết video.") : "Không có video mới ở các nguồn.") + (r.skipped_long ? ` (${r.skipped_long} video bị bỏ qua vì quá dài)` : "");
+    vsGroups(ch);
     if (r.errors.length) toast("Có nguồn không đọc được: " + r.errors[0], 9000);
     await pollVideos();
   });

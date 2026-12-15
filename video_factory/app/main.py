@@ -3354,9 +3354,18 @@ def crawl_channel(cid: int, body: dict | None = None):
     if not db.get_channel(cid):
         _fail(KeyError("Không có kênh này"), 404)
     try:
-        return jobs.crawl(cid, (body or {}).get("limit"))
+        return jobs.crawl(cid, (body or {}).get("limit"), str((body or {}).get("pick") or ""))
     except Exception as e:
         _fail(e)
+
+
+@app.get("/api/channels/{cid}/crawl/groups")
+def crawl_groups(cid: int):
+    """The source groups (a series, or a creator) the crawl card lets the owner pick, with how far each one is made."""
+    ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    from .pipeline import vietsub
+    taken = {(v["meta"].get("source") or {}).get("key") for v in db.list_videos(cid)}
+    return {"series": bool(ch["config"].get("crawl_series")), "groups": vietsub.crawl_groups(ch["config"], taken)}
 
 
 # --- cast: the fixed look and portrait of each recurring character ----------

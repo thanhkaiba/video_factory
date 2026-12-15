@@ -207,18 +207,35 @@ def _known_key(url: str) -> str:
     return f"Douyin:{m.group(1)}" if m else ""
 
 
-def crawl_order(cfg: dict, taken: set, last_key: str = "") -> list[str]:
+def _when(url: str) -> int:
+    """How recent a Douyin video is: its id grows with the time it was posted (0 when the link does not tell)."""
+    m = re.search(r"douyin\.com/(?:video|note)/(\d{8,})", url)
+    return int(m.group(1)) if m else 0
+
+
+def crawl_order(cfg: dict, taken: set, last_key: str = "", pick: str = "") -> list[str]:
     """The links to look at, taking turns between the creators: one from each group in a round, starting with the
     group after the one the channel's newest video came from; a link already made (its key in `taken`) is left out.
     A channel of series (crawl_series: each "#" group is one series, its episodes in order) finishes a series before
-    the next one starts: the groups one after another, as they are listed."""
-    groups = [[u for u in links if _known_key(u) not in taken] for _, links in source_groups(cfg)]
+    the next one starts: the groups one after another, as they are listed.
+    `pick` (the owner's choice on the crawl card): a group's number = only that group, in its listed order;
+    "newest" = the most recently posted first (on a series channel: the newest series, from its next episode)."""
+    every = source_groups(cfg)
+    groups = [[u for u in links if _known_key(u) not in taken] for _, links in every]
     if not groups:
         return []
+    if pick not in ("", "newest"):
+        n = int(pick) if str(pick).isdigit() else -1
+        return groups[n] if 0 <= n < len(groups) else []
+    if pick == "newest":
+        if cfg.get("crawl_series"):
+            order = sorted(range(len(every)), key=lambda n: -max(map(_when, every[n][1]), default=0))
+            return [u for n in order for u in groups[n]]
+        return sorted((u for g in groups for u in g), key=lambda u: -_when(u))
     if cfg.get("crawl_series"):
         return [u for g in groups for u in g]
     start = 0
-    for n, (_, links) in enumerate(source_groups(cfg)):
+    for n, (_, links) in enumerate(every):
         if last_key and any(_known_key(u) == last_key for u in links):
             start = (n + 1) % len(groups)
             break
@@ -226,6 +243,18 @@ def crawl_order(cfg: dict, taken: set, last_key: str = "") -> list[str]:
     out, depth = [], max(len(g) for g in groups)
     for i in range(depth):
         out += [g[i] for g in groups if i < len(g)]
+    return out
+
+
+def crawl_groups(cfg: dict, taken: set) -> list[dict]:
+    """The "#" groups for the crawl card's choice: name, how many of its links are made, and how many it lists
+    (total 0 when a link is a page of many videos, whose count the list does not tell)."""
+    out = []
+    for n, (name, links) in enumerate(source_groups(cfg)):
+        keys = [_known_key(u) for u in links]
+        out.append({"i": n, "name": (playlist_name(name) if cfg.get("crawl_series") else re.sub(r"\s*\(.*$", "", name).strip()) or f"Nhóm {n + 1}",
+                    "done": sum(1 for k in keys if k and k in taken), "total": len(links) if all(keys) else 0,
+                    "newest": max(map(_when, links), default=0)})
     return out
 
 
