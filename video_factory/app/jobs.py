@@ -148,7 +148,7 @@ def fit_motion(vid: int, sb: dict, scenes: list[dict], todo: list[int], log) -> 
     """Before any clip is made: each clip's motion words read against its final picture, and rewritten for it when they
     name what the picture does not have (a redraw changes a picture after the director wrote its motion: Tập 4 scenes
     65 and 135 went to the GPU moving a lamp and a basket that were not there). The scenes rewritten."""
-    from concurrent.futures import ThreadPoolExecutor
+    from .threads import Pool as ThreadPoolExecutor
 
     def one(i: int):
         pic = scene_files(vid, i)[1]
@@ -3138,7 +3138,7 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
     llm.QuotaError (raised on); progress(n_done); check_cancel() raises when the video is cancelled.
     Returns whether the check is still on."""
     from collections import deque
-    from concurrent.futures import ThreadPoolExecutor
+    from .threads import Pool as ThreadPoolExecutor
 
     qa = tries > 1 or check is not None
     for i in todo:   # tries left by a run that was stopped (a cancel, a restart): not taken for pictures
@@ -4097,7 +4097,8 @@ def run_pipeline(vid: int) -> None:
         # rejected clip is made once more at the end of the list (the card goes on with the others meanwhile), and a
         # clip wrong twice leaves its scene on its approved still with a camera move
         from collections import deque
-        from concurrent.futures import Future, ThreadPoolExecutor
+        from concurrent.futures import Future
+        from .threads import Pool as ThreadPoolExecutor
 
         for i in todo_clips:   # tries left by a run that was stopped
             for old in clip_file(vid, i).parent.glob(f"{clip_file(vid, i).stem}.try*.mp4"):

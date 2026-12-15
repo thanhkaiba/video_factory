@@ -804,7 +804,8 @@ def starts(ch: dict, cfg: dict, sb: dict, todo: list[int], folder: Path, picture
     import queue
     import threading
     from collections import deque
-    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+    from concurrent.futures import FIRST_COMPLETED, wait
+    from .threads import Pool as ThreadPoolExecutor
 
     from .pipeline import images, rigdraw
 

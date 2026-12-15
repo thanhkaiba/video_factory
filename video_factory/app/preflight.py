@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import re
 import sys
-from concurrent.futures import ThreadPoolExecutor
+from .threads import Pool as ThreadPoolExecutor
 
 from . import cast, learn, llm, rules, sets
 from .pipeline import script

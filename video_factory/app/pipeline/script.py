@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import math
 import threading
-from concurrent.futures import ThreadPoolExecutor
+from ..threads import Pool as ThreadPoolExecutor
 import re
 from pathlib import Path
 

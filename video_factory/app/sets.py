@@ -438,7 +438,7 @@ def review(ch: dict, sb: dict, log) -> int:
     every scene, the prompts too, since a prompt's words can make the picture wrong). Each part of REVIEW_PART scenes is
     read with the scenes before it, the narration, the description exactly as the drawing model reads it and the
     blocking; a scene found wrong comes back rewritten with its people and things. Returns how many were corrected."""
-    from concurrent.futures import ThreadPoolExecutor
+    from .threads import Pool as ThreadPoolExecutor
 
     from .pipeline import images, script
 
@@ -2148,7 +2148,7 @@ def reword(ch: dict, sb: dict, log, only: set[int] | None = None) -> int:
     people in view by name only (their looks are in the box rows), what each does, the things, the light; positive
     words only. Kept as `staged_prompt` (the director's `image_prompt` stays for every other use) with the blocking it
     was written for; words that do not fit (words_off) are left out (no second ask). Returns how many were kept."""
-    from concurrent.futures import ThreadPoolExecutor
+    from .threads import Pool as ThreadPoolExecutor
 
     from .pipeline import script
 

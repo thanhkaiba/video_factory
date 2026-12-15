@@ -15,7 +15,7 @@ words go to the redraw.
 from __future__ import annotations
 
 import hashlib
-from concurrent.futures import ThreadPoolExecutor
+from .threads import Pool as ThreadPoolExecutor
 
 from . import cast, llm, sets
 
