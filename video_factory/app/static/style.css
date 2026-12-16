@@ -623,3 +623,13 @@ pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius
 #side .side-lack { margin-left: auto; width: 16px; height: 16px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--warn, #d80); color: #fff; flex: none; }
 #side .side-lack + .badge { margin-left: 4px; }
 #side .side-q-in, #side .side-switch { width: calc(100% - 2 * var(--s2)); margin: 2px var(--s2) var(--s2); padding: 6px 8px; font-size: 13px; }
+
+/* phones: long names wrap instead of being cut with "…" (owner 2026-12-16) */
+@media (max-width: 700px) {
+  .video .title, .rv-txt, .fl-open small { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+  .video .title { line-height: 1.35; }
+  .video .acts .btn { min-height: 40px; }
+  .ov-m { flex-wrap: wrap; row-gap: 4px; }
+  .ov-m .ov-m-v { white-space: normal; overflow-wrap: anywhere; }
+  #yt-vnote { max-width: none !important; flex: 1; min-width: 0; }
+}

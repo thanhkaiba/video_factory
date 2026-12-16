@@ -5554,23 +5554,44 @@ def publish_facebook(vid: int, publish_at: str | None = None) -> None:
             got = facebook.upload_reel(ch["id"], _going_up(vid, proj / "final.mp4", 90), f"{v['title']}\n\n{full_description(v['meta'])}", lambda m: db.log(vid, m))
         else:
             got = facebook.upload(ch["id"], _going_up(vid, proj / "final.mp4"), v["title"], full_description(v["meta"]), proj / "thumbnail.jpg", publish_at, lambda m: db.log(vid, m))
-        meta = {k: val for k, val in db.get_video(vid)["meta"].items() if k != "fb_error"}
+        meta = {k: val for k, val in db.get_video(vid)["meta"].items() if k not in ("fb_error", "fb_tries")}
         db.update_video(vid, meta={**meta, "fb": got})
         db.log(vid, f"Đã đăng lên Facebook: {got['url']}")
         db.notify(vid, "published", f"Đã đăng lên Facebook: {v['title']}")
     except Exception as e:  # noqa: BLE001
         from .pipeline import fb_guard
 
-        until = float(getattr(e, "until", 0) or 0) if isinstance(e, fb_guard.Refused) else 0.0
+        # the guard's refusal, raised as it is or inside a FacebookError (the Graph call): both carry `until`
+        until = float(getattr(e, "until", 0) or 0) if isinstance(e, fb_guard.Refused) or getattr(e, "code", None) == -1 else 0.0
         if until > time.time():   # the app's own daily limit for the Page: not a fault, it goes up by itself then
             when = time.strftime("%H:%M %d/%m", time.localtime(until))
             db.log(vid, f"Facebook: {str(e).removeprefix('Chưa làm: ')} Video sẽ tự đăng lên Trang lúc {when}.")
             db.update_video(vid, meta={**db.get_video(vid)["meta"], "fb_later": until, "fb_later_at": publish_at, "fb_error": f"Chờ đến {when} sẽ tự đăng"})
             db.notify(vid, "info", f"Facebook đủ lượt hôm nay, {when} tự đăng: {v['title']}")
             return
+        meta = db.get_video(vid)["meta"]
+        tries = int(meta.get("fb_tries") or 0) + 1
+        if fb_transient(e) and tries <= FB_RETRIES:   # Facebook's own hiccup ("Please try again", mã 1/2): tried again later
+            due = time.time() + FB_RETRY_GAP
+            when = time.strftime("%H:%M", time.localtime(due))
+            db.log(vid, f"Đăng Facebook lỗi tạm thời ({e}); lần thử {tries}/{FB_RETRIES}: app tự đăng lại lúc {when}.")
+            db.update_video(vid, meta={**meta, "fb_tries": tries, "fb_later": due, "fb_later_at": publish_at, "fb_error": f"Facebook lỗi tạm thời, {when} tự thử lại"})
+            return
         db.log(vid, f"Đăng Facebook lỗi: {e}")
-        db.update_video(vid, meta={**db.get_video(vid)["meta"], "fb_error": str(e)[:300]})
+        db.update_video(vid, meta={**meta, "fb_error": str(e)[:300]})
         db.notify(vid, "error", f"Đăng Facebook lỗi: {v['title']}")
+
+
+FB_RETRIES, FB_RETRY_GAP = 3, 20 * 60
+
+
+def fb_transient(e: Exception) -> bool:
+    """A Facebook failure worth trying again by itself: its own "try again" (codes 1, 2, 4, 17, 341, 6000-range upload
+    errors), a server error or a dropped connection - not a refused token, a missing right or a rejected video."""
+    t = str(e).lower()
+    if any(w in t for w in ("token", "permission", "quyền", "policy", "copyright", "bản quyền", "spam", "blocked", "đủ lượt")):
+        return False
+    return bool(re.search(r"try again|thử lại|temporar|timed? ?out|timeout|connection|reset by peer|\b5\d\d\b|mã (1|2|4|17|341|6\d{3})\b|code[\s\":]+(1|2|4|17|341|6\d{3})\b", t))
 
 
 def retry_facebook() -> int:

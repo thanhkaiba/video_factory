@@ -44,6 +44,13 @@ class FacebookError(RuntimeError):
         self.code, self.subcode = code, subcode
 
 
+def _held(e: Exception) -> FacebookError:
+    """The guard's refusal as a FacebookError that still says when it may go (jobs.publish_facebook waits for it)."""
+    err = FacebookError(str(e), -1)
+    err.until = float(getattr(e, "until", 0) or 0)
+    return err
+
+
 def _base(video: bool = False) -> str:
     """Where the Graph API lives. `fb_graph_url` (Settings file) replaces it, for testing."""
     custom = str(config.get("fb_graph_url") or "").rstrip("/")
@@ -82,7 +89,7 @@ def call(method: str, path: str, params: dict | None = None, token: str = "", fi
         else:
             fb_guard.acquire(cid, kind, what)
     except fb_guard.Refused as e:
-        raise FacebookError(str(e), -1) from e
+        raise _held(e) from e
     try:
         out, headers = _send(method, path, params, token, files, video, timeout)
     except FacebookError as e:
@@ -333,7 +340,7 @@ def upload(cid: int, video: Path, title: str, description: str, thumbnail: Path 
     try:
         fb_guard.acquire(cid, "publish", f"video {title[:80]}")
     except fb_guard.Refused as e:
-        raise FacebookError(str(e), -1) from e
+        raise _held(e) from e
     start = call("POST", f"{p['page_id']}/videos", {"upload_phase": "start", "file_size": size}, p["token"], video=True, kind="part", cid=cid)
     session, vid = start["upload_session_id"], start.get("video_id", "")
     a, b = int(start["start_offset"]), int(start["end_offset"])
@@ -380,7 +387,7 @@ def upload_reel(cid: int, video: Path, description: str, log=print, tick=lambda 
     try:
         fb_guard.acquire(cid, "publish", f"reel {description[:80]}")
     except fb_guard.Refused as e:
-        raise FacebookError(str(e), -1) from e
+        raise _held(e) from e
     start = call("POST", f"{p['page_id']}/video_reels", {"upload_phase": "start"}, p["token"], kind="part", cid=cid)
     vid = str(start.get("video_id") or "")
     if not vid:
