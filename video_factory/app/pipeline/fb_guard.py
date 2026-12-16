@@ -16,6 +16,7 @@ State lives in data/facebook_guard.json so a restart does not reset the counts.
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 
@@ -70,9 +71,17 @@ def _save(d: dict) -> None:
     d["log"] = d["log"][-KEEP:]
     f = _file()
     f.parent.mkdir(parents=True, exist_ok=True)
-    tmp = f.with_suffix(".tmp")
+    tmp = f.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")   # its own name: two writers never share one
     tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(f)
+    for i in range(10):   # Windows refuses the swap while a reader has the file open (WinError 32, #105 2026-12-16)
+        try:
+            tmp.replace(f)
+            return
+        except PermissionError:
+            if i == 9:
+                tmp.unlink(missing_ok=True)
+                raise
+            time.sleep(0.05 * (i + 1))
 
 
 def limits() -> dict:
