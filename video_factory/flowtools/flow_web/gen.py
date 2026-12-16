@@ -132,6 +132,9 @@ def run(url: str, prompt_file: Path, out: Path, cap: int, dry: bool) -> dict:
         br, ctx, page = B.connect(p)
         page = ctx.pages[0]
         try:
+            # a tab in the background is throttled by Chrome: the price question timed out before Approve was
+            # pressed and the run hung (new account, 2026-12-16); in front it took a minute
+            page.bring_to_front()
             if not page.url.startswith(url):
                 page.goto(url, wait_until="domcontentloaded")
                 page.wait_for_timeout(7000)
@@ -158,7 +161,7 @@ def run(url: str, prompt_file: Path, out: Path, cap: int, dry: bool) -> dict:
                 text = _panel(page)
                 at = text.rfind(anchor)
                 tail = text[at:] if at >= 0 else ""
-                short = re.search(r"requires\s+([\d,]+)\s+credits?,?\s+and you have\s+([\d,]+)\s+credits?", tail, re.I)
+                short = re.search(r"(?:requires|needs)\s+([\d,]+)\s+credits?,?\s+(?:and|but)\s+you have\s+([\d,]+)\s+credits?", tail, re.I)
                 if short:   # not enough credits: Flow says so instead of asking (2026-12-15); nothing is spent
                     rec["error"] = f"Flow hết credit: cần {short.group(1)}, còn {short.group(2)}"
                     rec["agent_said"] = tail[-400:]
@@ -222,13 +225,23 @@ def _choice(page: Page, name: str):
     return page.locator(f'[role=radio][aria-label="{name}"]:not([aria-disabled="true"])').filter(visible=True)
 
 
+def _blocked_tiles(page: Page) -> list[str]:
+    """The texts of the library's failed tiles ("Failed / This result was blocked because...")."""
+    try:
+        body = page.locator("body").inner_text()
+    except Exception:  # noqa: BLE001 - a page between two states: nothing seen this time
+        return []
+    return re.findall(r"This result was blocked[^\n]*(?:\n[^\n]+){0,2}", body)
+
+
 def _await_video(page: Page, seen: set, out: Path, rec: dict, anchor: str) -> dict:
     """After Approve: wait up to 20 minutes for a new video thumbnail, open it and download the 720p original.
     Failure words count only in the agent's answer to this prompt (the text after its echo): an older failed tile
     elsewhere on the page says "failed" too."""
     src = None
     _all_media(page)
-    deadline = time.time() + 20 * 60
+    blocked = _blocked_tiles(page)   # a new "Failed / blocked" tile in the library is this run's (2026-12-16: Flow
+    deadline = time.time() + 20 * 60   # blocked Tủ Đồ Xinh's clip at once and the wait went on for 20 minutes)
     while time.time() < deadline:
         page.wait_for_timeout(10000)
         new = [v for v in _videos(page) if v not in seen]
@@ -240,6 +253,10 @@ def _await_video(page: Page, seen: set, out: Path, rec: dict, anchor: str) -> di
         low = text[at:].lower() if at >= 0 else ""
         if any(w in low for w in ("couldn't generate", "failed", "violat", "unable to generate", "invalid argument")):
             rec["error"] = "Flow báo lỗi: " + text[at:][-400:]
+            break
+        now = _blocked_tiles(page)
+        if len(now) > len(blocked):
+            rec["error"] = "Flow chặn video (đã hoàn credit): " + now[-1][:300]
             break
     page.screenshot(path=str(out.with_suffix(".after.png")))
     if src:

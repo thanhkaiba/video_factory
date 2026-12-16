@@ -1174,7 +1174,7 @@ function connectYouTube(cid) {
     // the Google account may live in another machine's browser: Google then sends that browser to its own 127.0.0.1,
     // which cannot connect - the address it shows still holds the answer, pasted here
     setTimeout(() => { const d = [...document.querySelectorAll("dialog.vf-dlg")].pop(); if (d) d.dataset.yt = "1"; }, 0);
-    const pasted = await vfDialog(`Đăng nhập trên <b>máy khác</b>? Mở link này ở trình duyệt máy đó:\n<input readonly value="${esc(r.url)}" onclick="this.select()" style="width:100%;font-size:12px">\nBấm Tiếp tục đến cuối; trang cuối sẽ báo không vào được 127.0.0.1. Chép cả địa chỉ trên thanh địa chỉ của trang đó, dán vào ô dưới.\n(Đăng nhập ngay trên máy này thì không cần, cửa sổ tự đóng.)`, "Kết nối", false, true, "", "Đóng");
+    const pasted = await vfDialog(`Đăng nhập trên <b>máy khác</b>? Mở link này ở trình duyệt máy đó:\n<input readonly value="${esc(r.url)}" onclick="this.select()" style="width:100%;font-size:12px">\nBấm Tiếp tục đến cuối; nếu trang cuối báo không vào được ${r.direct ? "trang (máy đó không có Tailscale)" : "127.0.0.1"}, chép cả địa chỉ trên thanh địa chỉ của trang đó, dán vào ô dưới.\n(${r.direct ? "Đăng nhập ở máy có Tailscale" : "Đăng nhập ngay trên máy này"} thì không cần: cửa sổ tự đóng, kênh tự kết nối.)`, "Kết nối", false, true, "", "Đóng");
     if (pasted && pasted.trim()) {
       const f = await api("/api/youtube/finish", "POST", { url: pasted.trim() });
       toast(`Đã kết nối kênh YouTube: ${f.title}`, 6000);
@@ -2170,7 +2170,8 @@ function renderVietsub(el, ch) {
     const pick = $("#vs-pick")?.value || "";
     const r = await api(`/api/channels/${ch.id}/crawl`, "POST", { limit: +$("#vs-n").value || 3, pick });
     if (!$("#vs-msg")) return;  // left the page while the sources were being read
-    $("#vs-msg").textContent = r.added.length ? `Đã lấy ${r.added.length} video mới.` : (r.done_pick ? (c.crawl_series ? "Lựa chọn này đã làm hết tập." : "Lựa chọn này đã làm hết video.") : "Không có video mới ở các nguồn.") + (r.skipped_long ? ` (${r.skipped_long} video bị bỏ qua vì quá dài)` : "");
+    $("#vs-msg").textContent = r.added.length ? `Đã lấy ${r.added.length} video mới.` : (r.done_pick ? (c.crawl_series ? "Lựa chọn này đã làm hết tập." : "Lựa chọn này đã làm hết video.") : "Không có video mới ở các nguồn.") + (r.skipped_long ? ` (${r.skipped_long} video bị bỏ qua vì quá dài)` : "") + (r.skipped_off?.length ? ` (${r.skipped_off.length} video không đúng chủ đề, đã bỏ)` : "");
+    if (r.skipped_off?.length) toast("Bỏ vì không đúng chủ đề: " + r.skipped_off.slice(0, 3).join(" · "), 12000);
     vsGroups(ch);
     if (r.errors.length) toast("Có nguồn không đọc được: " + r.errors[0], 9000);
     await pollVideos();
@@ -2195,8 +2196,15 @@ function pubLabel(ch, v) {
 }
 
 function renderAudioStory(el, ch) {
-  const c = ch.config;
-  el.innerHTML = `<div class="card"><div class="head"><h2>Thêm truyện mới</h2><span class="badge">${c.auto_publish ? "Tự đăng công khai + Short" : "Chờ bạn duyệt rồi mới đăng"}</span></div>
+  const c = ch.config, srcs = (c.sources || "").split("\n").map((x) => x.trim()).filter((x) => /^https?:\/\//.test(x));
+  const pages = (c.sources || "").split("\n").map((x) => x.trim()).filter((x) => x.startsWith("#"));
+  // the stories listed in the channel's sources (one "#" group a creator): the next ones not made yet, sound only
+  const crawl = srcs.length ? `<div class="card"><div class="head"><h2>Lấy truyện từ nguồn</h2><span class="badge">Chỉ tải tiếng (mp3)</span></div>
+      <div class="muted">${pages.length ? pages.map((p) => esc(p.replace(/^#\s*/, ""))).join("<br>") + "<br>" : ""}${srcs.length} link truyện trong <a href="#/c/${ch.id}/settings">Nguồn nội dung</a>: app lấy lần lượt những truyện chưa làm (không bao giờ làm trùng). Douyin không cho xem cả trang, nên truyện mới của trang thì dán link vào Nguồn nội dung.</div>
+      <input type="hidden" id="vs-pick" value=""><div id="vs-pickbox" hidden style="margin-top:12px"></div>
+      <div class="row" style="margin-top:10px"><button class="btn primary fit" id="as-crawl">Lấy truyện tiếp theo</button>
+        <span class="fit" style="display:flex;gap:6px;align-items:center"><label for="as-n" style="margin:0;white-space:nowrap">Số truyện:</label><input id="as-n" type="number" min="1" max="20" value="${c.crawl_count || 1}" style="width:72px"></span><span class="muted" id="as-cmsg"></span></div></div>` : "";
+  el.innerHTML = crawl + `<div class="card"><div class="head"><h2>Thêm truyện mới</h2><span class="badge">${c.auto_publish ? "Tự đăng công khai + Short" : "Chờ bạn duyệt rồi mới đăng"}</span></div>
       <label for="as-file">File âm thanh của truyện (mp3, m4a, wav)</label>
       <input id="as-file" type="file" accept="audio/*,.mp3,.m4a,.wav">
       <label for="as-path" style="margin-top:8px">Hoặc đường dẫn file trên máy này</label>
@@ -2221,6 +2229,17 @@ function renderAudioStory(el, ch) {
     if ($("#as-msg")) $("#as-msg").textContent = "";
     await pollVideos();
   }, "Đã đưa vào hàng đợi.");
+  if ($("#as-crawl")) {
+    vsGroups(ch);
+    $("#as-crawl").onclick = () => act(async () => {
+      $("#as-cmsg").textContent = "Đang xem các link truyện...";
+      const r = await api(`/api/channels/${ch.id}/crawl`, "POST", { limit: +$("#as-n").value || 1, pick: $("#vs-pick")?.value || "" });
+      if (!$("#as-cmsg")) return;
+      $("#as-cmsg").textContent = r.added.length ? `Đã lấy ${r.added.length} truyện mới.` : "Đã làm hết các truyện có trong nguồn: thêm link truyện mới ở Nguồn nội dung.";
+      if (r.errors.length) toast("Có link không đọc được: " + r.errors[0], 9000);
+      await pollVideos();
+    });
+  }
   drawVideoList();
 }
 
@@ -3426,6 +3445,7 @@ const CH_FIELDS = [
     F("sub_lang", "Phụ đề dịch sang", "select", ":Theo ngôn ngữ của kênh|vi:Tiếng Việt|en:Tiếng Anh|id:Tiếng Indonesia|es:Tiếng Tây Ban Nha|pt:Tiếng Bồ Đào Nha|fr:Tiếng Pháp|de:Tiếng Đức|ja:Tiếng Nhật|zh:Tiếng Trung|ko:Tiếng Hàn|ru:Tiếng Nga|th:Tiếng Thái|ar:Tiếng Ả Rập|hi:Tiếng Hindi"),
     F("title_tag", "Nhãn đầu tiêu đề (trống = tự đặt như [Vietsub], [Eng Sub]; gõ - để bỏ)"),
     F("crawl_count", "Số video mới lấy mỗi lần quét", "number"), F("crawl_max_minutes", "Bỏ qua video nguồn dài hơn (phút)", "number"),
+    F("crawl_filter", "Lọc theo chủ đề: AI đọc tiêu đề, hashtag của video nguồn, chỉ làm video đúng chủ đề kênh (mục ① ở trên), bỏ video bán hàng, livestream chốt đơn", "check"),
     F("keep_ads", "Giữ đoạn quảng cáo trong video gốc (mặc định máy tự tìm đoạn người làm video bán hàng, quảng cáo nhãn hàng rồi cắt khỏi hình, tiếng và phụ đề)", "check"),
     F("crawl_series", "Nguồn là phim bộ: mỗi nhóm # là một bộ, làm hết bộ này (đúng thứ tự tập) rồi mới sang bộ sau; trên YouTube mỗi bộ vào một danh sách phát riêng (tên sau dấu ·)", "check"),
     F("credit_text", "Dòng ghi nguồn trên video và trong mô tả (trống = tự viết bằng ngôn ngữ phụ đề; dùng được {uploader}, {platform}, {url}, {title})"),

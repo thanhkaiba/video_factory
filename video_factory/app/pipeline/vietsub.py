@@ -70,15 +70,29 @@ def title_tag(cfg: dict) -> str:
     return "" if tag == "-" else tag or TARGETS[target(cfg)][2]
 
 
-def tagged(cfg: dict, title: str) -> str:
+def tagged(cfg: dict, title: str, series: str = "") -> str:
     """The title with the channel's tag in front once: a tag the AI (or an earlier pass) already put there is not
-    doubled ("[Vietsub] [Vietsub] Du Học Sinh…" went up on YouTube, 2026-12-15)."""
+    doubled ("[Vietsub] [Vietsub] Du Học Sinh…" went up on YouTube, 2026-12-15). An episode of a series ends with
+    " - <series name>" (the owner, 2026-12-16), the episode's own words shortened when the whole is over 100."""
     tag = title_tag(cfg)
     t = str(title or "").strip()
     if tag:
         while t.lower().startswith(tag.lower()):
             t = t[len(tag):].lstrip(" :-–|")
+    name = str(series or "").strip()
+    if name and name.lower() not in t.lower():
+        end = f" - {name}"
+        room = 100 - len(end) - (len(tag) + 1 if tag else 0)
+        if room >= 20:
+            t = (t if len(t) <= room else t[: room - 1].rstrip(" -–:|") + "…") + end
     return f"{tag} {t}".strip()[:100]
+
+
+def series_name(cfg: dict, source: dict) -> str:
+    """The series name an episode's title ends with: its group's playlist name when the group is a series, else ""."""
+    source = source or {}
+    series = series_of(cfg, source.get("url") or "") or source.get("series") or ""
+    return playlist_name(series) if is_series(cfg, series) else ""
 
 
 ASR_MODELS = {"tiny": "Tiny - nhanh nhất, hay sai", "base": "Base", "small": "Small - cân bằng (nên dùng)", "medium": "Medium - chính xác hơn, chậm", "large-v3": "Large v3 - chính xác nhất, cần GPU"}
@@ -289,6 +303,75 @@ def names_vi(words: list[str]) -> dict:
     return {w: known[w] for w in words if w in known}
 
 
+def creator_elsewhere(cfg: dict, cid: int, e: dict) -> tuple[bool, str]:
+    """Before a creator's first video is made (crawl_filter on): does the creator post on Facebook, Instagram or
+    YouTube too? Their own upload there would claim ours (Rights Manager / Content ID; owner 2026-12-16: "có thể người đó
+    cũng có acc fb rồi"). Searched on the web once per creator and kept; True = found, so the creator is skipped. No
+    answer: not held back (the owner still reviews)."""
+    who = str(e.get("uploader") or "").strip()
+    if not cfg.get("crawl_filter") or not who:
+        return False, ""
+    f = config.DATA / "channels" / str(cid) / "creator_checked.json"
+    try:
+        seen = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        seen = {}
+    if who in seen:
+        return bool(seen[who].get("found")), str(seen[who].get("why") or "")
+    try:
+        text, _ = llm.research(
+            "You check whether a Douyin creator also has their own accounts on Facebook, Instagram or YouTube.",
+            f"Douyin creator: {who}\nOne of their videos: {e.get('url', '')}\nIts caption: {str(e.get('title') or '')[:300]}\n\n"
+            "Search the web (their name in Chinese and any Latin spelling, with facebook / instagram / youtube). Count only an "
+            "account that is clearly the same creator (same name and the same kind of videos), or a page re-uploading their "
+            "videos under their name. Write two short lines in Vietnamese of what you found, then a last line exactly "
+            "'VERDICT: FOUND <link>' or 'VERDICT: NOT_FOUND'.", role="reviewer")
+    except Exception:  # noqa: BLE001
+        return False, ""
+    m = re.search(r"VERDICT:\s*(FOUND|NOT_FOUND)\s*(\S*)", text or "")
+    if not m:
+        return False, ""
+    found = m.group(1) == "FOUND"
+    why = (" ".join((text or "").split("VERDICT")[0].split())[:240] + (f" {m.group(2)}" if found else "")).strip()
+    seen[who] = {"found": found, "why": why}
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(seen, ensure_ascii=False, indent=1), encoding="utf-8")
+    return found, why
+
+
+def fits_niche(cfg: dict, cid: int, e: dict) -> tuple[bool, str]:
+    """Crawl filter (channel setting crawl_filter): a source video is made only when its title / caption fits the
+    channel's topic (niche), and is not a sales pitch or a live-selling clip. Each answer is kept per channel, so a
+    video is asked about once; an AI that cannot answer lets the video through (the owner still reviews it)."""
+    niche = str(cfg.get("niche") or "").strip()
+    if not cfg.get("crawl_filter") or not niche:
+        return True, ""
+    key = f"{e.get('platform', '')}:{e.get('id') or e.get('url')}"
+    f = config.DATA / "channels" / str(cid) / "crawl_checked.json"
+    try:
+        seen = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        seen = {}
+    if key in seen:
+        return bool(seen[key].get("fits")), str(seen[key].get("why") or "")
+    text = "\n".join(str(e.get(k) or "")[:1500] for k in ("title", "description", "uploader") if e.get(k))
+    schema = {"type": "object", "properties": {"fits": {"type": "boolean"}, "why": {"type": "string"}}, "required": ["fits", "why"]}
+    try:
+        got = llm.ask("You pick source videos for a channel by their title and caption. Answer in Vietnamese, why in one short line.",
+                      f"The channel's topic (only these):\n{niche}\n\nThe source video (title, caption with its hashtags, creator):\n{text}\n\n"
+                      "fits = true only when the video is clearly inside the channel's topic. fits = false when it is outside it, "
+                      "when it is mainly selling (a shop's product pitch, prices, 'link in cart', 下单/链接/小黄车/直播间), a live "
+                      "stream clip, or anything the topic says not to make. When the caption says too little to tell, false.",
+                      schema, role="reviewer", max_tokens=400)
+    except Exception:  # noqa: BLE001 - no answer: not held back
+        return True, ""
+    ok, why = bool(got.get("fits")), str(got.get("why") or "")[:200]
+    seen[key] = {"fits": ok, "why": why, "title": str(e.get("title") or "")[:120]}
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(seen, ensure_ascii=False, indent=1), encoding="utf-8")
+    return ok, why
+
+
 def _ask_names(words: list[str]) -> None:
     schema = {"type": "object", "properties": {"items": {"type": "array", "items": {"type": "object", "properties": {
         "zh": {"type": "string"}, "hanviet": {"type": "string"}, "meaning": {"type": "string"}},
@@ -415,12 +498,16 @@ def _douyin_parse(url: str) -> dict:
         raise VietsubError(f"Không kết nối được DouyinSaver để lấy video Douyin: {e}") from e
 
 
-def douyin_entry(url: str) -> dict:
-    """One Douyin video -> the same entry yt-dlp gives, plus "media": the address of its best video file."""
+def douyin_entry(url: str, audio: bool = False) -> dict:
+    """One Douyin video -> the same entry yt-dlp gives, plus "media": the address of its best video file; with audio,
+    only its sound is wanted (an audio-story channel): the sound file when DouyinSaver has one, else the smallest video."""
     d = _douyin_parse(url)
     if (d.get("media_type") or "video") != "video":
         raise VietsubError("Link Douyin này là bài ảnh, không phải video.")
     qs = sorted(d.get("qualities") or [], key=lambda q: (q.get("height") or 0, q.get("bitrate") or 0), reverse=True)
+    if audio:
+        qs = ([{"url": d["audio_url"]}] if d.get("audio_url") else []) + sorted(
+            (q for q in qs if q.get("url")), key=lambda q: q.get("size") or (q.get("bitrate") or 0) * 1e3 or 1e12)
     if not qs or not qs[0].get("url"):
         raise VietsubError("DouyinSaver không trả về file video cho link này.")
     vid = str(d.get("aweme_id") or douyin_id(url) or "")
@@ -429,10 +516,10 @@ def douyin_entry(url: str) -> dict:
             "description": str(d.get("title") or "")[:2000], "media": qs[0]["url"]}
 
 
-def douyin_download(url: str, out: Path, tick=lambda n: None) -> dict:
+def douyin_download(url: str, out: Path, tick=lambda n: None, audio: bool = False) -> dict:
     import urllib.request
 
-    e = douyin_entry(url)
+    e = douyin_entry(url, audio)
     out.parent.mkdir(parents=True, exist_ok=True)
     part = out.with_suffix(".part")
     req = urllib.request.Request(e["media"], headers={"User-Agent": _UA, "Referer": "https://www.douyin.com/"})
@@ -470,11 +557,12 @@ def list_source(url: str, limit: int, work: Path) -> list[dict]:
     return _worker({"mode": "list", "url": url, "limit": limit}, work).get("entries", [])
 
 
-def download(url: str, out: Path, tick=lambda n: None) -> dict:
+def download(url: str, out: Path, tick=lambda n: None, audio: bool = False) -> dict:
+    """The video behind the URL into `out`; audio=True: only its sound is wanted, so the smallest file will do."""
     ff = config.find_tool("ffmpeg")
     url = link_in(url)
     if is_douyin(url):
-        return douyin_download(url, out, tick)
+        return douyin_download(url, out, tick, audio)
     here = local(url)
     if here and here.is_file():   # a file on this machine: copied in as mp4 (the picture and sound as they are)
         out.parent.mkdir(parents=True, exist_ok=True)

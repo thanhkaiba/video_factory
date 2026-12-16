@@ -446,12 +446,19 @@ def stats(cid: int, video_id: str) -> dict:
     """{"views", "likes", "comments"} of a video; a number Facebook does not give is left out."""
     p = _need(cid)
     out: dict = {}
-    try:
-        got = call("GET", f"{video_id}/video_insights", {"metric": "total_video_views,total_video_views_unique,total_video_complete_views", "period": "lifetime"}, p["token"])
+    try:   # the video's own count, a Reel's plays included (its insights metrics come back empty for a Reel)
+        got = call("GET", str(video_id), {"fields": "views"}, p["token"])
+        if isinstance(got.get("views"), (int, float)):
+            out["views"] = int(got["views"])
+    except FacebookError:
+        pass
+    try:   # Graph v25 removed total_video_views_unique: asking for it failed the whole call (#100), 2026-12-16
+        got = call("GET", f"{video_id}/video_insights", {"metric": "total_video_views,total_video_complete_views", "period": "lifetime"}, p["token"])
         for row in got.get("data") or []:
             val = (row.get("values") or [{}])[0].get("value")
             if isinstance(val, (int, float)):
-                out[{"total_video_views": "views", "total_video_views_unique": "viewers", "total_video_complete_views": "complete"}.get(row.get("name"), row.get("name"))] = int(val)
+                key = {"total_video_views": "views", "total_video_complete_views": "complete"}.get(row.get("name"), row.get("name"))
+                out[key] = max(int(val), out.get(key, 0))
     except FacebookError:
         pass
     for key, edge in (("likes", "likes"), ("comments", "comments")):

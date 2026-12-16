@@ -15,6 +15,7 @@ YouTube's own button: a Short has nothing to tap in the picture.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -392,20 +393,28 @@ CREDITS_PER_SEC = 3   # Omni Flash 720p (2026-12-11); the tool approves up to th
 
 
 def _about(cfg: dict) -> str:
+    """What the channel is about, in a few words, for the clip; the part in brackets (models, tight dresses...) left out:
+    Tủ Đồ Xinh's "gợi cảm vừa phải (váy ôm...)" got its clip blocked as unsafe, 2026-12-16."""
     text = str(cfg.get("description") or cfg.get("niche") or "").strip()
-    first = text.split(".")[0].split(":")[-1].strip()[:160]
+    first = re.sub(r"\s*\([^)]*\)", "", text.split(".")[0].split(":")[-1]).strip()[:160]
     return f" ({first})" if first else ""
 
 
 def clip_words(cid: int, ref: str) -> str:
+    # outro_motion (channel setting): the owner's own action for the figure, in place of the default tap
+    # the channel's own description is left out: Tủ Đồ Xinh's ("người mẫu… gợi cảm vừa phải, váy ôm") got its clip
+    # blocked by Flow as "a minor in an unsafe context", 2026-12-16; the name and the art say enough
     cfg = db.get_channel(cid)["config"]
     return (f"@{ref} is the channel's own art: use it only as the reference for the style and the figure, not as the "
             f"first frame; draw a new full-frame scene. Make a {CLIP_SECS}-second vertical 9:16 animated ending for the "
-            f"channel \"{name_of(cid)}\"{_about(cfg)} in exactly this art style, colours and line work, with its main figure (its "
-            "character, animal or emblem; when it is only a title or a logo, a cute figure that fits the channel). The "
-            "figure smiles at the viewer and happily taps a big glossy red rounded subscribe button with a white "
-            "play-triangle icon on it; the button sinks in and turns grey, a small golden bell beside it rings and swings, "
-            "little sparkles pop; then the figure points down toward the bottom left corner. A simple background in the "
+            f"channel \"{name_of(cid)}\" in exactly this art style, colours and line work, with its main figure (its "
+            "character, animal or emblem; when it is only a title or a logo, a cute mascot animal or object that fits the "
+            "channel; never a child or a young-looking person, nothing suggestive). "
+            + (str(cfg.get("outro_motion")).strip().rstrip(".") + ". " if str(cfg.get("outro_motion") or "").strip() else
+               "The figure smiles at the viewer and happily taps a big glossy red rounded subscribe button with a white "
+               "play-triangle icon on it; the button sinks in and turns grey, a small golden bell beside it rings and swings, "
+               "little sparkles pop; then the figure points down toward the bottom left corner. ")
+            + "A simple background in the "
             "picture's colours, the camera still. Sound: a soft click, a bell chime, light cheerful music; no speech, no "
             "voice, no words or letters anywhere in the picture.")
 
@@ -443,6 +452,7 @@ def make_clip(cid: int, log=lambda m: None, dry: bool = False) -> Path:
     words = f / "clip.txt"
     words.write_text(f"# duration: {CLIP_SECS}\n# aspect: 9:16\n{clip_words(cid, ref)}\n", encoding="utf-8")
     out = f / "clip.new.mp4"
+    out.with_suffix(".json").unlink(missing_ok=True)   # an old run's record showed its error for a new failure (2026-12-16)
     args = [str(flowdraw.tool_python()), str(flowdraw.tool_dir() / "animate.py"), url, str(pic), str(words), "--out", str(out),
             "--max-credits", str(CLIP_SECS * CREDITS_PER_SEC)] + (["--dry"] if dry else [])
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}

@@ -91,6 +91,7 @@ CHANNEL_DEFAULTS = {
     "series_groups": [],   # the "#" groups (line without its note) that are series on a channel that is not all series
     "series_off": [],   # groups the owner said are not series, though their line reads like one ("phim bộ", "tập 1-12")
     "crawl_series": False,  # sources are series ("#" group = one series): finish one before the next; one playlist each
+    "crawl_filter": False,  # crawl only source videos whose title/caption fits the niche, never sales clips (vietsub.fits_niche)
     "crawl_max_minutes": 20,  # skip source videos longer than this
     "credit_text": "",  # "" = "<Source in the subtitle language>: {uploader} ({platform})"  # shown on the video and in the description
     "book_episodes": 0,  # book channels: how many episodes to plan (0 = the AI decides)
@@ -180,6 +181,7 @@ CHANNEL_DEFAULTS = {
     "teaser_comment_text": "",  # its words ("" = the default thanks + link); {link} = the full episode
     "short_outro": True,  # Shorts end with the channel's approved subscribe ending (app/outro.py), once there is one
     "short_outro_text": "",  # what the voice says over it ("" = "Đăng ký kênh <name> để xem ..." with a reason)
+    "outro_motion": "",  # the owner's own action for the ending's figure on Flow ("" = it taps the subscribe button)
     "auto_reply": "off",  # replies to comments: off | draft (AI writes, the owner sends) | auto (posted by themselves)
     "reply_style": "",  # the owner's notes on how to answer viewers
     "reply_daily": 30,  # at most this many replies a day per channel (YouTube's daily allowance is shared with uploads)

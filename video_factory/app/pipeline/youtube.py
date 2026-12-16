@@ -70,10 +70,38 @@ def _redirect() -> str:
     return f"http://127.0.0.1:{config.get('port')}/api/youtube/callback"
 
 
-def auth_url(channel_id: int) -> str:
+WEB_BACK = "/api/auth/google/callback"   # the app's Google sign-in return, registered on the Web client
+
+
+def _web_client(origin: str) -> tuple[dict, str] | None:
+    """The Web OAuth client (Settings: google_login_client) and its return address on `origin`, when the owner opens the
+    app from another machine (its Tailscale name) and that address is registered: Google then comes back to this
+    machine through Tailscale, not to the other machine's own 127.0.0.1 (2026-12-16). Same Cloud project as the
+    Desktop client, so the YouTube API and consent screen are the same."""
+    from urllib.parse import urlsplit
+
+    host = (urlsplit(origin or "").hostname or "").lower()
+    if not host or host in ("127.0.0.1", "localhost", "::1"):
+        return None
+    try:
+        web = json.loads(config.get("google_login_client") or "{}").get("web") or {}
+    except (ValueError, AttributeError):
+        return None
+    back = origin.rstrip("/") + WEB_BACK
+    for url in (back, back.replace("http://", "https://", 1)):
+        if web.get("client_id") and url in (web.get("redirect_uris") or []):
+            return {"web": web}, url
+    return None
+
+
+def auth_url(channel_id: int, origin: str = "") -> str:
+    """Google's sign-in page for the channel. From this machine it comes back to 127.0.0.1 (Desktop client); from
+    another machine on the tailnet, to this machine's Tailscale address (Web client) when that is set up."""
     from google_auth_oauthlib.flow import Flow
 
-    flow = Flow.from_client_config(_client_config(), scopes=SCOPES + [ANALYTICS], redirect_uri=_redirect())   # Analytics too, for the channel's charts
+    web = _web_client(origin)
+    cfg, back = web or (_client_config(), _redirect())
+    flow = Flow.from_client_config(cfg, scopes=SCOPES + [ANALYTICS], redirect_uri=back)   # Analytics too, for the channel's charts
     url, state = flow.authorization_url(access_type="offline", prompt="consent", include_granted_scopes="true")
     _pending[state] = (channel_id, flow)
     return url
@@ -90,7 +118,7 @@ def finish_auth(state: str, code: str) -> str:
     yt = build("youtube", "v3", credentials=creds, cache_discovery=False)
     items = yt.channels().list(part="snippet", mine=True).execute().get("items", [])
     if not items:
-        raise YouTubeError("Tài khoản Google này chưa có kênh YouTube.")
+        raise YouTubeError("Tài khoản vừa chọn chưa có kênh YouTube. Khi Google hỏi chọn tài khoản/kênh, hãy chọn đúng KÊNH YouTube (tên kênh), không chọn tên tài khoản cá nhân.")
     db.set_channel_token(channel_id, creds.to_json(), items[0]["id"], items[0]["snippet"]["title"])
     return items[0]["snippet"]["title"]
 

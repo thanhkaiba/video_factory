@@ -109,3 +109,21 @@ def test_tag_is_never_doubled():
     cfg = {"title_tag": "[Vietsub]"}
     assert vietsub.tagged(cfg, "[Vietsub] [Vietsub] Du Học Sinh - Tập 5") == "[Vietsub] Du Học Sinh - Tập 5"
     assert vietsub.tagged(cfg, "Du Học Sinh") == "[Vietsub] Du Học Sinh"
+
+
+def test_series_name_ends_the_title():
+    from app.pipeline import vietsub
+    cfg = {"title_tag": "[Vietsub]"}
+    t = vietsub.tagged(cfg, "Bị Chu Nguyên Chương trói xuống núi - Tập 1", "Những năm tháng ta ở Đại Minh")
+    assert t == "[Vietsub] Bị Chu Nguyên Chương trói xuống núi - Tập 1 - Những năm tháng ta ở Đại Minh"
+    assert vietsub.tagged(cfg, t, "Những năm tháng ta ở Đại Minh") == t          # never twice
+    long = vietsub.tagged(cfg, "x" * 120, "Tên bộ")
+    assert len(long) <= 100 and long.endswith(" - Tên bộ")
+    assert vietsub.tagged(cfg, "Video lẻ", "") == "[Vietsub] Video lẻ"
+
+
+def test_series_name_only_for_series():
+    from app.pipeline import vietsub
+    cfg = {"sources": "# 布墨迹_ · Những năm tháng ta ở Đại Minh (phim bộ)\nhttps://www.douyin.com/video/1\n# Lẻ\nhttps://www.douyin.com/video/2"}
+    assert vietsub.series_name(cfg, {"url": "https://www.douyin.com/video/1"}) == "Những năm tháng ta ở Đại Minh"
+    assert vietsub.series_name(cfg, {"url": "https://www.douyin.com/video/2"}) == ""

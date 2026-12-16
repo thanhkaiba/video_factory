@@ -2273,8 +2273,9 @@ def redo_metadata(vid: int):
             if sb.get("vietsub"):  # a subtitle video has no script: write from the translated subtitles
                 subs = jobs.project_dir(vid) / "subs_vi.json"
                 pack = vietsub.write_meta(json.loads(subs.read_text(encoding="utf-8")) if subs.exists() else [], v["meta"].get("source") or {}, ch)
-                new = {"title": vietsub.tagged(ch["config"], pack.get("title", "")),
-                       "title_options": [vietsub.tagged(ch["config"], t) for t in pack.get("title_options") or []],
+                bo = vietsub.series_name(ch["config"], v["meta"].get("source") or {})
+                new = {"title": vietsub.tagged(ch["config"], pack.get("title", ""), bo),
+                       "title_options": [vietsub.tagged(ch["config"], t, bo) for t in pack.get("title_options") or []],
                        "description": str(pack.get("summary") or ""), "tags": pack.get("tags") or [], "hashtags": pack.get("hashtags") or []}
                 src = v["meta"].get("source") or {}
                 new["description"] += f"\n\n{vietsub.credit(src, ch['config'].get('credit_text') or '', pack.get('source_label') or '')}\n{pack.get('original_label') or 'Video gốc'}: {src.get('title', '')}\n{src.get('url', '')}\n\n{pack.get('rights_note') or ''}".rstrip()
@@ -3153,9 +3154,10 @@ def project_thumb(vid: int, path: str, w: int = 480):
 
 # --- YouTube ----------------------------------------------------------------
 @app.get("/api/youtube/connect/{cid}")
-def yt_connect(cid: int):
+def yt_connect(cid: int, request: Request):
     try:
-        return {"url": youtube.auth_url(cid)}
+        url = youtube.auth_url(cid, f"{request.url.scheme}://{request.headers.get('host')}")
+        return {"url": url, "direct": "redirect_uri=http%3A%2F%2F127.0.0.1" not in url}   # direct: comes back by itself
     except Exception as e:
         _fail(e)
 
@@ -3188,8 +3190,12 @@ def yt_callback(state: str = "", code: str = "", error: str = ""):
         msg = f"Đã kết nối kênh YouTube: {title}. Bạn có thể đóng tab này."
     except Exception as e:
         msg = f"Kết nối thất bại: {e}"
+    try:   # what the last sign-in came to, for when the owner only saw a tab close (2026-12-16: two tries, no trace)
+        (config.DATA / "youtube_connect_last.json").write_text(json.dumps({"at": time.time(), "state": state[:8], "error": error, "msg": msg}, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
     msg = html.escape(msg)
-    return f"<meta charset='utf-8'><body style='font-family:sans-serif;padding:40px'><h3>{msg}</h3><script>setTimeout(()=>window.close(),2500)</script>"
+    return f"<meta charset='utf-8'><body style='font-family:sans-serif;padding:40px'><h3>{msg}</h3>" + ("<script>setTimeout(()=>window.close(),2500)</script>" if msg.startswith("Đã kết nối") else "")
 
 
 @app.post("/api/channels/{cid}/youtube/disconnect")
@@ -4493,6 +4499,8 @@ def auth_google(request: Request):
 def auth_google_back(request: Request, state: str = "", code: str = "", error: str = ""):
     from fastapi.responses import RedirectResponse
     import html as _html
+    if state in youtube._pending:   # a YouTube channel connected from another machine (same Web client, same return)
+        return HTMLResponse(yt_callback(state, code, error))
     if error or not code:
         return RedirectResponse("/#/login?err=" + urllib.parse.quote(error or "Đã huỷ đăng nhập."))
     try:

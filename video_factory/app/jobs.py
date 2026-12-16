@@ -743,13 +743,14 @@ def crawl(cid: int, limit: int | None = None, pick: str = "") -> dict:
 def _crawl(cid: int, limit: int | None = None, reserve=None, pick: str = "") -> dict:
     ch = db.get_channel(cid)
     cfg = ch["config"]
-    if not cfg.get("rights_ok"):
+    if not cfg.get("rights_ok") and cfg.get("content_type") != "audiostory":   # a story is retold (new voice, picture), as by its link
         raise RuntimeError("Kênh chưa xác nhận quyền đăng lại nội dung từ các nguồn này (Thiết lập kênh, mục Sub video nước ngoài).")
     urls = vietsub.source_urls(cfg)
     if not urls:
         raise RuntimeError("Kênh chưa có nguồn nào để quét. Thêm link kênh hoặc danh sách phát ở Thiết lập kênh.")
     want = max(1, min(20, int(limit or cfg.get("crawl_count") or 3)))
-    max_sec = float(cfg.get("crawl_max_minutes") or 0) * 60
+    # a story of an audio-story channel may run 50 minutes (its setting is a subtitle channel's, not shown there)
+    max_sec = 0 if cfg.get("content_type") == "audiostory" else float(cfg.get("crawl_max_minutes") or 0) * 60
     made = sorted(db.list_videos(cid), key=lambda v: v["id"])
     taken = {(v["meta"].get("source") or {}).get("key") for v in made}   # every video ever made from a source: never twice
     last = next((k for k in ((v["meta"].get("source") or {}).get("key") for v in reversed(made)) if k), "")
@@ -758,7 +759,7 @@ def _crawl(cid: int, limit: int | None = None, reserve=None, pick: str = "") -> 
         return {"added": [], "skipped_long": 0, "errors": [], "ids": [], "done_pick": True}
     urls = order or urls
     work = config.DATA / "tmp" / f"crawl_{cid}"
-    added, skipped, errors, ids = [], 0, [], []
+    added, skipped, errors, ids, off = [], 0, [], [], []
     for url in urls:
         if len(added) >= want:
             break
@@ -778,6 +779,16 @@ def _crawl(cid: int, limit: int | None = None, reserve=None, pick: str = "") -> 
             if max_sec and e.get("duration") and float(e["duration"]) > max_sec:
                 skipped += 1
                 continue
+            elsewhere, why = vietsub.creator_elsewhere(cfg, cid, e)   # the creator posts on FB/IG/YT too: a claim waits
+            if elsewhere:
+                off.append(f"{e.get('uploader')} có tài khoản FB/IG/YouTube (dễ bị bản quyền): {why}")
+                taken.add(key)
+                continue
+            fits, why = vietsub.fits_niche(cfg, cid, e)   # off-topic or a sales clip: never made (asked once per video)
+            if not fits:
+                off.append(f"{(e.get('title') or e['url'])[:60]}: {why}")
+                taken.add(key)
+                continue
             if reserve is not None and not reserve(key):
                 taken.add(key)  # another machine has (or is making) this one
                 continue
@@ -791,7 +802,7 @@ def _crawl(cid: int, limit: int | None = None, reserve=None, pick: str = "") -> 
             if len(added) >= want:
                 break
     shutil.rmtree(work, ignore_errors=True)
-    return {"added": added, "skipped_long": skipped, "errors": errors, "ids": ids}
+    return {"added": added, "skipped_long": skipped, "errors": errors, "ids": ids, "skipped_off": off}
 
 
 _fetching: dict[int, threading.Event] = {}   # queued subtitle videos whose source is being downloaded ahead
@@ -958,7 +969,7 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
         # the source, no original title, no notes
         desc = "\n\n".join(p for p in (sb.get("summary", ""), credit_line) if p)
         meta = {**db.get_video(vid)["meta"], "description": meta.get("description") or desc, "tags": meta.get("tags") or sb.get("tags", [])}
-        db.update_video(vid, title=v["title"] or vietsub.tagged(cfg, sb["title"]), meta=meta)
+        db.update_video(vid, title=v["title"] or vietsub.tagged(cfg, sb["title"], vietsub.series_name(cfg, v["meta"].get("source") or source)), meta=meta)
 
     # 4. thumbnail from a frame of the video
     stage("thumbnail", 0.70)
@@ -1033,7 +1044,7 @@ def _run_audiostory(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None
         stage("download", 0.01)
         log(f"Tải truyện từ link gốc: {source['url']}")
         part = proj / "source.dl.mp4"
-        info = vietsub.download(source["url"], part)
+        info = vietsub.download(source["url"], part, audio=True)   # only the story's sound is kept: the smallest file
         run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(part), "-vn", "-ac", "2", "-c:a", "libmp3lame", "-q:a", "2", str(audio)])
         part.unlink(missing_ok=True)
         source = {**source, **{k: val for k, val in info.items() if val and k not in source}}
@@ -5535,9 +5546,32 @@ def publish_facebook(vid: int, publish_at: str | None = None) -> None:
         db.log(vid, f"Đã đăng lên Facebook: {got['url']}")
         db.notify(vid, "published", f"Đã đăng lên Facebook: {v['title']}")
     except Exception as e:  # noqa: BLE001
+        from .pipeline import fb_guard
+
+        until = float(getattr(e, "until", 0) or 0) if isinstance(e, fb_guard.Refused) else 0.0
+        if until > time.time():   # the app's own daily limit for the Page: not a fault, it goes up by itself then
+            when = time.strftime("%H:%M %d/%m", time.localtime(until))
+            db.log(vid, f"Facebook: {str(e).removeprefix('Chưa làm: ')} Video sẽ tự đăng lên Trang lúc {when}.")
+            db.update_video(vid, meta={**db.get_video(vid)["meta"], "fb_later": until, "fb_later_at": publish_at, "fb_error": f"Chờ đến {when} sẽ tự đăng"})
+            db.notify(vid, "info", f"Facebook đủ lượt hôm nay, {when} tự đăng: {v['title']}")
+            return
         db.log(vid, f"Đăng Facebook lỗi: {e}")
         db.update_video(vid, meta={**db.get_video(vid)["meta"], "fb_error": str(e)[:300]})
         db.notify(vid, "error", f"Đăng Facebook lỗi: {v['title']}")
+
+
+def retry_facebook() -> int:
+    """Videos held back by the app's Facebook limit (fb_later): posted once their time has come."""
+    n = 0
+    for v in db.list_videos():
+        m = v["meta"]
+        due = float(m.get("fb_later") or 0)
+        if not due or due > time.time() or (m.get("fb") or {}).get("video_id") or v["status"] not in ("published", "scheduled", "review"):
+            continue
+        db.update_video(v["id"], meta={k: x for k, x in m.items() if k not in ("fb_later", "fb_later_at")})
+        publish_facebook(v["id"], m.get("fb_later_at"))
+        n += 1
+    return n
 
 
 def refresh_facebook(cid: int) -> int:
@@ -5761,6 +5795,10 @@ def _facebook_loop() -> None:
                 pass
             try:
                 retry_shorts()   # Shorts that failed: again when due
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                retry_facebook()   # Facebook posts held back by the Page's daily limit: up when it frees
             except Exception:  # noqa: BLE001
                 pass
             for ch in db.list_channels():
