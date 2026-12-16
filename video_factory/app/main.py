@@ -3406,6 +3406,14 @@ def outro_act(cid: int, what: str, body: dict | None = None):
     return outro.overview(cid)
 
 
+@app.post("/api/channels/{cid}/yt_verify_note")
+def yt_verify_note(cid: int, body: dict):
+    """The owner's note of how the channel's YouTube was verified (which phone number), kept with the channel."""
+    ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    db.save_channel(cid, ch["name"], {**ch["config"], "yt_verify_note": str(body.get("note") or "").strip()[:200]})
+    return {"ok": True}
+
+
 @app.post("/api/channels/{cid}/crawl/series")
 def crawl_series_mark(cid: int, body: dict):
     """One "#" group is a series or not ({"i": group index, "on": bool}): its episodes go into their own playlist."""

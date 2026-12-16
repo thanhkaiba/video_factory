@@ -181,7 +181,8 @@ CHANNEL_DEFAULTS = {
     "teaser_comment_text": "",  # its words ("" = the default thanks + link); {link} = the full episode
     "short_outro": True,  # Shorts end with the channel's approved subscribe ending (app/outro.py), once there is one
     "short_outro_text": "",  # what the voice says over it ("" = "Đăng ký kênh <name> để xem ..." with a reason)
-    "outro_motion": "",  # the owner's own action for the ending's figure on Flow ("" = it taps the subscribe button)
+    "outro_motion": "",
+    "yt_verify_note": "",  # the owner's own note: which phone number verified the channel's YouTube (shown on the overview)  # the owner's own action for the ending's figure on Flow ("" = it taps the subscribe button)
     "auto_reply": "off",  # replies to comments: off | draft (AI writes, the owner sends) | auto (posted by themselves)
     "reply_style": "",  # the owner's notes on how to answer viewers
     "reply_daily": 30,  # at most this many replies a day per channel (YouTube's daily allowance is shared with uploads)

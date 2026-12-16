@@ -96,7 +96,7 @@ def _with_api(cid: int) -> dict | None:
     from .pipeline import youtube
 
     yt = youtube._service(cid)
-    c = (yt.channels().list(part="snippet,statistics,contentDetails,brandingSettings", mine=True).execute().get("items") or [None])[0]
+    c = (yt.channels().list(part="snippet,statistics,contentDetails,brandingSettings,status", mine=True).execute().get("items") or [None])[0]
     if not c:
         return None
     if (c.get("snippet") or {}).get("title") and not ch.get("yt_remote"):   # renamed on YouTube: the app follows
@@ -124,7 +124,9 @@ def _with_api(cid: int) -> dict | None:
             "subs": None if st.get("hiddenSubscriberCount") else int(st.get("subscriberCount") or 0),
             "views": max(int(st.get("viewCount") or 0), sum(i["views"] for i in items)), "videos": int(st.get("videoCount") or 0),
             "avatar_url": (th.get("high") or th.get("medium") or th.get("default") or {}).get("url", ""),
-            "banner_url": ((c.get("brandingSettings") or {}).get("image") or {}).get("bannerExternalUrl", ""), "items": items, "how": "api"}
+            "banner_url": ((c.get("brandingSettings") or {}).get("image") or {}).get("bannerExternalUrl", ""), "items": items, "how": "api",
+            # "allowed" once the channel's phone is verified (long videos, own thumbnails); "eligible" = not yet
+            "long_uploads": (c.get("status") or {}).get("longUploadsStatus", "")}
 
 
 def _public(channel_id: str) -> dict:
@@ -203,7 +205,7 @@ def brief(cid: int) -> dict:
     if not d or d.get("views") is None:
         return {}
     items = d.get("items") or []
-    return {"views": d.get("views"), "subs": d.get("subs"), "today": gains(d).get("today"),
+    return {"views": d.get("views"), "subs": d.get("subs"), "today": gains(d).get("today"), "long_uploads": d.get("long_uploads", ""),
             "likes": sum(int(i.get("likes") or 0) for i in items) if items else d.get("likes"),
             "comments": sum(int(i.get("comments") or 0) for i in items) if items else d.get("comments")}
 
@@ -217,7 +219,7 @@ def view(cid: int) -> dict:
     month = today()[:7]
     pub = [i for i in items if (i.get("at") or "")[:7] == month]
     best = lambda xs: max(xs, key=lambda i: i.get("views", 0), default=None)   # noqa: E731
-    out = {k: d.get(k) for k in ("channel_id", "title", "handle", "subs", "subs_text", "views", "videos", "watch_h", "watch_h365", "d28", "at", "how", "api_error")}
+    out = {k: d.get(k) for k in ("channel_id", "title", "handle", "subs", "subs_text", "views", "videos", "watch_h", "watch_h365", "d28", "at", "how", "api_error", "long_uploads")}
     out.update(gains(d), avatar=f"/api/channels/{cid}/yt/avatar.jpg" if d.get("avatar") else d.get("avatar_url", ""),
                banner=f"/api/channels/{cid}/yt/banner.jpg" if d.get("banner") else d.get("banner_url", ""),
                shorts=[i for i in items if i.get("short")], longs=[i for i in items if not i.get("short")],

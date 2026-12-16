@@ -612,6 +612,8 @@ function drawSide() {
   const ch = route.page === "channel" ? curChannel() : null;
   if (route.page === "channel") {
     html += item("Tất cả kênh", "back", "#/home", false);
+    // many channels: jump straight to another one, on the same tab (owner 2026-12-16: the list was hard to manage)
+    if (myChannels().length > 1) html += `<label class="sr-only" for="side-switch">Chuyển kênh</label><select id="side-switch" class="side-switch">${chGroups().map(([g, cs]) => `<optgroup label="${esc(g)}">${cs.map((c) => `<option value="${c.id}" ${ch && c.id === ch.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</optgroup>`).join("")}</select>`;
     html += `<div class="chan"><span class="avatar" aria-hidden="true">${ch ? `<img src="/api/channels/${ch.id}/yt/avatar.jpg" alt="" width="44" height="44" onerror="this.remove()">` : ""}${esc((ch?.name || "+").slice(0, 1).toUpperCase())}</span><div><b class="chan-name">${esc(ch?.name || "Kênh mới")}${ch && !isAdmin() ? `<button type="button" class="chan-edit" aria-label="Đổi tên kênh" title="Đổi tên kênh">${icon("pencil")}</button>` : ""}</b><span class="muted">${ch ? esc(langLabel(ch.config.language)) : "Chưa lưu"}</span></div></div>`;
     if (ch) {
       const n = count(vidsOf(ch.id), "review", "script_review", "refs", "music", "gate");
@@ -624,16 +626,58 @@ function drawSide() {
     html += item(PAGES.queue, "list", "#/queue", route.page === "queue", need ? `<span class="badge warn">${need} chờ duyệt</span>` : busy ? `<span class="badge run">${busy} đang chạy</span>` : "");
     if (S.settings.machine_mode === "rent" || isAdmin()) html += '<div class="sec">Chung</div>' + item(PAGES.usage, "chart", "#/usage", route.page === "usage") + item(PAGES.cleanup, "broom", "#/cleanup", route.page === "cleanup") + item(PAGES.settings, "gear", "#/settings", route.page === "settings");
     else html += '<div class="sec">Máy này</div>' + (S.channels.length ? "" : item(PAGES.setup, "down", "#/setup", route.page === "setup", S.settings.setup_done ? "" : '<span class="badge run">chưa xong</span>')) + item(PAGES.system, "cpu", "#/system", route.page === "system") + item(PAGES.settings, "gear", "#/settings", route.page === "settings") + item(PAGES.selfheal, "heal", "#/selfheal", route.page === "selfheal");
-    if (myChannels().length) html += '<div class="sec">Kênh</div>' + myChannels().map((c) => { const n = count(vidsOf(c.id), "review", "script_review", "refs", "music", "gate"); return `<a href="${hashOf("channel", c.id)}" class="side-ch"><span class="side-ava" aria-hidden="true"><img src="/api/channels/${c.id}/yt/avatar.jpg" alt="" width="22" height="22" loading="lazy" onerror="this.remove()">${esc(c.name.slice(0, 1))}</span><span class="label">${esc(c.name)}</span>${n ? `<span class="badge warn">${n}</span>` : ""}</a>`; }).join("");
+    if (myChannels().length) html += sideChannels();
     }
   }
   html += S.ai_pause?.until
     ? `<button class="btn small primary side-q" onclick="resumeQueue()">${icon("play")}<span class="label">Chạy tiếp hàng đợi</span></button>`
     : busy ? `<button class="btn small side-q" onclick="pauseQueue()" title="Dừng video đang làm (giữ phần đã xong) để cập nhật app hoặc dùng máy cho việc khác">${icon("pause")}<span class="label">Tạm dừng hàng đợi</span></button>` : "";
+  const typing = document.activeElement?.id === "side-q";
   $("#side").innerHTML = html + (VFStudio.companion?.() || "");
+  if ($("#side-q")?.value) sideFilter();
+  if (typing) { const i = $("#side-q"); i?.focus(); i?.setSelectionRange(i.value.length, i.value.length); }
   $("#crumbs").innerHTML = route.page === "channel" ? `<a href="#/home">Tất cả kênh</a> <span>/</span> ${ch ? `<a href="${hashOf("channel", ch.id)}">${esc(ch.name)}</a>` : "Kênh mới"} <span>/</span> ${SUBS[route.sub]}` : isWorker() ? WORKER_PAGES[route.page] || "" : PAGES[route.page];
   document.title = (need ? `(${need}) ` : "") + "Khắm Studio";
 }
+// The channels by kind (stories, subtitles, the rest), each kind folded or open as the owner left it; a search box
+// once there are many; per channel its waiting count and what it still lacks (YouTube, Facebook, phone verification).
+const CH_KIND = { audiostory: "Truyện audio", story: "Truyện", book: "Truyện", vietsub: "Vietsub" };
+function chGroups() {
+  const by = {};
+  for (const c of myChannels()) (by[CH_KIND[c.config.content_type] || "Kênh khác"] ||= []).push(c);
+  const order = ["Truyện", "Truyện audio", "Vietsub", "Kênh khác"];
+  return Object.entries(by).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([g, cs]) => [g, cs.sort((a, b) => a.name.localeCompare(b.name, "vi"))]);
+}
+function sideChannels() {
+  const shut = JSON.parse(localStorage.getItem("side-shut") || "[]"), q = (sessionStorage.getItem("side-q") || "").toLowerCase();
+  const row = (c) => {
+    const n = count(vidsOf(c.id), "review", "script_review", "refs", "music", "gate");
+    const lack = [!c.yt_connected && "chưa nối YouTube", !c.fb?.connected && "chưa nối Facebook", c.yt_connected && c.yt?.long_uploads && c.yt.long_uploads !== "allowed" && "YouTube chưa xác minh SĐT"].filter(Boolean);
+    return `<a href="${hashOf("channel", c.id)}" class="side-ch" data-name="${esc(c.name.toLowerCase())}"><span class="side-ava" aria-hidden="true"><img src="/api/channels/${c.id}/yt/avatar.jpg" alt="" width="22" height="22" loading="lazy" onerror="this.remove()">${esc(c.name.slice(0, 1))}</span><span class="label">${esc(c.name)}</span>${lack.length ? `<span class="side-lack" title="${esc(lack.join(", "))}" aria-label="${esc(lack.join(", "))}">!</span>` : ""}${n ? `<span class="badge warn">${n}</span>` : ""}</a>`;
+  };
+  const search = myChannels().length > 6 ? `<input id="side-q" class="side-q-in" type="search" placeholder="Tìm kênh..." aria-label="Tìm kênh" value="${esc(q)}">` : "";
+  return '<div class="sec">Kênh</div>' + search + chGroups().map(([g, cs]) => {
+    const n = cs.reduce((a, c) => a + count(vidsOf(c.id), "review", "script_review", "refs", "music", "gate"), 0);
+    return `<details class="side-grp" data-g="${esc(g)}" ${shut.includes(g) && !q ? "" : "open"}><summary>${esc(g)} <span class="muted">${cs.length}</span>${n ? ` <span class="badge warn">${n}</span>` : ""}</summary>${cs.map(row).join("")}</details>`;
+  }).join("");
+}
+function sideFilter() {
+  const q = ($("#side-q")?.value || "").trim().toLowerCase();
+  sessionStorage.setItem("side-q", q);
+  document.querySelectorAll("#side .side-grp").forEach((d) => {
+    let any = 0;
+    d.querySelectorAll(".side-ch").forEach((a) => { const on = !q || a.dataset.name.includes(q); a.hidden = !on; any += on; });
+    d.hidden = !any; if (q && any) d.open = true;
+  });
+}
+$("#side").addEventListener("input", (e) => { if (e.target.id === "side-q") sideFilter(); });
+$("#side").addEventListener("change", (e) => { if (e.target.id === "side-switch") go("channel", +e.target.value, route.sub); });
+$("#side").addEventListener("toggle", (e) => {
+  const d = e.target.closest?.(".side-grp"); if (!d || $("#side-q")?.value) return;
+  const shut = new Set(JSON.parse(localStorage.getItem("side-shut") || "[]"));
+  d.open ? shut.delete(d.dataset.g) : shut.add(d.dataset.g);
+  localStorage.setItem("side-shut", JSON.stringify([...shut]));
+}, true);
 $("#side").onclick = (e) => { if (e.target.closest("a")) document.body.classList.remove("menu"); };
 // the channel's name is changed in place, from the pencil beside it
 $("#side").addEventListener("click", (e) => {
@@ -1371,7 +1415,8 @@ async function drawOverview(ch, light = false) {
     + row(OVI.eye, "Lượt xem tháng này", ovNum(y.month), { up: y.month > 0 })
     + (y.likes != null ? row(OVI.like, "Lượt thích", ovNum(y.likes)) : "")
     + (y.comments != null ? row(OVI.cmt, "Bình luận", ovNum(y.comments)) : "")
-    + `<div class="ov-m"><span class="ov-m-ic" aria-hidden="true">${OVI.yt}</span><span class="ov-m-l">Đăng tháng này</span><b class="ov-m-v">${posted(OVI.yt, "yt", mu.long || 0, "video")}${posted(OVI.sh, "sh", mu.short || 0, "short")}</b></div>`;
+    + `<div class="ov-m"><span class="ov-m-ic" aria-hidden="true">${OVI.yt}</span><span class="ov-m-l">Đăng tháng này</span><b class="ov-m-v">${posted(OVI.yt, "yt", mu.long || 0, "video")}${posted(OVI.sh, "sh", mu.short || 0, "short")}</b></div>`
+    + verifyRow(ch, y);
   const fbViews = onFb.reduce((a, v) => a + (+(v.meta.fb.stats?.views ?? v.meta.fb.views ?? 0) || 0), 0);
   const fbRows = fb ? (fb.followers != null ? row(OVI.user, "Người theo dõi", ovNum(fb.followers)) : "")
     + (fbViews ? row(OVI.eye, "Lượt xem video", ovNum(fbViews)) : "")
@@ -2099,6 +2144,24 @@ async function renderOutro(el, ch) {
   el.querySelectorAll("[data-ok]").forEach((b) => { b.onclick = () => go("ok", { step: b.dataset.ok, ok: true }); });
   el.querySelectorAll("[data-no]").forEach((b) => { b.onclick = () => go("ok", { step: b.dataset.no, ok: false }); });
   if (o.busy) setTimeout(() => { if (route.page === "channel" && route.sub === "outro" && route.cid === ch.id) renderOutro(el, ch); }, 5000);
+}
+
+// The channel's YouTube phone verification: YouTube's own answer (long videos and own thumbnails need it), and the
+// owner's note of which phone number did it, so it is remembered (2026-12-16).
+function verifyRow(ch, y) {
+  const st = y.long_uploads || "", note = ch.config.yt_verify_note || "";
+  const state = st === "allowed" ? '<b class="ov-m-v" style="color:var(--ok,#2a2)">Đã xác minh</b>'
+    : st ? '<b class="ov-m-v" style="color:var(--warn,#d80)">Chưa xác minh</b>' : '<b class="ov-m-v muted">Chưa rõ</b>';
+  const go = st && st !== "allowed" ? ' <a href="https://www.youtube.com/verify" target="_blank" rel="noopener" class="muted">xác minh</a>' : "";
+  return `<div class="ov-m"><span class="ov-m-ic" aria-hidden="true">${icon("ok")}</span><span class="ov-m-l">Xác minh SĐT</span>${state}</div>`
+    + `<div class="ov-m" style="flex-wrap:wrap"><span class="ov-m-ic" aria-hidden="true">${icon("pencil")}</span><span class="ov-m-l">Ghi chú xác minh</span>`
+    + `<span class="ov-m-v" style="display:flex;gap:6px;align-items:center;flex:1;justify-content:flex-end">${go}<input id="yt-vnote" value="${esc(note)}" placeholder="vd: SĐT 09xx… của anh A, 16/12" aria-label="Ghi chú xác minh YouTube" style="max-width:260px"><button class="btn small" type="button" onclick="saveVerifyNote(${ch.id})">Lưu</button></span></div>`;
+}
+function saveVerifyNote(cid) {
+  act(async () => {
+    await api(`/api/channels/${cid}/yt_verify_note`, "POST", { note: $("#yt-vnote").value });
+    const c = S.channels.find((x) => x.id === cid); if (c) c.config.yt_verify_note = $("#yt-vnote").value.trim();
+  }, "Đã lưu ghi chú xác minh.");
 }
 
 // ----------------------------------------------------------- Vietsub channel

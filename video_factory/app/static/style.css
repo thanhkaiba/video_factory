@@ -614,3 +614,12 @@ pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius
 .rvw-vthumb.on { border-color: #0a84ff; }
 .rvw-vthumb img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; border-radius: 2px; }
 .rvw-vthumb small { display: block; padding: 2px 4px; font-size: 11px; line-height: 1.2; }
+
+/* the channel list grouped by kind (2026-12-16) */
+#side .side-grp > summary { cursor: pointer; list-style: none; font-size: 12px; font-weight: 600; color: var(--text-2); padding: var(--s2) var(--s2) var(--s1); display: flex; gap: 6px; align-items: center; }
+#side .side-grp > summary::-webkit-details-marker { display: none; }
+#side .side-grp > summary::before { content: "▸"; font-size: 10px; transition: transform .15s; }
+#side .side-grp[open] > summary::before { transform: rotate(90deg); }
+#side .side-lack { margin-left: auto; width: 16px; height: 16px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--warn, #d80); color: #fff; flex: none; }
+#side .side-lack + .badge { margin-left: 4px; }
+#side .side-q-in, #side .side-switch { width: calc(100% - 2 * var(--s2)); margin: 2px var(--s2) var(--s2); padding: 6px 8px; font-size: 13px; }
