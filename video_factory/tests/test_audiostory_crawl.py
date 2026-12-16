@@ -60,3 +60,16 @@ def test_creator_found_elsewhere_is_kept_and_skipped(monkeypatch, tmp_path):
     assert vietsub.creator_elsewhere(cfg, 62, e)[0] and len(calls) == 1
     monkeypatch.setattr(vietsub.llm, "research", lambda *a, **k: ("Không thấy.\nVERDICT: NOT_FOUND", True))
     assert vietsub.creator_elsewhere(cfg, 62, {"uploader": "B"}) == (False, "Không thấy.")
+
+
+def test_same_story_under_another_link_or_inside_a_compilation():
+    from app.pipeline import audiostory as AS
+    a = [{"text": "从前有一只小兔子，它住在森林边上的一棵大树下面，每天早上都去河边喝水，"
+                  "有一天它遇到了一只迷路的小鸭子，小鸭子哭着说找不到妈妈了，小兔子决定帮它一起去找。"}]
+    b = [{"text": "很久以前，一个小女孩和她的奶奶住在山脚下，奶奶每天晚上给她讲故事，"
+                  "冬天下雪的时候，她们围着火炉烤红薯，窗外的风呼呼地吹，屋里却暖洋洋的。"}]
+    whole = [a[0], b[0]]
+    assert AS.same_story([{"text": a[0]["text"].replace("，", " ")}], {7: a})[0] == 7   # heard again, other commas
+    assert AS.same_story(a, {9: whole})[0] == 9      # inside an earlier compilation
+    assert AS.same_story(whole, {7: a})[0] == 7      # a compilation holding an earlier story
+    assert AS.same_story(b, {7: a}) is None

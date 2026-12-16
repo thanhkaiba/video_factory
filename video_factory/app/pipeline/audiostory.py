@@ -108,6 +108,31 @@ META_SCHEMA = {
 }
 
 
+def _grams(segments: list[dict], k: int = 6) -> set[str]:
+    """The story's words as overlapping k-character pieces, letters only (Whisper puts commas and spaces differently
+    each time it hears the same story)."""
+    t = re.sub(r"[\W_]+", "", "".join(str(s.get("text") or "") for s in segments)).lower()
+    return {t[i:i + k] for i in range(max(0, len(t) - k + 1))}
+
+
+def same_story(segments: list[dict], others: dict[int, list[dict]], share: float = 0.35) -> tuple[int, float] | None:
+    """The video an earlier one already told this story in (owner 2026-12-16: "không được trùng với truyện đã đăng"):
+    the same story under another Douyin link, a story inside an earlier compilation, or a compilation holding an earlier
+    story. (video id, how much of the shorter one is shared) or None."""
+    mine = _grams(segments)
+    if len(mine) < 50:
+        return None
+    best = None
+    for vid, segs in others.items():
+        theirs = _grams(segs)
+        if len(theirs) < 50:
+            continue
+        got = len(mine & theirs) / min(len(mine), len(theirs))
+        if got >= share and (best is None or got > best[1]):
+            best = (vid, got)
+    return best
+
+
 def _blocks(segments: list[dict], size: int = 2600) -> list[str]:
     out, cur = [], ""
     for s in segments:

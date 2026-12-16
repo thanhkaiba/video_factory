@@ -1067,6 +1067,19 @@ def _run_audiostory(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None
         seg_file.write_text(json.dumps(segs, ensure_ascii=False), encoding="utf-8")
         log(f"Nghe được {len(segs)} đoạn, {sum(len(s['text']) for s in segs)} chữ.")
     segs = json.loads(seg_file.read_text(encoding="utf-8"))
+    if not (proj / "story.json").exists():   # a story the channel already told (another link, or inside a compilation)
+        others = {}
+        for o in db.list_videos(v["channel_id"]):
+            f = project_dir(o["id"]) / "source_subs.json"
+            if o["id"] != vid and o["status"] != "cancelled" and f.exists():
+                try:
+                    others[o["id"]] = json.loads(f.read_text(encoding="utf-8"))
+                except ValueError:
+                    pass
+        dup = AS.same_story(segs, others)
+        if dup:
+            raise RuntimeError(f"Truyện này trùng với video #{dup[0]} kênh đã làm ({dup[1]:.0%} giống nhau): không làm lại. "
+                               "Lấy truyện tiếp theo ở trang Video.")
 
     # 2. the story in the channel's language, and its packaging
     stage("translate", 0.3)
