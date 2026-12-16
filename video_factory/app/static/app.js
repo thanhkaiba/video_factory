@@ -3504,6 +3504,7 @@ const CH_FIELDS = [
     F("source_speech", "Tiếng nhân vật gốc so với nhạc phim (%, chỉ khi giữ tiếng gốc trừ nhạc bản quyền; để trống = 100%)", "number"),
     F("music_bed", "Nhạc nền khi tắt hẳn tiếng gốc: tên thư mục trong data/music (vd upbeat, calm; để trống = không nhạc)"),
     F("music_bed_volume", "Âm lượng nhạc nền dưới giọng lồng (%, để trống = 12%)", "number"),
+    F("fb_music", "Nhạc riêng cho bản đăng Facebook: tên thư mục trong data/music_fb (nhạc Meta Sound Collection, chỉ được dùng trên Facebook/Instagram; thư mục con như cong-so, do-ngu, gym thì AI chọn theo video; để trống = như YouTube)"),
     F("source_lang", "Ngôn ngữ của video nguồn", "select", ":Tự nhận dạng|zh:Tiếng Trung|ru:Tiếng Nga|en:Tiếng Anh|ja:Tiếng Nhật|ko:Tiếng Hàn|th:Tiếng Thái|es:Tiếng Tây Ban Nha|fr:Tiếng Pháp|de:Tiếng Đức"),
     F("sub_lang", "Phụ đề dịch sang", "select", ":Theo ngôn ngữ của kênh|vi:Tiếng Việt|en:Tiếng Anh|id:Tiếng Indonesia|es:Tiếng Tây Ban Nha|pt:Tiếng Bồ Đào Nha|fr:Tiếng Pháp|de:Tiếng Đức|ja:Tiếng Nhật|zh:Tiếng Trung|ko:Tiếng Hàn|ru:Tiếng Nga|th:Tiếng Thái|ar:Tiếng Ả Rập|hi:Tiếng Hindi"),
     F("title_tag", "Nhãn đầu tiêu đề (trống = tự đặt như [Vietsub], [Eng Sub]; gõ - để bỏ)"),

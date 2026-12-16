@@ -5549,11 +5549,20 @@ def publish_facebook(vid: int, publish_at: str | None = None) -> None:
         return
     try:
         db.log(vid, "Đăng lên Trang Facebook...")
-        w, h, dur = vietsub.probe(proj / "final.mp4")
+        film, track = proj / "final.mp4", ""
+        try:   # the channel's Facebook-only music (Meta Sound Collection) under the voice, instead of YouTube's bed
+            from .pipeline import dub
+
+            film, track = dub.fb_cut(film, proj, ch["config"], f"{v['title']}\n{v['meta'].get('description') or ''}", vid, lambda m: db.log(vid, m))
+        except Exception as e:  # noqa: BLE001 - the video goes up with the YouTube sound rather than not at all
+            db.log(vid, f"Chưa làm được bản nhạc Facebook ({str(e)[:160]}): đăng với nhạc như YouTube.")
+        w, h, dur = vietsub.probe(film)
         if h > w and dur <= 90 and not publish_at:   # a vertical clip (Douyin, Shorts): a Reel, where the Page's short videos are watched
-            got = facebook.upload_reel(ch["id"], _going_up(vid, proj / "final.mp4", 90), f"{v['title']}\n\n{full_description(v['meta'])}", lambda m: db.log(vid, m))
+            got = facebook.upload_reel(ch["id"], _going_up(vid, film, 90), f"{v['title']}\n\n{full_description(v['meta'])}", lambda m: db.log(vid, m))
         else:
-            got = facebook.upload(ch["id"], _going_up(vid, proj / "final.mp4"), v["title"], full_description(v["meta"]), proj / "thumbnail.jpg", publish_at, lambda m: db.log(vid, m))
+            got = facebook.upload(ch["id"], _going_up(vid, film), v["title"], full_description(v["meta"]), proj / "thumbnail.jpg", publish_at, lambda m: db.log(vid, m))
+        if track:
+            got = {**got, "music": track}
         meta = {k: val for k, val in db.get_video(vid)["meta"].items() if k not in ("fb_error", "fb_tries")}
         db.update_video(vid, meta={**meta, "fb": got})
         db.log(vid, f"Đã đăng lên Facebook: {got['url']}")

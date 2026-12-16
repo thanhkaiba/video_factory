@@ -307,3 +307,85 @@ def build(project: Path, src: Path, segments: list[dict], lines: list[str], cfg:
     tick(1.0)
     (work / "spoken.json").write_text(json.dumps([text.get(k, "") for k in range(len(lines))], ensure_ascii=False), encoding="utf-8")
     return out, [text.get(k, lines[k] if k < len(lines) else "") for k in range(len(lines))]
+
+
+# ------------------------------------------------------------------ Facebook's own music (Meta Sound Collection)
+# Meta's Sound Collection is free to use, ads included, but only on Facebook and Instagram (owner 2026-12-16 wants its
+# livelier tracks on the Page). So the video posted to the Page gets its own sound: the same Vietnamese voice over a
+# track from data/music_fb (outside data/music, so a YouTube bed can never pick one), while YouTube keeps its own.
+def fb_library() -> Path:
+    return config.DATA / "music_fb"
+
+
+def fb_moods(cfg: dict) -> list[str]:
+    """The kinds the channel's Facebook music is sorted into (sub-folders of data/music_fb/<fb_music>), if any."""
+    root = fb_library() / str(cfg.get("fb_music") or "")
+    return sorted(d.name for d in root.iterdir() if d.is_dir() and any(_tracks(d))) if root.is_dir() else []
+
+
+def _tracks(folder: Path) -> list[Path]:
+    from .music import EXTS
+
+    return sorted(p for p in folder.rglob("*") if p.suffix.lower() in EXTS) if folder.is_dir() else []
+
+
+def fb_track(cfg: dict, about: str, seed: int, log=print) -> Path | None:
+    """The Facebook track for one video: with mood folders (công sở, đồ ngủ, gym...) the AI picks the folder that
+    fits the video's title and description, then one track in it by the video's number; without, any track."""
+    from .. import llm
+
+    root = fb_library() / str(cfg.get("fb_music") or "")
+    moods, pool = fb_moods(cfg), []
+    if len(moods) > 1:
+        try:
+            got = llm.ask("You pick background music for a short fashion/lifestyle video from a list of music folders.",
+                          f"The video:\n{about[:1500]}\n\nThe folders (their names say what the music is for):\n" + "\n".join(moods) +
+                          "\n\nAnswer with the one folder name that fits the video best.",
+                          {"type": "object", "properties": {"folder": {"type": "string", "enum": moods}}, "required": ["folder"]},
+                          role="reviewer", max_tokens=200)
+            pick = str(got.get("folder") or "")
+            pool = _tracks(root / pick) if pick in moods else []
+        except Exception as e:  # noqa: BLE001 - no answer: any track of the channel's
+            log(f"AI chưa chọn được loại nhạc Facebook ({str(e)[:100]}): lấy ngẫu nhiên.")
+    pool = pool or _tracks(root)
+    import random
+
+    return random.Random(seed).choice(pool) if pool else None
+
+
+def fb_cut(final: Path, project: Path, cfg: dict, about: str, seed: int, log=print) -> tuple[Path, str]:
+    """final.mp4 with Facebook's music under the voice instead of the YouTube bed: final.fb.mp4 (kept while it is
+    newer than final.mp4 and the voice). The video stream is copied, only the sound is mixed again. (final, "") when
+    the channel has no Facebook music, the video keeps its original sound (only a muted one has a bed to swap), the
+    voice track is gone, or the library is empty."""
+    from .tlrender import loudness
+
+    if not cfg.get("fb_music") or (cfg.get("source_audio") or "separate") != "mute":
+        return final, ""
+    voice = project / "dub" / "voice.wav"
+    if not (voice.exists() and final.exists()):
+        return final, ""
+    out = final.with_name(final.stem + ".fb.mp4")
+    note = out.with_suffix(".json")
+    if out.exists() and note.exists() and out.stat().st_mtime > max(final.stat().st_mtime, voice.stat().st_mtime):
+        return out, json.loads(note.read_text(encoding="utf-8")).get("track", "")
+    track = fb_track(cfg, about, seed, log)
+    if track is None:
+        log(f"Thư viện nhạc Facebook (data/music_fb/{cfg.get('fb_music')}) còn trống: Facebook dùng nhạc như YouTube.")
+        return final, ""
+    dur = vietsub.probe(final)[2]
+    work = project / "dub"
+    mix, wav = work / "fb_mix.wav", work / "fb_dub.wav"
+    run([_ff(), "-y", "-v", "error", "-i", str(voice), "-stream_loop", "-1", "-i", str(track), "-filter_complex",
+         f"[1:a]aresample={RATE},atrim=0:{dur:.3f},afade=t=in:d=1.5,afade=t=out:st={max(0.0, dur - 2.5):.3f}:d=2.5,"
+         f"volume={level(cfg, 'mute')}[b];[0:a]aresample={RATE}[v];[v][b]amix=inputs=2:duration=longest:normalize=0[a]",
+         "-map", "[a]", "-t", f"{dur:.3f}", "-ac", "2", "-c:a", "pcm_s16le", str(mix)])
+    loudness(mix, wav, -14.0)
+    tmp = final.with_name(final.stem + ".fb.tmp.mp4")
+    run([_ff(), "-y", "-v", "error", "-i", str(final), "-i", str(wav), "-map", "0:v", "-map", "1:a", "-c:v", "copy",
+         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-t", f"{dur:.3f}", "-movflags", "+faststart", str(tmp)])
+    tmp.replace(out)
+    mix.unlink(missing_ok=True)
+    note.write_text(json.dumps({"track": track.stem}, ensure_ascii=False), encoding="utf-8")
+    log(f"Bản đăng Facebook dùng nhạc của Meta: {track.stem}.")
+    return out, track.stem

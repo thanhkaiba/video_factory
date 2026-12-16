@@ -1,6 +1,13 @@
 """A Facebook hiccup ("There was a problem with uploading your video. Please try again.", mã 2) is tried again by
 itself, a few times; a refused token or a rejected video is not (#111, 2026-12-16)."""
-from app import jobs
+import pytest
+
+from app import db, jobs
+
+
+@pytest.fixture(autouse=True)
+def _db():
+    db.init()
 
 
 def test_transient():

@@ -4,6 +4,17 @@ from app import db, jobs
 from app.pipeline import fb_guard
 
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _db():
+    db.init()
+    for v in db.list_videos():   # held posts other tests left behind would be posted by retry_facebook here
+        if v["meta"].get("fb_later"):
+            db.update_video(v["id"], meta={k: x for k, x in v["meta"].items() if k != "fb_later"})
+
+
 def test_page_limit_waits_then_posts(monkeypatch, tmp_path):
     cid = db.save_channel(None, "FB later", {})
     vid = db.create_video(cid, "[Vietsub] Một video")

@@ -109,6 +109,7 @@ CHANNEL_DEFAULTS = {
     "source_volume": 0,  # % the original sound keeps under a dub (0 = the source_audio mode's own level)
     "source_speech": 100,  # % the original voices keep against the film's music when source_audio is "check" (100 = as in the film)
     "music_bed": "",  # source_audio mute: a data/music/<mood> folder whose royalty-free tracks play under the voice ("" = none)
+    "fb_music": "",  # source_audio mute: a data/music_fb/<name> folder of Meta Sound Collection tracks (Facebook/Instagram only) the Page's copy plays instead of music_bed; sub-folders = kinds the AI picks from ("" = same sound as YouTube)
     "music_bed_volume": 12,  # % that music bed keeps under the voice
     "music_claim": "mute",  # source_audio check: a copyrighted stretch of music is muted, or "replace"d by a data/music track
     "rights_ok": False,  # the owner confirms they may republish the videos of these sources
