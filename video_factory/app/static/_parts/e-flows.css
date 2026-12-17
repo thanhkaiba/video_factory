@@ -1,0 +1,80 @@
+/* e-flows: small layout for the usability flows — page heading, the channel's own menu inside the sidebar, "Tạo video" on channel cards and its channel chooser, the queue's search box, "Nâng cao" in the settings rail, required marks, machine tabs, "Chi tiết kỹ thuật", "Vùng nguy hiểm". */
+
+/* every page's real heading: one plain line above the page (the theme may restyle or visually hide .pg-h1) */
+.pg-h1 { margin:0 0 14px; font:900 1.35rem/1.2 var(--display, var(--font)); color:var(--text); overflow-wrap:anywhere; }
+
+/* sidebar: the open channel shows its own pages right under its name, hanging from a coloured line */
+#side a.side-open { font-weight:700; background:var(--surface-2); }
+#side .side-sub { display:grid; gap:2px; margin:2px 0 8px 17px; padding-left:8px; border-left:2px solid var(--primary); }
+#side .side-sub a { min-height:40px; font-size:.92em; }
+
+/* home: "✚ Tạo video" on each channel card, beside the machines that can run it */
+.mg-chan-foot { display:flex; align-items:center; justify-content:space-between; gap:8px 12px; flex-wrap:wrap; }
+.mg-chan-run { min-width:0; overflow-wrap:anywhere; }
+.mg-chan-new { flex:0 0 auto; min-height:40px; display:inline-flex; align-items:center; cursor:pointer; position:relative; z-index:2; }
+.mg-chan-new:focus-visible { outline:3px solid var(--primary); outline-offset:2px; }
+
+/* "Tạo video cho kênh nào?": a short list of channels over the page */
+.vf-pick { position:fixed; inset:0; z-index:9999; display:grid; place-items:center; padding:16px; background:rgba(0,0,0,.6); }
+.vf-pick-box { width:min(440px,100%); max-height:min(80dvh,560px); margin:0; display:flex; flex-direction:column; }
+.vf-pick-box .head { flex-wrap:nowrap; gap:10px; }
+.vf-pick-box [data-x] { flex:0 0 auto; min-width:40px; min-height:40px; }
+.vf-pick-list { display:grid; gap:8px; margin-top:12px; overflow:auto; padding:2px; }
+.vf-pick-list a { display:flex; align-items:center; gap:12px; min-height:56px; padding:8px 12px; border:2px solid var(--border); border-radius:10px; background:var(--surface-2); color:var(--text); text-decoration:none; }
+.vf-pick-list a:hover, .vf-pick-list a:focus-visible { border-color:var(--primary); background:var(--primary-soft); outline:none; }
+.vf-pick-name { flex:1; min-width:0; display:grid; }
+.vf-pick-name b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.vf-pick-name small { color:var(--text-2); font-size:.8rem; }
+
+/* queue: filter buttons and the search box share a row; a video waiting on a machine that is off says so */
+.jq-bar { display:flex; align-items:center; justify-content:space-between; gap:8px 12px; flex-wrap:wrap; margin-bottom:10px; }
+.jq-bar .tabs { margin-bottom:0; }
+.jq-bar .jq { flex:1 1 220px; max-width:340px; min-height:40px; }
+.jq-new { font-weight:700; }
+.job-off { margin-top:4px; font-size:.8rem; font-weight:700; color:var(--warning); }
+
+/* channel form: required marks, the field a save is missing, the idea finder inside "Cơ bản", "Nâng cao" in the rail */
+.req { color:var(--danger); font-weight:900; }
+.vf-miss, .vf-set input.vf-miss, .vf-set textarea.vf-miss { border-color:var(--danger); box-shadow:0 0 0 3px var(--danger-soft); }
+.vf-niche { margin-top:18px; padding:14px; border:2px dashed var(--primary); border-radius:12px; background:var(--surface-2); }
+.vf-niche > .head { display:flex; align-items:flex-start; justify-content:space-between; gap:8px 12px; flex-wrap:wrap; margin-bottom:8px; }
+.vf-niche h3 { font-size:1.02rem; }
+.vf-more { font-size:.8rem; color:var(--text-2); max-width:100%; }
+.vf-more > summary { font-weight:600; min-height:28px; }
+.vf-adv { margin-top:6px; padding-top:6px; border-top:2px dashed var(--border); }
+.vf-adv > summary { display:flex; align-items:center; gap:8px; min-height:40px; padding:0 10px; border-radius:8px; color:var(--text); list-style:none; }
+.vf-adv > summary::-webkit-details-marker { display:none; }
+.vf-adv > summary::before { content:"▸"; color:var(--primary); }
+.vf-adv[open] > summary::before { content:"▾"; }
+.vf-adv > summary:hover { background:var(--primary-soft); }
+.vf-adv > button { width:100%; margin-top:4px; }
+
+/* machines: the two parts of a machine's page, the folded technical details, the danger zone */
+.vf-mtabs { margin:14px 0; }
+.vf-mtabs button { min-height:40px; padding:6px 16px; font-size:.92rem; }
+.vf-tech { margin-top:12px; padding:8px 12px; border:1px dashed var(--border); border-radius:10px; font-size:.86rem; color:var(--text-2); }
+.vf-tech > summary { min-height:32px; display:flex; align-items:center; gap:6px; color:var(--text); }
+.vf-tech-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr)); gap:12px 18px; }
+.vf-tech-item { min-width:0; display:grid; gap:2px; align-content:start; overflow-wrap:anywhere; }
+.vf-tech-item b { color:var(--text); }
+.vf-tech-item > div[style] { min-width:0 !important; white-space:normal !important; }  /* the network lines carry an inline nowrap width */
+.vf-mtable td:first-child { white-space:nowrap; }
+.card.vf-danger { margin-top:28px; border-color:var(--danger); background:var(--danger-soft); }
+.card.vf-danger h2 { color:var(--danger); }
+
+@media (max-width:900px) {
+  /* the settings rail turns into a row of chips on small screens: "Nâng cao" takes its own line and its groups wrap under it */
+  .vf-set .studio-config-list { flex-wrap:wrap; overflow-x:visible; }
+  .vf-adv { flex:1 0 100%; }
+  .vf-adv > button { width:auto; display:inline-flex; margin:4px 4px 0 0; }
+}
+@media (max-width:760px) {
+  .pg-h1 { font-size:1.15rem; margin-bottom:10px; }
+  .jq-bar .jq { flex-basis:100%; max-width:none; }
+  .mg-chan-new { width:100%; justify-content:center; }
+  .vf-mtabs { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .vf-mtabs button { padding:6px 8px; }
+  .vf-mtable td:first-child { white-space:normal; }
+  .vf-pick { align-items:end; padding:10px; }
+  .vf-niche { padding:12px; }
+}

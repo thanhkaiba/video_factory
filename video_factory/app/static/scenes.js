@@ -15,7 +15,7 @@
   const mmss = (s) => { s = Math.max(0, Math.round(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
   const left = (t) => { const s = Math.max(0, Math.round(t - Date.now() / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
   const TABS = [["voice", "🎙 Giọng"], ["images", "🖼 Ảnh"], ["clips", "🎞 Clip"], ["sound", "🔊 Tiếng động"], ["final", "🎬 Bản cuối"]];
-  const FILTERS = [["all", "Tất cả"], ["clip", "Có clip"], ["marked", "Đã đánh dấu"], ["ai", "AI loại / giữ lỗi"], ["missing", "Chưa có"]];
+  const FILTERS = [["all", "Tất cả"], ["clip", "Có clip"], ["marked", "Đã đánh dấu"], ["ai", "AI loại / giữ lỗi"], ["stale", "Cần xem lại"], ["over", "Vượt số lần vẽ"], ["missing", "Chưa có"]];
   const W = (u, w) => u && u.replace(/([?&])w=\d+/, `$1w=${w}`);
   const srcset = (u) => `${W(u, 320)} 320w, ${W(u, 480)} 480w`;
   let S = null;   // {vid, step, data, cur, filter, timer, el, audio: [...]}
@@ -33,11 +33,16 @@
     else if (c.clip_rejects) p.push(`clip bị AI loại ${c.clip_rejects} lần rồi mới đạt`);
     return p.join(" · ");
   }
+  function budgetText(b) {
+    const n = Math.max(b.pictures, b.clips);
+    return `${b.kind[0].toUpperCase() + b.kind.slice(1)}: đã vẽ ${b.pictures} ảnh, ${b.clips} clip · hạn mức ${b.cap} lần`
+      + (b.over ? ` — đã quá ${n - b.cap} lần: vẽ thêm khó ra đúng, nên đổi cách (sửa mô tả, đổi khung hình, bớt người trong cảnh).` : "");
+  }
   const aiBad = (r) => !!(r.check && (r.check.kept != null || r.check.fault || r.check.clip_still || r.check.pic_rejects || r.check.clip_rejects));
   function shown() {
     const f = S.filter, rows = S.data.scenes;
     return rows.filter((r) => f === "all" ? true : f === "clip" ? !!(r.clip || r.clip_planned) : f === "marked" ? !!r.redo
-      : f === "ai" ? aiBad(r) : f === "missing" ? wanted(r) && !has(r) : true);
+      : f === "ai" ? aiBad(r) : f === "stale" ? !!r.stale : f === "over" ? !!r.budget?.over : f === "missing" ? wanted(r) && !has(r) : true);
   }
 
   // ------------------------------------------------------------------ the page
@@ -66,7 +71,7 @@
     try { d = await api(`/api/videos/${S.vid}/scenes?step=${S.step}`); }
     catch (e) { if (first) document.querySelector("#sc-stage").innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
     if (!document.querySelector("#sc-stage")) return;
-    const sig = JSON.stringify([d.gate, d.approved, d.status, d.scenes.map((r) => [r.picture?.at, r.clip?.at, r.voice?.at, r.sound?.at, r.redo?.at, r.check, r.clip_remaking])]);
+    const sig = JSON.stringify([d.gate, d.approved, d.status, d.scenes.map((r) => [r.picture?.at, r.clip?.at, r.voice?.at, r.sound?.at, r.redo?.at, r.check, r.clip_remaking, r.stale, r.budget])]);
     if (!first && sig === S.sig) return;
     const was = S.data;
     S.sig = sig; S.data = d;
@@ -99,13 +104,15 @@
 
   function drawList() {
     const rows = shown(), all = S.data.scenes;
-    const n = { all: all.length, clip: all.filter((r) => r.clip || r.clip_planned).length, marked: all.filter((r) => r.redo).length, ai: all.filter(aiBad).length, missing: all.filter((r) => wanted(r) && !has(r)).length };
+    const n = { all: all.length, clip: all.filter((r) => r.clip || r.clip_planned).length, marked: all.filter((r) => r.redo).length, ai: all.filter(aiBad).length, stale: all.filter((r) => r.stale).length, over: all.filter((r) => r.budget?.over).length, missing: all.filter((r) => wanted(r) && !has(r)).length };
     document.querySelectorAll("[data-n]").forEach((e) => { e.textContent = n[e.dataset.n] ? `(${n[e.dataset.n]})` : ""; });
     $list().innerHTML = rows.map((r) => {
       const pic = r.picture?.thumb;
       const tags = [r.clip ? '<span class="sc-tag">🎞</span>' : "", r.sound ? '<span class="sc-tag">🔊</span>' : "", r.redo ? '<span class="sc-tag bad">⚑ làm lại</span>' : "",
         aiBad(r) ? `<span class="sc-tag ${r.check.kept != null || r.check.clip_still ? "bad" : "warn"}" title="${esc(aiText(r.check))}">AI</span>` : "",
-        r.clip_remaking ? '<span class="sc-tag warn">đang làm lại</span>' : "", wanted(r) && !has(r) ? '<span class="sc-tag">chưa có</span>' : ""].join("");
+        r.clip_remaking ? '<span class="sc-tag warn">đang làm lại</span>' : "", wanted(r) && !has(r) ? '<span class="sc-tag">chưa có</span>' : "",
+        r.stale ? `<span class="sc-tag warn" title="${esc(r.stale.join(" · "))}">cần xem lại</span>` : "",
+        r.budget?.over ? `<span class="sc-tag bad" title="${esc(budgetText(r.budget))}">vượt ${r.budget.cap} lần</span>` : ""].join("");
       return `<li><button type="button" class="sc-item${r.i === S.cur ? " on" : ""}" data-i="${r.i}" aria-current="${r.i === S.cur}">
         ${pic ? `<img loading="lazy" decoding="async" alt="" width="160" height="90" src="${W(pic, 320)}" srcset="${srcset(pic)}" sizes="(max-width: 700px) 34vw, 160px">` : '<span class="sc-ph" aria-hidden="true"></span>'}
         <span class="sc-it"><b>Cảnh ${r.i + 1}</b>${r.who?.length ? ` · ${esc(r.who.join(", "))}` : ""}<span class="sc-txt">${esc(r.text)}</span><span class="sc-tags">${tags}</span></span></button></li>`;
@@ -153,6 +160,8 @@
       <p class="sc-said">${r.who?.length ? `<b>${esc(r.who.join(", "))}:</b> ` : '<i class="muted">Lời dẫn:</i> '}${esc(r.text)}</p>
       ${controls(r)}
       ${r.check ? `<p class="sc-ai">⚠ ${esc(aiText(r.check))}</p>` : ""}
+      ${r.stale ? `<p class="sc-ai">↻ Cần xem lại: ${esc(r.stale.join(" · "))}. App không tự làm lại — bạn đánh dấu nếu muốn.</p>` : ""}
+      ${r.budget ? `<p class="${r.budget.over ? "sc-ai" : "muted"}">${esc(budgetText(r.budget))}</p>` : ""}
       ${r.owner_note ? `<p class="sc-owner">💬 ${esc(r.owner_note)}</p>` : ""}
       ${markBox(r)}
       ${r.tech ? `<details class="sc-tech"><summary>Chi tiết kỹ thuật</summary>${r.tech.pic_why ? `<p><b>Lần cuối AI loại ảnh vì:</b> ${esc(r.tech.pic_why)}</p>` : ""}${r.tech.clip_why ? `<p><b>Lần cuối AI loại clip vì:</b> ${esc(r.tech.clip_why)}</p>` : ""}${r.tech.sound_words ? `<p><b>Tiếng động đạo diễn đặt:</b> ${esc(r.tech.sound_words)}</p>` : ""}</details>` : ""}`;

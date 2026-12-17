@@ -633,3 +633,18 @@ pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius
   .ov-m .ov-m-v { white-space: normal; overflow-wrap: anywhere; }
   #yt-vnote { max-width: none !important; flex: 1; min-width: 0; }
 }
+
+/* the channel's pictures and files, to download (2026-12-16) */
+#ov-assets .as-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.as-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.as-tile { margin: 0; border: 1px solid var(--border, #ddd3); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+.as-tile img, .as-tile video { width: 100%; height: 130px; object-fit: contain; background: repeating-conic-gradient(#8881 0 25%, transparent 0 50%) 0 0 / 16px 16px; display: block; }
+.as-tile figcaption { padding: 8px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.as-tile figcaption .muted { font-size: 11px; overflow-wrap: anywhere; }
+.as-tile figcaption .btn { align-self: flex-start; }
+.as-path { font-size: 11px; margin-top: 8px; overflow-wrap: anywhere; }
+button.linkish { background: none; border: 0; padding: 0; color: var(--link, var(--accent)); cursor: pointer; font: inherit; text-decoration: underline; }
+
+/* name and password sign-in (home network, 2026-12-16) */
+.login-pw { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; width: 100%; max-width: 280px; margin-inline: auto; }
+.login-pw input { padding: 9px 12px; font-size: 15px; }

@@ -324,7 +324,7 @@ def test_place_rules_are_the_places_own_and_only_one_of_its_props():
                            {"what": "low kitchen doorway", "x": 0, "y": 2, "w": 0.16, "d": 0.9, "h": 1.6, "z": 0, "divides": False},
                            {"what": "bare hanging bulb", "x": 9, "y": 7, "w": 0.12, "d": 0.12, "h": 0.15, "z": 2, "divides": False}]}
     got = flow_pack.place_rules(stall)
-    assert got == ("No asphalt road; the big banyan tree stays visible. Only one of each: one worn plank counter, "
+    assert got == ("Absent from every shot: asphalt road; the big banyan tree stays visible. Only one of each: one worn plank counter, "
                    "one black telephone.")
     # another place says nothing of the stall: no road, no banyan, no water
     office = {"never": "", "landmarks": [{"what": "scarred desk", "x": 2, "y": 3, "w": 1.4, "d": 0.7, "h": 0.8, "z": 0}]}
@@ -464,3 +464,16 @@ def test_stand_in_labels_in_the_movement_words_lose_their_article():
     si = {"village man in the queue": "Người làng 4", "middle-aged village man in the queue": "Người làng 2"}
     got = flow_pack.stand_ins_named("Ba Tu and the middle-aged village man in the queue stand still", si)
     assert got == "Ba Tu and Nguoi lang 2 stand still"
+
+
+def test_marks_never_leave_a_bracket_of_the_description_open():
+    got = flow_pack.marks("A thin old man. A scuffed olive-green pith helmet (a rigid rounded dome, worn low), thin grey "
+                          "hair showing at the temples under it. Faded khaki jacket.")
+    assert got.count("(") == got.count(")")
+    assert got.startswith("A scuffed olive-green pith helmet, thin grey hair")
+
+
+def test_a_person_out_of_this_shot_but_in_another_shot_of_the_clip_is_said_to_be_just_outside_it():
+    import inspect
+    src = inspect.getsource(flow_pack.plan)
+    assert "clip_framed" in src and "just outside this shot's frame" in src

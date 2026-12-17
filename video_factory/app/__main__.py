@@ -87,7 +87,8 @@ def main() -> None:
     from .main import app as asgi_app
 
     config.RUN_PORT = port   # told to the portal with the heartbeat: its link to this machine's screen uses it
-    uvicorn.run(asgi_app, host="127.0.0.1", port=port, log_level="warning")
+    # lan_access: other PCs on the home network open the app by this machine's IP, signed in (main._lan_client)
+    uvicorn.run(asgi_app, host="0.0.0.0" if config.get("lan_access") else "127.0.0.1", port=port, log_level="warning")
 
 
 if __name__ == "__main__":

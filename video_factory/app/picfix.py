@@ -15,7 +15,6 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-import numpy as np
 from PIL import Image, ImageEnhance, ImageFilter
 
 from . import config
@@ -45,6 +44,7 @@ def tone(src: Path, dst: Path, bright: float = 0.0, contrast: float = 1.0, sat: 
     if sat != 1:
         im = ImageEnhance.Color(im).enhance(sat)
     if warm:
+        import numpy as np
         a = np.asarray(im).astype(np.float32)
         a[..., 0] *= 1 + 0.12 * warm
         a[..., 1] *= 1 + 0.04 * warm
@@ -58,6 +58,7 @@ def recolor(src: Path, mask: Path, dst: Path, hue: float = 0.0, sat: float = 1.0
     """One region's colour: hue turned by `hue` degrees, colour scaled by `sat`, light by `light`; or, with `to`
     (#rrggbb), the region's hue and colour set to that colour's while its own light and shade stay (a shirt stays
     folded). The edge is feathered so it does not show."""
+    import numpy as np
     im = Image.open(src).convert("RGB")
     m = np.asarray(_mask(mask, im.size, grow=1, feather=2)).astype(np.float32)[..., None] / 255
     hsv = np.asarray(im.convert("HSV")).astype(np.float32)
@@ -120,3 +121,28 @@ def unmark(src: Path, dst: Path, size: tuple[int, int]) -> Path:
     if r.returncode:
         raise RuntimeError("ffmpeg delogo: " + r.stderr[-300:])
     return dst
+
+
+def unstar(im):
+    """Flow's corner sparkle taken off a picture of any size by reverse alpha blending (posts.find_mark / _fit, as
+    outro.unmark_clip does on clips): the picture under it comes back, not a blurred box (delogo left a smeared square
+    on Tập 6's banyan, 2026-12-17). Returns (picture, found)."""
+    import numpy as np
+    from PIL import ImageFilter
+
+    from . import posts
+    w, h = im.size
+    px = np.asarray(im.convert("RGB"), np.float32).copy()
+    at = posts.find_mark(im.convert("RGB"), "small", (w - w // 4, h - h // 3, w, h), .2)
+    got = posts._fit(px, at, range(24, 140, 4), (.3, .4, .45, .5, .55, .6, .65, .75), 6) if at else None
+    if not got:
+        return im, False
+    _, x0, y0, a = got
+    ah, aw = a.shape
+    q = (px[y0:y0 + ah, x0:x0 + aw] - 255 * a[..., None]) / (1 - a[..., None])
+    px[y0:y0 + ah, x0:x0 + aw] = np.clip(q, 0, 255)
+    out = Image.fromarray(px.round().astype(np.uint8))
+    ring = Image.fromarray((((a > 0) & (a < a.max() * .85)) * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(3))
+    out.paste(out.crop((x0, y0, x0 + aw, y0 + ah)).filter(ImageFilter.MedianFilter(3)), (x0, y0), ring)
+    return out, True
+

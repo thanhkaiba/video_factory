@@ -36,7 +36,11 @@ def start() -> None:
     PROFILE.mkdir(exist_ok=True)
     subprocess.Popen([CHROME, f"--user-data-dir={PROFILE}", f"--remote-debugging-port={PORT}",
                       "--remote-debugging-address=127.0.0.1", "--no-first-run", "--no-default-browser-check",
-                      "--window-size=1500,1000", HOME],
+                      "--window-size=1500,1000",
+                      # a covered or background window is not slowed down: the agent's price question and the
+                      # screenshots timed out behind another window (2026-12-17); takes effect the next time it starts
+                      "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+                      "--disable-background-timer-throttling", HOME],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x00000008)  # DETACHED
     for _ in range(40):
         if _up():

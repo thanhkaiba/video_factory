@@ -151,3 +151,4 @@ class FilmQuality(unittest.TestCase):
     def test_freeze_only_on_motion(self):
         found = {"freezes": [(1, 4), (6, 8)]}
         self.assertEqual(len(filmqa.freeze_warnings(found, [("clip", 5, 10)])), 1)
+

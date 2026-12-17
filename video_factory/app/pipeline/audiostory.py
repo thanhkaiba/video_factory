@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import json
+import zlib
 import math
 import random
 import re
@@ -257,9 +258,29 @@ def credits_left(key: str) -> int:
     return int(s.get("character_limit") or 0) - int(s.get("character_count") or 0)
 
 
-def parts_of(paras: list[str]) -> list[tuple[str, float]]:
+# Eleven v3/v4 read the tones right in long requests, and each new request may sound like another reader: the whole
+# story goes in as few requests as the model takes (v3 5,000 characters a request, v4 100,000)
+V3_PART_CHARS = 4500
+V4_PART_CHARS = 60000
+
+
+def parts_of(paras: list[str], v3: bool | int = False) -> list[tuple[str, float]]:
     """(text, pause after it) of each request: whole sentences of one paragraph, at most PART_CHARS together (a longer
-    sentence alone), the paragraph's last part followed by the longer pause."""
+    sentence alone), the paragraph's last part followed by the longer pause.
+    v3: whole paragraphs, joined up to V3_PART_CHARS (a blank line between them, where v3 pauses by itself): the owner
+    heard "two readers" when every short request was read anew (Đèn Dầu #111, 2026-12-16). Flash keeps short requests:
+    it slipped on tones in long ones (2026-12-13)."""
+    if v3:
+        limit = v3 if isinstance(v3, int) and not isinstance(v3, bool) else V3_PART_CHARS
+        out, cur = [], ""
+        for p in (x.strip() for x in paras if x and x.strip()):
+            if cur and len(cur) + 2 + len(p) > limit:
+                out.append((cur, GAP))
+                cur = ""
+            cur = f"{cur}\n\n{p}" if cur else p
+        if cur:
+            out.append((cur, GAP))
+        return out
     out: list[tuple[str, float]] = []
     for p in paras:
         cur = ""
@@ -281,7 +302,10 @@ def voice(paras: list[str], cfg: dict, folder: Path, log=print, tick=lambda f: N
     key = _eleven_key()
     model = str(cfg.get("audiostory_model") or DEFAULT_MODEL)
     vid = str(cfg.get("tts_voice") or DEFAULT_VOICE)
-    parts = parts_of(paras)
+    v3 = model.startswith("eleven_v3")
+    long = V4_PART_CHARS if model.startswith("eleven_v4") else V3_PART_CHARS if v3 else False
+    parts = parts_of(paras, long)
+    seed = zlib.crc32(str(folder.parent.name).encode()) % 4294967295   # one seed for the whole story: the same reading voice
     folder.mkdir(parents=True, exist_ok=True)
     todo = [k for k in range(len(parts)) if not (folder / f"{k:03d}.json").exists()]
     if todo:
@@ -295,12 +319,13 @@ def voice(paras: list[str], cfg: dict, folder: Path, log=print, tick=lambda f: N
         log(f"Đọc {len(todo)} phần bằng ElevenLabs ({model}), còn {left} credit, cần khoảng {need}.")
     for n, k in enumerate(todo):
         text, pause = parts[k]
-        body = {"text": text, "model_id": model, "language_code": cfg.get("language") or "vi",
-                "voice_settings": {"stability": 0.6, "similarity_boost": 0.8, "speed": float(cfg.get("audiostory_speed") or 0.9)}}
+        body = {"text": text, "model_id": model, "language_code": cfg.get("language") or "vi", "seed": seed,
+                # v3 knows three stabilities (0 creative, 0.5 natural, 1 robust): robust keeps one even narrator
+                "voice_settings": {"stability": 1.0 if v3 else 0.6, "similarity_boost": 0.8, "speed": float(cfg.get("audiostory_speed") or 0.9)}}
         req = urllib.request.Request(f"https://api.elevenlabs.io/v1/text-to-speech/{vid}/with-timestamps?output_format=pcm_24000",
                                      json.dumps(body, ensure_ascii=False).encode("utf-8"), {"xi-api-key": key, "Content-Type": "application/json"})
         try:
-            d = json.loads(urllib.request.urlopen(req, timeout=300).read())
+            d = json.loads(urllib.request.urlopen(req, timeout=900 if long else 300).read())
         except urllib.error.HTTPError as e:
             raise AudioStoryError(f"ElevenLabs từ chối phần {k + 1}: {e.read()[:300].decode('utf-8', 'replace')}") from e
         pcm = base64.b64decode(d["audio_base64"])
@@ -495,24 +520,45 @@ def render(proj: Path, log=print, music: Path | None = None) -> float:
 
 
 def thumbnail(bg: Path, lines: list[str], out: Path) -> None:
-    """The story's picture with its name large on the dark half."""
+    """The story's picture with its name large on the dark half, in the channel's quiet serif. Measured to fit the
+    right half (a long name ran off the edge), on a soft shade with a thin dark edge (cream letters sank into a light
+    picture; Antigravity review, 2026-12-17)."""
     from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
     im = Image.open(bg).convert("RGB").resize((1280, 720), Image.LANCZOS)
     font = next((f for f in ("C:/Windows/Fonts/pala.ttf", str(config.FONTS / "NotoSerif-Regular.ttf")) if Path(f).exists()), None)
     lines = [x.strip() for x in lines if x.strip()][:3] or [""]
-    size = 84 if max(len(x) for x in lines) <= 16 else 70 if max(len(x) for x in lines) <= 22 else 58
-    f = ImageFont.truetype(font, size) if font else ImageFont.load_default()
-    cx, y = 900, 360 - (len(lines) * (size + 18)) // 2
+    x0, x1 = 640, 1230   # the right half, short of the edge
+    d = ImageDraw.Draw(im)
+    size = 84
+    while True:
+        f = ImageFont.truetype(font, size) if font else ImageFont.load_default()
+        if max(d.textlength(x, font=f) for x in lines) <= x1 - x0:
+            break
+        long_ = max(range(len(lines)), key=lambda k: d.textlength(lines[k], font=f))
+        words = lines[long_].split()
+        if size <= 60 and len(lines) < 3 and len(words) >= 2:   # a long name goes on two lines before it gets small
+            cut = min(range(1, len(words)), key=lambda i: abs(len(" ".join(words[:i])) - len(" ".join(words[i:]))))
+            lines[long_:long_ + 1] = [" ".join(words[:cut]), " ".join(words[cut:])]
+            size = 84
+            continue
+        if size <= 36:
+            break
+        size -= 4
+    # a soft dark shade over the right half, so the letters read on a bright picture too
+    shade = Image.new("L", (256, 1), 0)
+    shade.putdata([int(150 * (x / 255) ** 1.4) for x in range(256)])
+    im.paste(Image.new("RGB", im.size, (8, 8, 16)), (0, 0), shade.resize(im.size))
+    cx, y = (x0 + x1) // 2, 360 - (len(lines) * (size + 18)) // 2
     glow = Image.new("L", im.size, 0)
     gd, d = ImageDraw.Draw(glow), ImageDraw.Draw(im)
     rows = []
     for ln in lines:
-        b = d.textbbox((0, 0), ln, font=f)
-        rows.append((cx - (b[2] - b[0]) // 2, y, ln))
+        w_ = d.textlength(ln, font=f)
+        rows.append((int(cx - w_ / 2), y, ln))
         gd.text(rows[-1][:2], ln, font=f, fill=150)
         y += size + 18
     im.paste(Image.new("RGB", im.size, (255, 190, 110)), (0, 0), glow.filter(ImageFilter.GaussianBlur(14)).point(lambda v: v // 3))
     for x, yy, ln in rows:
-        d.text((x, yy), ln, font=f, fill=(246, 230, 196))
+        d.text((x, yy), ln, font=f, fill=(246, 230, 196), stroke_width=max(2, size // 28), stroke_fill=(30, 20, 14))
     im.save(out, quality=92)

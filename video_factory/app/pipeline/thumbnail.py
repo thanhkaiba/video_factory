@@ -107,6 +107,66 @@ def accent_from(background: Path) -> str:
     return "#%02X%02X%02X" % (int(r * 255), int(g * 255), int(b * 255))
 
 
+def standout_accent(background: Path, accent: str) -> str:
+    """`accent` (taken from the picture by accent_from) kept when its colour is only a touch of the picture; when that
+    colour covers much of it (an orange fire, a red dress filling the frame) the highlight block sank into it at phone
+    size (Antigravity review, 2026-12-17): the opposite hue at the same strength is used then."""
+    import colorsys
+
+    c = (accent or "").lstrip("#")
+    if len(c) != 6:
+        return accent
+    try:
+        im = Image.open(background).convert("RGB")
+        im.thumbnail((96, 96))
+        px = list(im.getdata())
+    except Exception:  # noqa: BLE001
+        return accent
+    ah, al, as_ = colorsys.rgb_to_hls(*(int(c[i:i + 2], 16) / 255 for i in (0, 2, 4)))
+    near = 0
+    for r, g, b in px:
+        h_, l_, s_ = colorsys.rgb_to_hls(r / 255, g / 255, b / 255)
+        if s_ >= 0.28 and 0.15 <= l_ <= 0.85 and min(abs(h_ - ah), 1 - abs(h_ - ah)) < 0.06:
+            near += 1
+    if near / max(1, len(px)) <= STANDOUT_SHARE:
+        return accent
+    r, g, b = colorsys.hls_to_rgb((ah + 0.5) % 1.0, max(0.5, min(0.62, al)), max(0.75, as_))
+    return "#%02X%02X%02X" % (int(r * 255), int(g * 255), int(b * 255))
+
+
+STANDOUT_SHARE = 0.12   # the share of the picture in the accent's own hue above which the block would sink into it
+
+
+def highlight_spans(lines: list[str], highlight: str) -> list[tuple[int, int] | None]:
+    """Where the highlighted words sit in each line: (start, end) or None. A highlight the line break cut in two ("BÀ
+    MẸ / CHỒNG QUỲ" for "MẸ CHỒNG") lost its block (line.find gave -1): then each line's run of its words is boxed."""
+    if not highlight:
+        return [None] * len(lines)
+    whole = [((i, i + len(highlight)) if (i := ln.find(highlight)) >= 0 else None) for ln in lines]
+    if any(whole):
+        return whole
+    words = highlight.split()
+    if len(words) < 2:
+        return whole
+    out: list[tuple[int, int] | None] = []
+    for k, ln in enumerate(lines):
+        span = None
+        nxt = lines[k + 1] if k + 1 < len(lines) else ""
+        prv = lines[k - 1] if k > 0 else ""
+        for cut in range(1, len(words)):
+            head, tail = " ".join(words[:cut]), " ".join(words[cut:])
+            if ln.rstrip().endswith(head) and nxt.lstrip().startswith(tail):
+                i = ln.rstrip().rfind(head)
+                span = (i, i + len(head))
+                break
+            if ln.lstrip().startswith(tail) and prv.rstrip().endswith(head):
+                i = ln.find(tail)
+                span = (i, i + len(tail))
+                break
+        out.append(span)
+    return out
+
+
 PLATE_LIGHT = 100   # mean brightness (0-255) under the text above which white letters get a dark plate
 
 
@@ -114,7 +174,7 @@ def _plate(img: Image.Image, draw: ImageDraw.ImageDraw, pieces: list, font, stro
     """A dark rounded plate behind white text that still sits on a light picture after the shade: a screen recording,
     a white page, snow - the shade fades out there and white letters sink into the white (channel 57, 2026-12-14:
     "cùng màu nền, khó đọc"). The plate is the channel's outline colour when that is dark, else near black."""
-    boxes = [draw.textbbox((x, y), t, font=font, stroke_width=stroke) for x, y, t, _ in pieces if t.strip()]
+    boxes = [draw.textbbox((p[0], p[1]), p[2], font=p[4] if len(p) > 4 else font, stroke_width=stroke) for p in pieces if p[2].strip()]
     if not boxes:
         return
     x0, y0 = min(b[0] for b in boxes) - 2 * pad, min(b[1] for b in boxes) - pad
@@ -226,7 +286,9 @@ def compose(background: Path, out: Path, lines: list[str], highlight: str, lang:
     if (look or {}).get("style") == "poster":   # lines[0] = the film's name, highlight = its episode number
         img = _pop(img)
         name = next((ln.strip() for ln in lines if ln and ln.strip()), "")
-        where = poster(img, name, highlight, accent, (look or {}).get("outline") or "") if name else None
+        # the red "VIETSUB" tag only where the channel subtitles another film (look["tag"]; a home-made film has none)
+        where = poster(img, name, highlight, accent, (look or {}).get("outline") or "",
+                       tag=(look or {}).get("tag", "VIETSUB")) if name else None
         img.save(out, "JPEG", quality=93)
         return where
     if (look or {}).get("style") == "cute":
@@ -299,15 +361,30 @@ def compose(background: Path, out: Path, lines: list[str], highlight: str, lang:
     stroke = max(4, font.size // 11)  # outline so text reads at small sizes, thin enough to keep accent marks open
     shadow = max(5, font.size // 9)  # offset drop shadow for depth
     pad = max(6, font.size // 6)  # padding inside the highlight box
-    block_h = line_h * len(lines)
+    spans = highlight_spans(lines, highlight) if not (_choice == "ar") else [None] * len(lines)
+    # the line that carries the payoff is drawn bigger than the lead-in (as high-CTR thumbnails do): up to 1.35 times,
+    # as far as the box's width and height allow
+    fonts_ = [font] * len(lines)
+    heights = [line_h] * len(lines)
+    hero = [k for k, sp in enumerate(spans) if sp]
+    if len(lines) >= 2 and len(hero) == 1:
+        k = hero[0]
+        for z in (1.35, 1.25, 1.15):
+            f2 = _font(lang, int(font.size * z))
+            h2 = int(line_h * z)
+            if draw.textlength(lines[k], font=f2) <= box[2] and line_h * (len(lines) - 1) + h2 <= box[3] * 1.04:
+                fonts_[k], heights[k] = f2, h2
+                break
+    block_h = sum(heights)
     y = box[1] + (box[3] - block_h) // 2
     # Lay every piece out first, then paint in two passes: all highlight blocks, then all letters. Painted
     # line by line, the block of one line would cover the marks hanging under the line above (Ẹ, Ụ, Ộ...).
     pieces = []
     rtl = _choice == "ar"  # right-to-left: a line cut into pieces would be laid out in the wrong order
-    for line in lines:
-        idx = line.find(highlight) if highlight and not rtl else -1
-        segments = [(line, False)] if idx < 0 else [(line[:idx], False), (highlight, True), (line[idx + len(highlight):], False)]
+    for ln_no, line in enumerate(lines):
+        font = fonts_[ln_no]
+        sp = spans[ln_no] if not rtl else None
+        segments = [(line, False)] if not sp else [(line[:sp[0]], False), (line[sp[0]:sp[1]], True), (line[sp[1]:], False)]
         segments = [(t, b) for t, b in segments if t]
         # In scripts written without spaces (Thai, Chinese, Japanese, Korean) the block would touch its
         # neighbours: give it the same air a space gives it in Latin text.
@@ -317,12 +394,23 @@ def compose(background: Path, out: Path, lines: list[str], highlight: str, lang:
         x = box[0] + (box[2] - line_w) // 2 if centered else box[0] + box[2] - line_w if layout == "right" else box[0]
         for k, (text, boxed) in enumerate(segments):
             x += gaps[k]
-            pieces.append((x, y, text, boxed))
+            pieces.append((x, y, text, boxed, font))
             x += draw.textlength(text, font=font) + tails[k]
-        y += line_h
+        y += heights[ln_no]
+    font = fonts_[0]
     if text_fill.upper() in ("#FFFFFF", "#FFF"):
         _plate(img, draw, pieces, font, stroke, pad, shadow, (look or {}).get("outline") or "")
-    for x, y, text, boxed in pieces:
+    # a soft shadow under the plain words (a hard offset copy only, before): it lifts them off a busy picture
+    soft = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    sd_ = ImageDraw.Draw(soft)
+    for x, y, text, boxed, f_ in pieces:
+        if not boxed and text.strip() and text_fill.lstrip("#")[:2].upper() >= "80":
+            sd_.text((x + shadow // 2, y + shadow // 2), text, font=f_, fill=(0, 0, 0, 200), stroke_width=stroke + 2,
+                     stroke_fill=(0, 0, 0, 200))
+    soft = soft.filter(ImageFilter.GaussianBlur(max(3, shadow // 2)))
+    img.paste(Image.alpha_composite(img.convert("RGBA"), soft).convert("RGB"))
+    draw = ImageDraw.Draw(img)
+    for x, y, text, boxed, font in pieces:
         if boxed and text.strip():  # the highlighted words sit on a filled accent block (high-CTR look)
             lead_sp = draw.textlength(text[: len(text) - len(text.lstrip())], font=font)
             tw = draw.textlength(text.strip(), font=font)
@@ -330,7 +418,7 @@ def compose(background: Path, out: Path, lines: list[str], highlight: str, lang:
             x0 = x + lead_sp
             draw.rounded_rectangle([x0 - pad + shadow // 2, bt - pad // 3 + shadow // 2, x0 + tw + pad + shadow // 2, bb + pad // 3 + shadow // 2], radius=pad, fill="#000000")
             draw.rounded_rectangle([x0 - pad, bt - pad // 3, x0 + tw + pad, bb + pad // 3], radius=pad, fill=accent)
-    for x, y, text, boxed in pieces:
+    for x, y, text, boxed, font in pieces:
         if boxed:
             draw.text((x, y), text, font=font, fill="#111111")
         else:  # plain words: drop shadow for depth, outline for small sizes
@@ -340,7 +428,7 @@ def compose(background: Path, out: Path, lines: list[str], highlight: str, lang:
     img.save(out, "JPEG", quality=93)
     # where the ink really is (outline, shadow and highlight blocks included), as fractions of the frame: the layout
     # rules are measured on this, not on the box the text was asked to fill
-    boxes = [draw.textbbox((x, y), t, font=font, stroke_width=stroke) for x, y, t, _ in pieces if t.strip()]
+    boxes = [draw.textbbox((x, y), t, font=f_, stroke_width=stroke) for x, y, t, _, f_ in pieces if t.strip()]
     if not boxes:
         return None
     x0, y0 = min(b[0] for b in boxes) - pad, min(b[1] for b in boxes) - pad

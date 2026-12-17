@@ -73,3 +73,13 @@ def test_same_story_under_another_link_or_inside_a_compilation():
     assert AS.same_story(a, {9: whole})[0] == 9      # inside an earlier compilation
     assert AS.same_story(whole, {7: a})[0] == 7      # a compilation holding an earlier story
     assert AS.same_story(b, {7: a}) is None
+
+
+def test_v3_reads_whole_paragraphs_together():
+    """Eleven v3: few long requests (each new one may sound like another reader, Đèn Dầu #111); Flash keeps short ones."""
+    from app.pipeline import audiostory as AS
+    paras = ["Câu một. Câu hai." * 10, "Đoạn hai ngắn.", "x" * 4400]
+    v3 = AS.parts_of(paras, True)
+    assert len(v3) == 2 and v3[0][0].endswith("Đoạn hai ngắn.") and "\n\n" in v3[0][0]
+    assert len(AS.parts_of(paras, AS.V4_PART_CHARS)) == 1   # v4: the whole story in one request
+    assert len(AS.parts_of(paras)) > len(v3)

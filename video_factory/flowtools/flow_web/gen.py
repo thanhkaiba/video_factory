@@ -50,6 +50,47 @@ def save(download, dst) -> None:
         raise
 
 
+def _raise(page: Page) -> None:
+    """The tool's Chrome window put on top of the others (not focused): a covered window is throttled by Chrome, and
+    the price question went unseen until Flow cancelled it, and a screenshot timed out (2026-12-17, the owner working
+    in another window). Raised while a clip is being made only."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+        title = (page.title() or "").strip()
+        if not title:
+            return
+        u = ctypes.windll.user32
+        hits = []
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def cb(h, _):
+            buf = ctypes.create_unicode_buffer(512)
+            u.GetWindowTextW(h, buf, 512)
+            if u.IsWindowVisible(h) and buf.value.startswith(title):
+                hits.append(h)
+            return True
+        u.EnumWindows(cb, 0)
+        for h in hits:
+            if u.IsIconic(h):
+                u.ShowWindow(h, 9)   # SW_RESTORE
+            u.SetWindowPos(h, -1, 0, 0, 0, 0, 0x0013)   # HWND_TOPMOST, no move/size/activate
+            u.SetWindowPos(h, -2, 0, 0, 0, 0, 0x0013)   # back to normal order, still above the rest
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _shot(page: Page, path: str) -> None:
+    """A screenshot for the record only: a covered or minimised window times it out (2026-12-17: the clip was made
+    and paid for, and the timeout lost its download)."""
+    try:
+        page.screenshot(path=path, timeout=8000)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _read(f: Path) -> tuple[dict, str]:
     meta, body = {}, []
     for line in f.read_text(encoding="utf-8").splitlines():
@@ -135,6 +176,7 @@ def run(url: str, prompt_file: Path, out: Path, cap: int, dry: bool) -> dict:
             # a tab in the background is throttled by Chrome: the price question timed out before Approve was
             # pressed and the run hung (new account, 2026-12-16); in front it took a minute
             page.bring_to_front()
+            _raise(page)
             if not page.url.startswith(url):
                 page.goto(url, wait_until="domcontentloaded")
                 page.wait_for_timeout(7000)
@@ -147,7 +189,7 @@ def run(url: str, prompt_file: Path, out: Path, cap: int, dry: bool) -> dict:
             if any(n.endswith("?") for n in rec["linked"]):
                 rec["error"] = "có @ không tìm thấy trong menu: " + ", ".join(rec["linked"])
             if rec.get("error") or dry:
-                page.screenshot(path=str(out.with_suffix(".before.png")))
+                _shot(page, str(out.with_suffix(".before.png")))
                 rec["result"] = "dừng trước khi gửi" + ("" if rec.get("error") else " (dry)")
                 return rec
             before_text = _panel(page)
@@ -158,10 +200,21 @@ def run(url: str, prompt_file: Path, out: Path, cap: int, dry: bool) -> dict:
             anchor = prompt.strip()[-80:]   # the panel echoes the prompt; the question comes after it
             for _ in range(120):
                 page.wait_for_timeout(2000)
+                _raise(page)
                 text = _panel(page)
                 at = text.rfind(anchor)
                 tail = text[at:] if at >= 0 else ""
                 short = re.search(r"(?:requires|needs)\s+([\d,]+)\s+credits?,?\s+(?:and|but)\s+you have\s+([\d,]+)\s+credits?", tail, re.I)
+                # (2026-12-17 wording: "you currently have 5 credits remaining ..., which isn't enough"; or the clip is
+                # longer than the model makes: "supports video durations up to 10 seconds") - both stop at once
+                few = re.search(r"you (?:currently )?have\s+([\d,]+)\s+credits? remaining[^.]*isn.t enough", tail, re.I)
+                cap_s = re.search(r"supports video durations up to\s+(\d+)\s+seconds", tail, re.I)
+                if not short and (few or cap_s):
+                    rec["error"] = ((f"Flow hết credit: còn {few.group(1)}. " if few else "")
+                                    + (f"Model chỉ làm tối đa {cap_s.group(1)} giây một clip." if cap_s else "")).strip()
+                    rec["agent_said"] = tail[-400:]
+                    rec["result"] = "lỗi"
+                    return rec
                 if short:   # not enough credits: Flow says so instead of asking (2026-12-15); nothing is spent
                     rec["error"] = f"Flow hết credit: cần {short.group(1)}, còn {short.group(2)}"
                     rec["agent_said"] = tail[-400:]
@@ -189,7 +242,7 @@ def run(url: str, prompt_file: Path, out: Path, cap: int, dry: bool) -> dict:
         except Exception as e:  # noqa: BLE001
             rec["error"] = f"{type(e).__name__}: {str(e)[:300]}"
             rec["result"] = "lỗi"
-            page.screenshot(path=str(out.with_suffix(".fail.png")))
+            _shot(page, str(out.with_suffix(".fail.png")))
             return rec
         finally:
             rec["ended"] = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -244,6 +297,7 @@ def _await_video(page: Page, seen: set, out: Path, rec: dict, anchor: str) -> di
     deadline = time.time() + 20 * 60   # blocked Tủ Đồ Xinh's clip at once and the wait went on for 20 minutes)
     while time.time() < deadline:
         page.wait_for_timeout(10000)
+        _raise(page)
         new = [v for v in _videos(page) if v not in seen]
         if new:
             src = new[0]
@@ -258,7 +312,7 @@ def _await_video(page: Page, seen: set, out: Path, rec: dict, anchor: str) -> di
         if len(now) > len(blocked):
             rec["error"] = "Flow chặn video (đã hoàn credit): " + now[-1][:300]
             break
-    page.screenshot(path=str(out.with_suffix(".after.png")))
+    _shot(page, str(out.with_suffix(".after.png")))
     if src:
         back = page.url
         page.locator(f'img[alt="Generated video thumbnail"][src="{src}"]').first.click()

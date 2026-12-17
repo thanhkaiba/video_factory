@@ -1800,9 +1800,10 @@ DIALOGUE_DRAMA = (
     "character's mouth moves on it, while the narrator's voice reads the rest. So: (1) about TWO THIRDS of the running time is "
     "dialogue - the conflict, the secrets and who each person is come out in what they say to each other, in quarrels, "
     "hints, lies and silences, not in the narrator's explanations; (2) every spoken line is in quotation marks “...”, "
-    "one or two short sentences (under about 6 seconds aloud - each scene is one short cut of picture, about 3 "
-    "seconds; a longer speech is split at a sentence end into two scenes, each its own quoted line by the same "
-    "speaker, so the picture can cut to the listener between them), alone in its scene: a dialogue scene holds the quoted "
+    "one or two short sentences (at most 18-20 Vietnamese words, under about 6 seconds aloud - every Flow clip is "
+    "capped at 10 seconds and at most 2 Character faces, so split any longer speech at a sentence end into two "
+    "scenes, each its own quoted line by the same speaker, and keep conversations focused between 1-2 people on screen "
+    "at a time, cutting to the listener's reaction between lines), alone in its scene: a dialogue scene holds the quoted "
     "line and nothing else; (3) NEVER introduce a line with a speech tag (no 'Huệ nói:', 'bà hỏi:', 'Thảo đáp:', "
     "'chị gắt:') - the voice and the picture tell who speaks; `speakers` names the speaker of each quoted line; (4) "
     "the narrator speaks only where it is needed: a few lines at the opening that set the time, the place and the "
@@ -2883,8 +2884,19 @@ THUMB_KINDS = {
     "artifact": "one mysterious object in close-up, lit like a museum piece, that makes the viewer ask what it is",
     "map": "an aged map of the region with one area or route lit in a bright colour, no lettering on it",
 }
+# a story film's own kinds (a drama of everyday people, not a history lesson): the museum object, the map and the two
+# armies drew cold pictures nobody clicks for a village drama (Antigravity review, 2026-12-17)
+DRAMA_KINDS = {
+    "confront": "two of the film's people face to face in close-up with opposite emotions (one smug, one stunned or in "
+                "tears), the moment their quarrel turns",
+    "secret": "dramatic irony: one person in front, unaware, while behind them someone or something they must not see "
+              "is plainly visible to the viewer",
+    "evidence": "the key object of the story large and sharp close to the camera, with a shocked face behind it, softly "
+                "out of focus",
+    "face": THUMB_KINDS["face"],
+}
 THUMB_CONCEPTS_SCHEMA = {"type": "object", "properties": {"concepts": {"type": "array", "items": {"type": "object", "properties": {
-    "kind": {"type": "string", "enum": list(THUMB_KINDS)}, "prompt": {"type": "string"}, "lines": {"type": "array", "items": {"type": "string"}},
+    "kind": {"type": "string", "enum": list(dict.fromkeys([*THUMB_KINDS, *DRAMA_KINDS]))}, "prompt": {"type": "string"}, "lines": {"type": "array", "items": {"type": "string"}},
     "highlight": {"type": "string"}, "cast": {"type": "array", "items": {"type": "string"}}},
     "required": ["kind", "prompt", "lines", "highlight", "cast"], "additionalProperties": False}}}, "required": ["concepts"], "additionalProperties": False}
 
@@ -2901,6 +2913,11 @@ def _four_words(lines: list[str], unit: str) -> list[str]:
     return out
 
 
+def is_drama(cfg: dict, sb: dict) -> bool:
+    """A story film of the channel's own people (a dialogue drama, or a film drawn on Flow with a cast)."""
+    return bool(sb.get("cast")) and bool(cfg.get("dialogue_drama") or cfg.get("image_provider") == "flow")
+
+
 def thumbnail_concepts(ch: dict, sb: dict, recent: list[str] | None = None, log=print) -> list[dict]:
     """Three thumbnails of different kinds for one video (a studio shows options, then tests them): each with its own
     picture prompt and its own text of at most four words. `recent`: the kinds this channel's last thumbnails used,
@@ -2909,6 +2926,8 @@ def thumbnail_concepts(ch: dict, sb: dict, recent: list[str] | None = None, log=
     lang = languages.get(cfg.get("language") or "vi")
     past = bool(sb.get("period_look"))
     kinds = THUMB_KINDS if past else {k: v for k, v in THUMB_KINDS.items() if k not in ("map",)}
+    if is_drama(cfg, sb):
+        kinds = DRAMA_KINDS
     looks = "\n".join(f"- {c.get('name')}: {c.get('look')}" for c in sb.get("cast") or [])
     out = _ask(
         "You are the packaging lead of a YouTube channel. Design THREE thumbnail concepts for one video, each of a "

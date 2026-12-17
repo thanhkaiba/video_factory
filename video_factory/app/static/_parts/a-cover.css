@@ -1,0 +1,116 @@
+/* A · the cover (key visual) and the cast: every character framed by her face, never blown up past her real size, one shared ink + halftone + colour-wash treatment; the picker's gacha cards */
+
+/* ================================================================== the cover: a framed key visual, about half a screen tall */
+.kv.kv2 { --kd:#07040d; display:block; position:relative; height:clamp(390px,48vh,520px); min-height:0; margin:0 8px 40px 0; padding:0; border:3px solid var(--ink); border-radius:16px; background:var(--kd); color:#fff; box-shadow:8px 8px 0 var(--hard); overflow:hidden; overflow:clip; isolation:isolate; }
+.kv.kv2::before, .kv.kv2::after, .kv.kv2.framed::before, .kv.kv2.framed::after { content:none; }
+/* behind everything: the same picture, enlarged, blurred and tinted in her colour, so the edges are never empty */
+.kv2 .kv-bleed { position:absolute; inset:-14%; z-index:0; pointer-events:none; filter:blur(30px) saturate(1.4) brightness(.42);
+  background:var(--art) var(--fx,50%) var(--fy,20%)/cover no-repeat, radial-gradient(60% 90% at 70% 40%,color-mix(in srgb,var(--muse) 75%,transparent),transparent 75%), var(--kd); }
+.kv2 .kv-bleed::after { content:''; position:absolute; inset:0; background:linear-gradient(105deg,var(--kd) 20%,var(--muse) 78%); mix-blend-mode:color; opacity:.8; }
+/* two slashes of her colour and her name in giant outline letters, behind her */
+.kv2 .kv-deco { position:absolute; inset:0; z-index:1; pointer-events:none; }
+.kv2 .kv-sl { position:absolute; top:-20%; height:140%; transform:skewX(-18deg); }
+.kv2 .kv-sl-1 { left:55%; width:24%; background:linear-gradient(180deg,color-mix(in srgb,var(--muse) 85%,#fff),color-mix(in srgb,var(--muse) 35%,transparent)); opacity:.6; mix-blend-mode:screen; }
+.kv2 .kv-sl-2 { left:50.5%; width:9px; background:#fff; opacity:.92; box-shadow:0 0 22px 2px var(--muse), 22px 0 0 -3px color-mix(in srgb,var(--muse) 70%,#fff); }
+.kv2 .kv-kana { position:absolute; left:39%; top:50%; translate:0 -52%; font:900 clamp(170px,20vw,300px)/1 var(--jp); letter-spacing:-.07em; white-space:nowrap; color:transparent; -webkit-text-stroke:2px color-mix(in srgb,var(--muse) 50%,#fff); opacity:.55; }
+.kv2 .kv-tate { position:absolute; right:12px; top:14px; max-height:calc(100% - 150px); overflow:hidden; writing-mode:vertical-rl; font:900 1rem var(--jp); letter-spacing:.32em; color:#fff; text-shadow:0 0 10px var(--muse), 0 0 2px #000; }
+/* a render on a clear background: she stands free, her face always at the same spot, cut by the bottom edge like a poster */
+.kv2 .kv-fig { position:absolute; inset:0; z-index:2; margin:0; pointer-events:none; }
+.kv2.cut .kv-fig { filter:drop-shadow(0 0 1px #000) drop-shadow(0 12px 36px color-mix(in srgb,var(--muse) 60%,transparent)); }
+.kv2.cut .kv-fig img { position:absolute; left:71%; top:27%; display:block; width:auto; max-width:none; height:calc(var(--z,1.2) * 150%); max-height:var(--nh,none); transform:translate(calc(var(--fx,50%) * -1),calc(var(--fy,18%) * -1)); filter:contrast(1.1) saturate(1.18); }
+/* a picture with its own background: a slanted manga panel no wider than the picture itself */
+.kv2.framed .kv-fig { inset:0 7% 0 auto; width:min(47%,var(--nw,620px)); overflow:hidden; background:var(--kd); clip-path:polygon(15% 0,100% 0,85% 100%,0 100%); container-type:size; }
+.kv2.framed .kv-fig img { position:absolute; inset:0; display:block; width:100%; max-width:none; height:100%; object-fit:cover; object-position:var(--fx,50%) 18%; filter:contrast(1.1) saturate(1.18); }
+@supports (width:1cqw) {
+  .kv2.framed .kv-fig img { inset:auto; left:0; top:min(0px,calc(21cqh - var(--fyn,.18) * var(--ar,1.34) * 100cqw)); height:auto; object-fit:fill; }
+}
+.kv2.framed .kv-deco::after { content:''; position:absolute; top:0; bottom:0; right:calc(7% - 14px); width:min(47%,var(--nw,620px)); background:var(--muse); clip-path:polygon(15% 0,100% 0,85% 100%,0 100%); box-shadow:none; }
+.kv2.framed .kv-deco::before { content:''; position:absolute; top:0; bottom:0; right:calc(7% + 5px); width:min(47%,var(--nw,620px)); background:#fff; clip-path:polygon(15% 0,100% 0,85% 100%,0 100%); z-index:1; }
+/* over the art: her colour washed into the shadows, fine print dots, thin screen lines, grain; dark only at the corners and behind the words */
+.kv2 .kv-tone { position:absolute; inset:0; z-index:3; pointer-events:none;
+  background:repeating-linear-gradient(0deg,transparent 0 2px,#0000001c 2px 3px),
+    linear-gradient(90deg,#07040df0 0%,#07040dc4 22%,#07040d55 38%,transparent 52%),
+    radial-gradient(120% 130% at 70% 36%,transparent 46%,#07040dd0 100%); }
+.kv2 .kv-tone::before { content:''; position:absolute; inset:0; background:color-mix(in srgb,var(--muse) 24%,#06030c); mix-blend-mode:lighten; opacity:.3; }
+.kv2 .kv-tone::after { content:''; position:absolute; inset:0; opacity:.4; mix-blend-mode:soft-light; -webkit-mask-image:radial-gradient(75% 95% at var(--tx,71%) 30%,#0000 30%,#000 90%); mask-image:radial-gradient(75% 95% at var(--tx,71%) 30%,#0000 30%,#000 90%);
+  background-image:radial-gradient(#fff 1px,transparent 1.5px),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .6 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); background-size:5px 5px,160px 160px; }
+/* the words, on the left, with their own soft dark pool so they read over any picture */
+.kv2 .kv-copy { position:absolute; z-index:5; left:44px; right:auto; top:50%; bottom:auto; translate:0 -50%; max-width:46%; padding:0; display:grid; gap:16px; justify-items:start; background:none; }
+.kv2 .kv-copy::before { content:''; position:absolute; inset:-70px -150px -70px -80px; z-index:-1; pointer-events:none; background:radial-gradient(closest-side,#07040dd9 35%,#07040d8c 65%,transparent); }
+.kv2 .kv-tag { display:inline-flex; align-items:center; gap:8px; padding:4px 14px 4px 10px; background:var(--muse); color:#fff; font:900 .68rem var(--font); letter-spacing:.22em; transform:skewX(-12deg); box-shadow:4px 4px 0 #000; text-shadow:0 1px 2px #0009; }
+.kv2 .kv-tag b { padding-right:8px; border-right:2px solid #ffffff99; font:900 .8rem var(--jp); letter-spacing:.14em; }
+.kv.kv2 h1 { margin:0; color:#fff; font:800 clamp(2.2rem,3.9vw,3.7rem)/.98 var(--display); letter-spacing:-.02em; text-shadow:0 2px 0 #000, 0 6px 26px #000; }
+.kv.kv2 h1 em { font-style:normal; background:linear-gradient(100deg,#ff8fd0 5%,#b9a4ff 95%); -webkit-background-clip:text; background-clip:text; color:transparent; text-shadow:none; filter:drop-shadow(0 3px 0 #000b) drop-shadow(0 0 18px #ff8fd066); }
+/* her name plate, like a title card: stars and number, NAME, series and what she does here */
+.kv2 .kv-card { position:absolute; z-index:5; right:28px; bottom:74px; display:grid; gap:1px; max-width:min(330px,44%); padding:7px 22px 9px 16px; background:#fff; color:#100a1c; border-left:9px solid var(--muse); transform:skewX(-10deg); box-shadow:5px 5px 0 #000, 10px 10px 0 var(--muse); }
+.kv2 .kv-card > * { transform:skewX(10deg); transform-origin:left; }
+.kv2 .kv-rank { display:flex; align-items:center; gap:10px; font:900 .66rem var(--font); letter-spacing:.14em; }
+.kv2 .kv-rank b { color:#e5a50a; font-size:.74rem; } .kv2 .kv-rank i { font-style:normal; color:#6b5f78; }
+.kv2 .kv-card strong { font:800 1.55rem/1.02 var(--display); letter-spacing:-.01em; text-transform:uppercase; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.kv2 .kv-card small { font:700 .78rem/1.3 var(--font); color:#4a3f58; }
+/* ‹ ✦ Đổi nhân vật › */
+.kv2 .kv-switch { position:absolute; z-index:6; left:auto; right:26px; bottom:18px; display:flex; gap:6px; }
+.kv2 .kv-switch button { min-width:42px; height:42px; padding:0 12px; display:inline-flex; align-items:center; justify-content:center; gap:7px; border:2px solid #ffffffcc; border-radius:10px; background:#07040dcc; color:#fff; font:800 .95rem var(--font); cursor:pointer; box-shadow:3px 3px 0 #000; -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); transition:background .15s, transform .15s; }
+.kv2 .kv-switch button:hover { background:var(--muse); transform:translate(-1px,-1px); }
+.kv2 .kv-switch .kv-lbl { font-size:.84rem; letter-spacing:.02em; white-space:nowrap; }
+/* focus mode: calm — just the words on a quiet panel */
+:root[data-focus="true"] .kv2 .kv-fig, :root[data-focus="true"] .kv2 .kv-bleed, :root[data-focus="true"] .kv2 .kv-deco, :root[data-focus="true"] .kv2 .kv-tone { display:none; }
+:root[data-focus="true"] .kv.kv2 { height:clamp(280px,36vh,340px); }
+@media (max-width:1100px) { .kv2 .kv-copy { max-width:54%; left:30px; } .kv2.cut .kv-fig img { left:74%; } }
+/* phones: a tall poster — she fills it, face in the upper third; name plate up top, words and buttons at the bottom, all on one screen */
+@media (max-width:760px) {
+  .kv.kv2 { height:min(88vh,720px); height:min(calc(100svh - 84px),720px); min-height:500px; margin:-8px -12px 30px; border-width:3px 0; border-radius:0; box-shadow:0 6px 0 var(--hard); }
+  .kv2.cut .kv-fig img { left:50%; top:25%; height:calc(var(--z,1.2) * 84%); }
+  .kv2.framed .kv-fig { inset:0; width:auto; clip-path:none; container-type:normal; }
+  .kv2.framed .kv-fig img { inset:0; top:0; width:100%; height:100%; object-fit:cover; object-position:var(--fx,50%) 22%; }
+  .kv2.framed .kv-deco::before, .kv2.framed .kv-deco::after { content:none; }
+  .kv2 .kv-sl-1 { left:38%; width:44%; } .kv2 .kv-sl-2 { left:26%; width:7px; }
+  .kv2 .kv-kana { left:6%; top:34%; font-size:150px; } .kv2 .kv-tate { right:9px; top:86px; font-size:.9rem; max-height:38%; }
+  .kv2 .kv-tone { background:repeating-linear-gradient(0deg,transparent 0 2px,#0000001c 2px 3px),
+    linear-gradient(0deg,#07040d 0%,#07040df2 24%,#07040db0 40%,transparent 60%),
+    radial-gradient(130% 90% at 50% 30%,transparent 55%,#07040dbb 100%); }
+  .kv2 .kv-copy { left:16px; right:16px; top:auto; bottom:76px; translate:none; max-width:none; gap:12px; }
+  .kv2 .kv-tone::after { --tx:50%; }
+  .kv2 .kv-copy::before { content:none; } .kv2 .kv-tag { display:none; }
+  .kv.kv2 h1 { font-size:clamp(2rem,9vw,2.6rem); }
+  .kv2 .kv-actions { width:100%; }
+  .kv2 .kv-card { right:auto; left:14px; top:14px; bottom:auto; max-width:72%; padding:5px 16px 6px 11px; border-left-width:7px; box-shadow:4px 4px 0 #000, 7px 7px 0 var(--muse); }
+  .kv2 .kv-card strong { font-size:1.12rem; } .kv2 .kv-card small { font-size:.78rem; } .kv2 .kv-rank { font-size:.6rem; }
+  :root[data-focus="true"] .kv.kv2 { height:330px; min-height:0; } :root[data-focus="true"] .kv2 .kv-card { display:none; }
+  .kv2 .kv-switch { left:16px; right:16px; bottom:18px; } .kv2 .kv-switch .wf-pick { flex:1; } .kv2 .kv-switch button { min-width:46px; height:44px; }
+}
+
+/* ================================================================== the picker: gacha cards — gold-lined frame, her colour in the shadows, print dots, a tilt and a streak of light */
+.wf-picker .wf-grid { grid-template-columns:repeat(auto-fill,minmax(156px,1fr)); gap:18px 16px; padding:6px 8px 12px 4px; perspective:1100px; }
+.wf-grid > button[data-wf] { border:3px solid var(--ink); border-radius:10px; background:linear-gradient(170deg,var(--muse),#120a22 78%); box-shadow:4px 4px 0 var(--hard); transition:transform .2s cubic-bezier(.2,.8,.2,1), box-shadow .2s; transform-style:flat; }
+.wf-grid > button[data-wf] img { height:100%; filter:contrast(1.06) saturate(1.1); transition:transform .35s cubic-bezier(.2,.8,.2,1); }
+.wf-grid > button[data-wf]::before { content:''; position:absolute; inset:0; z-index:1; pointer-events:none; mix-blend-mode:lighten; opacity:.8;
+  background:radial-gradient(#ffffff26 1px,transparent 1.4px) 0 0/5px 5px, color-mix(in srgb,var(--muse) 30%,#06030c); }
+.wf-grid > button[data-wf]::after { content:''; position:absolute; inset:0; z-index:2; pointer-events:none; border-radius:6px;
+  box-shadow:inset 0 0 0 2px #ffd36e, inset 0 0 0 3px #00000080, inset 0 0 22px color-mix(in srgb,var(--muse) 65%,transparent);
+  background:linear-gradient(115deg,transparent 42%,#ffffff66 50%,transparent 58%) 130% 0/260% 100% no-repeat; transition:background-position .6s ease; }
+.wf-grid > button[data-wf]:hover, .wf-grid > button[data-wf]:focus-visible { transform:translate(-2px,-5px) rotateX(7deg) rotateY(-8deg) scale(1.03); box-shadow:10px 12px 0 var(--hard), 0 18px 34px color-mix(in srgb,var(--muse) 55%,transparent); z-index:1; }
+.wf-grid > button[data-wf]:hover::after, .wf-grid > button[data-wf]:focus-visible::after { background-position:-30% 0; }
+.wf-grid > button[data-wf]:hover img { transform:scale(1.07); }
+.wf-grid > button[data-wf] > span { z-index:3; padding:34px 10px 9px; background:linear-gradient(transparent,#0c0717f2 55%); }
+.wf-grid > button[data-wf] strong { font:800 1rem/1.1 var(--display); text-shadow:0 2px 0 #000; } .wf-grid > button[data-wf] small { font-size:.78rem; font-weight:600; color:#e9defa; opacity:1; }
+.wf-grid > button[data-wf] small::before { content:''; display:inline-block; width:12px; height:3px; margin-right:6px; vertical-align:middle; background:var(--muse); box-shadow:0 0 0 1px #ffffff55; }
+.wf-grid .wf-rar { position:absolute; z-index:3; left:8px; top:7px; display:flex; align-items:center; gap:6px; font:900 .62rem var(--font); letter-spacing:.08em; color:#ffd36e; text-shadow:0 1px 0 #000, 0 0 6px #000; }
+.wf-grid .wf-rar i { font-style:normal; color:#fff; opacity:.85; letter-spacing:.12em; }
+.wf-grid > button[data-wf] .wf-gif { top:26px; left:8px; z-index:3; }
+.wf-grid > button[data-wf] i[data-wf-del] { z-index:4; width:40px; height:40px; top:2px; right:2px; background:#000000cc; border:2px solid #ffffff99; }
+/* the one you have now: lit in her colour, with a ribbon */
+.wf-grid > button[data-wf][aria-pressed="true"] { outline:0; border-color:#fff; box-shadow:0 0 0 3px var(--muse), 0 0 26px 4px color-mix(in srgb,var(--muse) 70%,transparent), 7px 7px 0 3px var(--hard); }
+.wf-grid .wf-on { position:absolute; z-index:3; right:-3px; top:30px; padding:3px 12px 3px 10px; background:var(--muse); color:#fff; border:2px solid #fff; border-right:0; font:900 .7rem var(--font); font-style:normal; letter-spacing:.06em; transform:skewX(-10deg); box-shadow:-3px 3px 0 #000; text-shadow:0 1px 2px #000a; }
+@media (max-width:760px) {
+  .wf-picker { padding:16px; }
+  .wf-picker .wf-grid { grid-template-columns:repeat(auto-fill,minmax(128px,1fr)); gap:14px 12px; padding:4px 6px 10px 2px; }
+  .wf-grid > button[data-wf] small { font-size:.78rem; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .wf-grid > button[data-wf], .wf-grid > button[data-wf] img, .wf-grid > button[data-wf]::after, .kv2 .kv-switch button { transition:none; }
+  .wf-grid > button[data-wf]:hover, .wf-grid > button[data-wf]:focus-visible { transform:translate(-2px,-2px); }
+  .wf-grid > button[data-wf]:hover img { transform:none; } .wf-grid > button[data-wf]:hover::after, .wf-grid > button[data-wf]:focus-visible::after { background-position:130% 0; }
+}
+:root[data-focus="true"] .wf-grid > button[data-wf]:hover, :root[data-focus="true"] .wf-grid > button[data-wf]:focus-visible { transform:translate(-2px,-2px); }
+:root[data-focus="true"] .wf-grid > button[data-wf]:hover::after { background-position:130% 0; }

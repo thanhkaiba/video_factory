@@ -24,7 +24,7 @@ def test_a_queued_story_downloads_its_sound(monkeypatch, tmp_path):
     db.update_video(vid, meta={"source": {"url": "https://www.douyin.com/video/7600000000000000001", "key": "Douyin:7600000000000000001"}})
     ff = config.find_tool("ffmpeg")
 
-    def fake_download(url, out, tick=lambda n: None):
+    def fake_download(url, out, tick=lambda n: None, audio=False):
         run([ff, "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=64x64:d=2", "-f", "lavfi", "-i", "sine=f=440:d=2",
              "-shortest", "-c:v", "libx264", "-c:a", "aac", str(out)])
         return {"title": "睡前故事 02", "platform": "Douyin", "id": "7600000000000000001"}

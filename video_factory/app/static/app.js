@@ -1433,13 +1433,31 @@ async function drawOverview(ch, light = false) {
   const ya = $("#ov-yt-at"); if (ya && y.at) ya.textContent = `${ch.yt_connected ? "Đã kết nối · " : ""}cập nhật ${ago(y.at)}`;
   const fk = $("#ov-fb-kpis"); if (fk && fb) fk.innerHTML = fbRows;
   if (light) return;   // the 10-second tick: only the numbers, the rest (cards, lists, what was opened) stays
-  const vb = $("#ov-vids"); if (vb) vb.innerHTML = bests + shorts + longs;
+  const vb = $("#ov-vids"); if (vb) { vb.innerHTML = bests + shorts + longs + '<div class="card" id="ov-assets"></div>'; drawAssets(ch); }
   if ($("#bn-file")) $("#bn-file").onchange = (e) => { const f = e.target.files[0]; if (!f) return; const r = new FileReader();
     r.onload = () => act(async () => { const o = await api(`/api/channels/${ch.id}/banner`, "POST", { image: r.result }); toast(o.note); drawOverview(ch); }); r.readAsDataURL(f); };
   if ($("#bn-ai")) $("#bn-ai").onclick = () => bannerDraw(ch);
   if ($("#ov-more")) $("#ov-more").onclick = (e) => { const g = $("#ov-vids .ov-grid"); g.innerHTML = y.longs.map((i) => card(i)).join(""); e.target.remove(); };
   ovTick(ch);
 }
+// The channel's pictures and files (YouTube avatar and banner, logo, Facebook avatar and cover, the subscribe
+// ending), each to download for posting by hand; on the machine running the app, a button opens their folder.
+async function drawAssets(ch) {
+  const box = $("#ov-assets"); if (!box) return;
+  let d; try { d = await api(`/api/channels/${ch.id}/assets`); } catch (e) { box.remove(); return; }
+  const kb = (n) => n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+  const url = (f, dl) => `/api/channels/${ch.id}/asset/${f.area}/${encodeURIComponent(f.name)}?t=${f.at}${dl ? "&dl=1" : ""}`;
+  const tile = (f) => `<figure class="as-tile">${f.video ? `<video src="${url(f)}" preload="metadata" muted controls></video>` : `<a href="${url(f)}" target="_blank" rel="noopener"><img src="${url(f)}" alt="${esc(f.label)}" loading="lazy" decoding="async"></a>`}
+    <figcaption><b>${esc(f.label)}</b><span class="muted">${esc(f.name)} · ${kb(f.size)}</span><a class="btn small" href="${url(f, 1)}" download>${icon("down")} Tải</a></figcaption></figure>`;
+  const open = d.local ? `<button type="button" class="btn small" data-openfolder-cid="${ch.id}" data-area="brand">Mở thư mục ảnh Facebook</button><button type="button" class="btn small" data-openfolder-cid="${ch.id}" data-area="ch">Mở thư mục kênh</button>` : "";
+  box.innerHTML = `<div class="head"><h2>Ảnh & file của kênh</h2><div class="as-acts">${open}</div></div>`
+    + (d.files.length ? `<div class="as-grid">${d.files.map(tile).join("")}</div>` : '<p class="muted">Kênh này chưa có ảnh hay file nào trong app.</p>')
+    + `<p class="muted as-path">Trên máy chạy app: ${esc(d.folders.ch)} · ${esc(d.folders.brand)}</p>`;
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest?.("[data-openfolder-cid],[data-openfolder-vid]"); if (!b) return;
+  act(async () => { const o = await api("/api/open_folder", "POST", b.dataset.openfolderVid ? { vid: +b.dataset.openfolderVid } : { cid: +b.dataset.openfolderCid, area: b.dataset.area }); toast(`Đã mở ${o.folder}`); });
+});
 // the overview's numbers every 10 s, from what the app keeps (app/ytwatch.py reads YouTube in the background)
 function ovTick(ch) {
   clearInterval(window.ovTimer);
@@ -2155,7 +2173,15 @@ function verifyRow(ch, y) {
   const go = st && st !== "allowed" ? ' <a href="https://www.youtube.com/verify" target="_blank" rel="noopener" class="muted">xác minh</a>' : "";
   return `<div class="ov-m"><span class="ov-m-ic" aria-hidden="true">${icon("ok")}</span><span class="ov-m-l">Xác minh SĐT</span>${state}</div>`
     + `<div class="ov-m" style="flex-wrap:wrap"><span class="ov-m-ic" aria-hidden="true">${icon("pencil")}</span><span class="ov-m-l">Ghi chú xác minh</span>`
-    + `<span class="ov-m-v" style="display:flex;gap:6px;align-items:center;flex:1;justify-content:flex-end">${go}<input id="yt-vnote" value="${esc(note)}" placeholder="vd: SĐT 09xx… của anh A, 16/12" aria-label="Ghi chú xác minh YouTube" style="max-width:260px"><button class="btn small" type="button" onclick="saveVerifyNote(${ch.id})">Lưu</button></span></div>`;
+    + `<span class="ov-m-v" style="display:flex;gap:6px;align-items:center;flex:1;justify-content:flex-end">${go}<input id="yt-vnote" value="${esc(note)}" placeholder="vd: SĐT 09xx… của anh A, 16/12" aria-label="Ghi chú xác minh YouTube" style="max-width:260px"><button class="btn small" type="button" onclick="saveVerifyNote(${ch.id})">Lưu</button></span></div>`
+    + `<div class="ov-m" style="flex-wrap:wrap"><span class="ov-m-ic" aria-hidden="true">${OVI.user}</span><span class="ov-m-l">Email đăng ký kênh</span>`
+    + `<span class="ov-m-v" style="display:flex;gap:6px;align-items:center;flex:1;justify-content:flex-end"><input id="yt-vmail" type="email" value="${esc(ch.config.yt_account_email || "")}" placeholder="vd: tenkenh@gmail.com" aria-label="Email Google sở hữu kênh YouTube" style="max-width:260px"><button class="btn small" type="button" onclick="saveVerifyMail(${ch.id})">Lưu</button></span></div>`;
+}
+function saveVerifyMail(cid) {
+  act(async () => {
+    await api(`/api/channels/${cid}/yt_verify_note`, "POST", { email: $("#yt-vmail").value });
+    const c = S.channels.find((x) => x.id === cid); if (c) c.config.yt_account_email = $("#yt-vmail").value.trim();
+  }, "Đã lưu email của kênh.");
 }
 function saveVerifyNote(cid) {
   act(async () => {
@@ -3184,7 +3210,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
           ${v.has_video && !["running", "uploading", "queued"].includes(v.status) ? `<button class="btn fit" id="d-purge" title="Xoá file nặng để nhẹ ổ, giữ video trong danh sách">Dọn file</button>` : ""}<span></span></div>
         <div class="muted" style="margin-top:8px">${ch?.yt_connected ? `Đăng lên: <b>${esc(ch.yt_title || "")}</b>${ch.fb?.connected && ch.config.fb_publish !== false ? ` và Trang Facebook <b>${esc(ch.fb.page_name || "")}</b>` : ""} · chế độ <b>${esc(({ private: "Riêng tư (chỉ bạn xem được)", unlisted: "Không công khai (ai có link mới xem được)", public: "Công khai" })[ch.config.privacy] || ch.config.privacy)}</b>` : "Kênh chưa kết nối YouTube: mở trang của kênh và bấm Kết nối YouTube. Bạn vẫn có thể tải file final.mp4 về."}
           ${v.meta.delete_old && (v.meta.youtube_before?.length || v.meta.fb_before?.length) ? ` · <b style="color:var(--danger,#e5484d)">Đăng xong sẽ xoá bản cũ</b> (muốn giữ: bấm "Đăng lại" và chọn giữ)` : ""}
-          ${v.has_video ? ` · <a href="/files/${v.id}/final.mp4" download="video_${v.id}.mp4">Tải video</a> · <a href="/files/${v.id}/subs.srt" download>Tải phụ đề</a>` : ""}${v.has_thumb ? ` · <a href="/files/${v.id}/thumbnail.jpg" download="banner_${v.id}.jpg">Tải ảnh bìa</a>` : ""}</div>
+          ${v.has_video ? ` · <a href="/files/${v.id}/final.mp4" download="video_${v.id}.mp4">Tải video</a> · <a href="/files/${v.id}/subs.srt" download>Tải phụ đề</a>` : ""}${v.has_thumb ? ` · <a href="/files/${v.id}/thumbnail.jpg" download="banner_${v.id}.jpg">Tải ảnh bìa</a>` : ""}${(v.short_files || []).map((n, i) => ` · <a href="/files/${v.id}/${n}" download="short${i + 1}_${v.id}.mp4">Tải Short ${i + 1}</a>`).join("")} · <button type="button" class="linkish" data-openfolder-vid="${v.id}">Mở thư mục</button></div>
         ${costSummary(v.meta.cost, !isSub && !["review", "scheduled", "published"].includes(v.status))}
       </div>
       <details class="card dv-fold" data-fold="title"><summary class="dv-sum"><span>${uiArt("fold_title", "dv-art")}Tiêu đề &amp; mô tả</span></summary>
@@ -4133,8 +4159,10 @@ function renderAccounts() {
 // Cài đặt, the rest: how the app looks (colours, the anime look, the font) and the notifications
 // --- Google accounts: the sign-in screen, who is signed in, and the owner's page of accounts --------------------
 const isAdmin = () => S.me?.role === "admin";
+let _loginOpen = false;   // set before the await: two 401s at once opened two gates, the form read the hidden one
 async function loginScreen(info) {
-  if (document.querySelector(".login-gate")) return;
+  if (_loginOpen || document.querySelector(".login-gate")) return;
+  _loginOpen = true;
   info = info || await api("/api/auth/me").catch(() => ({}));
   const err = decodeURIComponent((/[?&]err=([^&]*)/.exec(location.hash) || [])[1] || "");
   const g = document.createElement("div"); g.className = "login-gate";
@@ -4142,6 +4170,15 @@ async function loginScreen(info) {
     <p class="muted">Đăng nhập bằng tài khoản Google đã được admin tổng cấp quyền.</p>
     ${err ? `<p class="login-err" role="alert">${esc(err)}</p>` : ""}
     ${info.client ? `<a class="btn primary login-go" href="/api/auth/google"><img src="https://cdn.simpleicons.org/google/ffffff" alt="" width="18" height="18">Đăng nhập bằng Google</a>` : '<p class="login-err">Máy này chưa có Google OAuth client. Mở app trên chính máy chủ và dán client ở Cài đặt › Tài khoản & quyền.</p>'}</div>`;
+  g.querySelector(".login-card").insertAdjacentHTML("beforeend", `<form class="login-pw" autocomplete="on"><p class="muted">Hoặc đăng nhập bằng tên và mật khẩu</p>
+      <label class="sr-only" for="lg-user">Tên đăng nhập</label><input id="lg-user" name="username" autocomplete="username" placeholder="Tên đăng nhập" required>
+      <label class="sr-only" for="lg-pw">Mật khẩu</label><input id="lg-pw" name="password" type="password" autocomplete="current-password" placeholder="Mật khẩu" required>
+      <button class="btn" type="submit">Đăng nhập</button><p class="login-err" id="lg-err" role="alert" hidden></p></form>`);
+  g.querySelector(".login-pw").onsubmit = async (e) => {
+    e.preventDefault(); const er = g.querySelector("#lg-err"); er.hidden = true;
+    try { await api("/api/auth/password", "POST", { user: g.querySelector("#lg-user").value, password: g.querySelector("#lg-pw").value }); location.replace("/"); }
+    catch (x) { er.textContent = x.message; er.hidden = false; }
+  };
   document.body.append(g);
 }
 async function signOut() { await api("/api/auth/logout", "POST", {}).catch(() => {}); location.replace("/"); }
@@ -4573,7 +4610,9 @@ function factoryRules(box, ch) {
 function drawPlaces(name) {
   flowApis();
   const apis = (S.api_providers?.image || []).filter((p) => p.key && apiReady(p)), gp = ["vast", "runpod"].find((id) => FLOW_PROVIDERS[id]?.on());
-  const L = [...(S.settings.machine_mode === "rent" || !localOn("image") ? [] : [["local", FLOW_PROVIDERS.local_image, "Máy này", "ComfyUI trên card của máy"]]),
+  // Google Flow first: it paints from the channel's own art, its name in the picture, for 0 credits (owner 2026-12-17)
+  const L = [["flow", null, "Google Flow", "Nano Banana · 0 credit · vẽ theo ảnh của kênh"],
+    ...(S.settings.machine_mode === "rent" || !localOn("image") ? [] : [["local", FLOW_PROVIDERS.local_image, "Máy này", "ComfyUI trên card của máy"]]),
     ...(gp ? [["rent", FLOW_PROVIDERS[gp], "GPU thuê", `${FLOW_PROVIDERS[gp].name} · vài phút khởi động`]] : []),
     ...apis.map((p) => { const [b, m] = p.label.split(" · "); return [p.id, FLOW_PROVIDERS["pk-" + p.key], m || b, `${m ? b + " · " : ""}${ptag(p)}`]; })];
   return { n: L.length, html: L.length ? `<div class="bn-places" role="radiogroup" aria-label="Máy vẽ">${L.map(([v, fp, t, sub], i) => `<label class="bn-place"><input type="radio" name="${name}" value="${esc(v)}" ${i ? "" : "checked"}>${fp ? flLogo(fp) : ""}<span><b>${esc(t)}</b><small>${esc(sub)}</small></span></label>`).join("")}</div>` : "" };
@@ -4587,13 +4626,14 @@ function bannerDraw(ch) {
     ${opts.length ? `<span class="eyebrow">Máy vẽ</span>${dp.html}`
       : note('Chưa có máy nào vẽ được: nối một API ảnh (Replicate...) hoặc GPU thuê ở <a href="#/settings">Cài đặt</a>.', "warn")}
     <label class="cast-f"><span>Muốn ảnh bìa thế nào <small class="muted">(không bắt buộc · để trống thì AI tự nghĩ theo chủ đề và phong cách kênh)</small></span><textarea id="bn-idea" rows="3" placeholder="Vd: làng quê Bắc Bộ thập niên 90, đồng lúa vàng, đống rơm, buổi chiều"></textarea></label>
+    <label class="cast-f"><span>Dòng chữ dưới tên kênh <small class="muted">(không bắt buộc · chỉ Google Flow vẽ chữ; tên kênh luôn có)</small></span><input id="bn-tag" maxlength="60" placeholder="Vd: Phim hoạt hình làng quê Việt"></label>
     <div class="row"><button type="button" class="btn primary fit" id="bn-go" ${opts.length ? "" : "disabled"}>Vẽ</button><span id="bn-st" class="muted"></span></div>
     <div id="bn-out"></div></div></form>`;
   d.showModal();
   let tid = "";
   $("#bn-go").onclick = () => act(async () => {
     const place = d.querySelector("[name=bn-place]:checked")?.value;
-    const r = await api(`/api/channels/${ch.id}/banner/draw`, "POST", { place, idea: $("#bn-idea").value.trim() }); tid = r.id;
+    const r = await api(`/api/channels/${ch.id}/banner/draw`, "POST", { place, idea: $("#bn-idea").value.trim(), tagline: $("#bn-tag").value.trim() }); tid = r.id;
     $("#bn-go").disabled = true; const t0 = Date.now();
     for (;;) {
       await new Promise((ok) => setTimeout(ok, 3000)); if (!d.open) return;

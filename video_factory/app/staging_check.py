@@ -16,8 +16,37 @@ import sys
 
 from . import config
 from .sets import _solid
-from .dreamina_pack import _base, _channel
+from .dreamina_pack import _ascii, _base, _channel, _fold_ascii
 from .flow_pack import SEAT, away_shot, _axes, dividers, features as _features, keeper_side, noun, stand_ins
+
+
+_EN_SHORT_WORDS = {"an", "in", "on", "at", "to", "by", "as", "or", "is", "it", "of", "up", "no", "so", "do", "go", "he", "me", "we"}
+_AN_FOLLOW_OK = {"at", "in", "on", "is", "and", "or", "inside", "outside", "under", "over", "alone", "only"}
+
+
+def _name_in_text(who_name: str, text: str) -> bool:
+    """Whole-word match for a character name (with or without Vietnamese diacritics) inside `text`, without mistaking
+    the English article 'An' ('An elderly keeper...', 'by an open shelf') for the Vietnamese name An / Ân."""
+    base = _base(who_name).strip()
+    if not base or not text:
+        return False
+    asc = _ascii(base).strip()
+    if asc.lower() in _EN_SHORT_WORDS:
+        # Must appear Capitalized in raw or ASCII-folded text, and if 'An' starts a clause before a vowel word, only allow prepositions/conjunctions
+        for hay in (text, _fold_ascii(text)):
+            for m in re.finditer(rf"(?<!\w){re.escape(asc)}(?!\w)", hay):
+                after = hay[m.end():]
+                at_clause_start = m.start() == 0 or bool(re.search(r"[.!?;:]\s*$", hay[:m.start()]))
+                if asc == "An" and at_clause_start:
+                    nxt = re.match(r"\s+([a-z]+)\b", after)
+                    if nxt and nxt.group(1)[0] in "aeiou" and nxt.group(1) not in _AN_FOLLOW_OK:
+                        continue
+                return True
+        return False
+    forms = {f for f in (base.lower(), asc.lower()) if f}
+    hay_raw, hay_asc = text.lower(), _fold_ascii(text).lower()
+    return any(re.search(rf"(?<!\w){re.escape(f)}(?!\w)", hay_raw)
+               or re.search(rf"(?<!\w){re.escape(f)}(?!\w)", hay_asc) for f in forms)
 
 
 def faults(sc: dict, plan: dict | None, stand_in: dict[str, str], looks: dict[str, str] | None = None,
@@ -28,27 +57,37 @@ def faults(sc: dict, plan: dict | None, stand_in: dict[str, str], looks: dict[st
     st = sc.get("staged") or {}
     present = [q for q in st.get("present") or [] if isinstance(q, dict) and isinstance(q.get("who"), str) and q["who"]]
     out: list[str] = []
-    # one person twice: two outfits of one Character, or two labels played by one villager
+    # one person twice: two outfits of one Character, two labels played by one villager, or duplicate entries
     seen: dict[str, str] = {}
     for q in present:
         who = q["who"]
         one = _base(stand_in.get(who, who))
-        if one in seen and seen[one] != who:
-            out.append(f"{one} is present twice, as '{seen[one]}' and '{who}'")
+        if one in seen:
+            out.append(f"{one} is present twice, as '{seen[one]}' and '{who}'" if seen[one] != who
+                       else f"{one} is present twice in the same scene")
         seen.setdefault(one, who)
     # two people on one spot (scenes 34-38: Lam and the old villager both at (7.3, 7.3))
     for k, q in enumerate(present):
         for r in present[k + 1:]:
-            if abs(float(q.get("x") or 0) - float(r.get("x") or 0)) < 0.25 and abs(float(q.get("y") or 0) - float(r.get("y") or 0)) < 0.25:
+            if abs(float(q.get("x") or 0) - float(r.get("x") or 0)) < 0.35 and abs(float(q.get("y") or 0) - float(r.get("y") or 0)) < 0.35:
                 out.append(f"{q['who']} and {r['who']} stand on the same spot ({float(q.get('x') or 0):.1f}, {float(q.get('y') or 0):.1f})")
-    # the shot's subject is not there (a re-stage once lost "Cường (áo trắng)" from his own close-up, scene 64)
+    # the shot's subject or over-shoulder person is not there (scene 64 lost "Cường (áo trắng)" from his close-up)
     on = str(st.get("on") or "")
+    over = str(st.get("over") or "")
     names = {_base(stand_in.get(q["who"], q["who"])) for q in present} | {_base(q["who"]) for q in present}
     if on and _base(stand_in.get(on, on)) not in names and not away_shot(sc, stand_in.get(on, on), [q["who"] for q in present]) and (
             "(" in on or on in looks or _base(on) in looks or on in stand_in or on in stand_in.values()):
         out.append(f"the shot is on {on}, who is not present")
+    if on and over and _base(stand_in.get(on, on)) == _base(stand_in.get(over, over)):
+        out.append(f"the shot is on {on} over their own shoulder ({over})")
+    elif over and st.get("frame", "over_shoulder") == "over_shoulder" and _base(stand_in.get(over, over)) not in names and (
+            "(" in over or over in looks or _base(over) in looks or over in stand_in or over in stand_in.values()):
+        out.append(f"the shot looks over {over}'s shoulder, who is not present")
+    plan_size = float((plan or {}).get("size") or 0)
     for q in present:
         who, x, y = q["who"], float(q.get("x") or 0), float(q.get("y") or 0)
+        if plan_size > 0 and (x < -1.0 or y < -1.0 or x > plan_size + 1.0 or y > plan_size + 1.0):
+            out.append(f"{who} stands outside the {sc.get('place') or 'place'} floor plan ({x:.1f}, {y:.1f})")
         # standing in a thing's own footprint (sitting on a seat is fine)
         for lm in (plan or {}).get("landmarks") or []:
             if not _solid(lm):
@@ -79,11 +118,12 @@ def faults(sc: dict, plan: dict | None, stand_in: dict[str, str], looks: dict[st
                           and ((float(m.get(across) or 0) - c0) > half) == (sign > 0) and abs(float(m.get(across) or 0) - c0) > half]
                 where = "|".join([rf"behind the {re.escape(str(lm.get('what') or ''))}"]   # "the soot-dark bamboo shelf"
                                  + [rf"(?:before|at|by|beside|near) the [^.;,]*?\b{re.escape(noun(w))}\b" for w in theirs])
-                meant = any(_base(who) in s and re.search(rf"\b(inside the|{where})", s, re.I)
+                meant = any((_name_in_text(who, s) or _name_in_text(stand_in.get(who, who), s))
+                            and re.search(rf"\b(inside the|{where})", s, re.I)
                             for s in re.split(r"(?<=[.;])\s+", said))
-                # the keeper: named in the keeper spot's words, or the one the storyboard keeps there (keepers())
-                if _base(who) not in keepers and _base(stand_in.get(who, who)) not in keepers and not meant \
-                        and _base(stand_in.get(who, who)) not in (known or set()):
+                # the keeper: named in the keeper spot's words (with or without diacritics, whole-word), or keepers()
+                is_named_keeper = _name_in_text(who, keepers) or _name_in_text(stand_in.get(who, who), keepers)
+                if not is_named_keeper and not meant and _base(stand_in.get(who, who)) not in (known or set()):
                     out.append(f"{who} stands behind the {lm.get('what')}, the keeper's side ({'; '.join(about)})")
     # a stand-in who shares a known feature with a Character in the same scene
     named = [q["who"] for q in present if q["who"] not in stand_in]
@@ -171,9 +211,17 @@ def check(sb: dict, cid: int, looks: dict[str, str] | None = None) -> list[dict]
 
 
 def looks_of(sb: dict, cid: int) -> dict[str, str]:
-    from . import cutout_scene
-    looks = {c["name"]: c.get("description") or c.get("look") or "" for c in sb.get("cast") or []
-             if isinstance(c, dict) and c.get("name")}
+    from . import cast, cutout_scene
+    looks: dict[str, str] = {}
+    if cid:
+        try:
+            looks.update({c["name"]: c.get("description") or c.get("look") or "" for c in cast.load(cid)
+                          if isinstance(c, dict) and c.get("name")})
+        except Exception:  # noqa: BLE001
+            pass
+    for c in sb.get("cast") or []:
+        if isinstance(c, dict) and c.get("name") and (c.get("description") or c.get("look") or c["name"] not in looks):
+            looks[c["name"]] = c.get("description") or c.get("look") or ""
     looks.update({p["name"]: p.get("look") or "" for p in cutout_scene.extras(cid)})
     return looks
 

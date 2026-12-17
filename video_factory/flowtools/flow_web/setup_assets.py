@@ -102,7 +102,14 @@ def open_project(page: Page, url: str) -> None:
 
 
 def _tab(page: Page, name: str) -> None:
-    page.get_by_role("button").filter(has_text=re.compile(rf"(^|\s){name}$")).first.click()
+    # 2026-12-15 layout: the sidebar's "Characters"/"Uploads" are icon buttons in the top bar, named by aria-label
+    # it is a toggle (aria-pressed): pressed a second time it turned the filter off and "New character" was gone
+    icon = page.locator(f"button[aria-label='{name}']").filter(visible=True)
+    if icon.count():
+        if icon.first.get_attribute("aria-pressed") != "true":
+            icon.first.click()
+    else:
+        page.get_by_role("button").filter(has_text=re.compile(rf"(^|\s){name}$")).first.click()
     page.wait_for_timeout(2500)
 
 
@@ -233,6 +240,7 @@ def main(argv: list[str]) -> int:
     with sync_playwright() as p:
         br, ctx, page = B.connect(p)
         page = ctx.pages[0]
+        page.bring_to_front()   # a background tab is throttled: "New character" never showed (2026-12-17)
         open_project(page, url)
         have = existing_characters(page)
         for it in assets["items"]:   # the first trial's characters were named without "_char_"

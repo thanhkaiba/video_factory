@@ -63,6 +63,72 @@ def _jpeg(src: Path, size: tuple[int, int], limit: int) -> bytes:
     return buf.getvalue()
 
 
+# YouTube shows a banner whole only on a TV: a computer keeps the middle band (2560 x 423 of 2560 x 1440), a phone the
+# middle 1546 x 423 of that. The name and the main figure stay inside it (Antigravity review, 2026-12-17)
+SAFE_BAND = "the central horizontal band (the middle 30 percent of the height, and within it the central 60 percent of the width)"
+
+
+def _wide_base(src: Path, out: Path) -> Path:
+    """The channel's picture in the middle of a 16:9 frame over a blurred copy of itself: Flow's Edit keeps the frame
+    of the picture it is given, and a banner is wide."""
+    from PIL import Image, ImageFilter, ImageOps
+
+    im = Image.open(src).convert("RGB")
+    bg = ImageOps.fit(im, (1920, 1080), Image.LANCZOS).filter(ImageFilter.GaussianBlur(40))
+    fg = ImageOps.contain(im, (1000, 560), Image.LANCZOS)
+    bg.paste(fg, ((1920 - fg.width) // 2, (1080 - fg.height) // 2))
+    bg.save(out, "PNG")
+    return out
+
+
+def flow_words(kind: str, name: str, about: str, idea: str, tagline: str = "") -> str:
+    """What Flow is asked to paint. A banner carries the channel's name (and its short line) painted in the picture:
+    the owner chose Flow's own lettering over letters set in code (2026-12-17), all of it inside the safe band."""
+    if kind == "banner":
+        return ("Paint a NEW wide 16:9 YouTube channel banner in exactly the same art style, colours, line work and mood "
+                f"as this picture, for the channel \"{name}\"{about}. {idea} Write the channel name \"{name}\" in "
+                "large, bold, clean letters, spelled exactly as given with every accent mark"
+                + (f", and under it the short line \"{tagline}\" in smaller letters" if tagline else "")
+                + f". Put the name, the line and the main figure all inside {SAFE_BAND}; the top and bottom of the frame "
+                "and its left and right ends are calm background only (they are cut off on phones and computers). "
+                "No other words, letters, logos or watermarks anywhere.")
+    return ("Paint a NEW wide 16:9 picture in exactly the same art style, colours and mood as this picture: "
+            f"{idea} No words, letters, logos or watermarks anywhere.")
+
+
+def _flow(p: dict, out: Path) -> str:
+    """The picture painted on Google Flow from the channel's own art (0 credits): -> who drew it."""
+    from . import flowdraw, outro
+
+    cid = int(p.get("cid") or 0)
+    if not cid:
+        raise ValueError("Thiếu kênh để vẽ trên Flow.")
+    url = outro.flow_url(cid)
+    if not url:
+        raise ValueError("Chưa có dự án Google Flow nào (flow_url) để vẽ.")
+    cfg = {**(p.get("cfg") or {}), "flow_url": url}
+    src = outro.style_picture(cid) or flowdraw.style_base(cid, cfg, False)
+    if src is None:
+        raise ValueError("Kênh chưa có ảnh đại diện hay ảnh bìa nào để Flow vẽ theo phong cách.")
+    base = _wide_base(src, out.with_name(out.stem + "_base.png"))
+    idea = " ".join(str(p.get("idea") or "").split())[:600]
+    words = flow_words(p["kind"], outro.name_of(cid), outro._about(cfg), idea, " ".join(str(p.get("tagline") or "").split())[:60])
+    # the film's own people from their approved sheets (`who`): Rơm Vàng's first banner had an old woman Flow made up
+    # (owner 2026-12-17: draw it with Bà Sửu)
+    from . import sets
+    people = [(n, sets.pic(cid, n, "front")) for n in (p.get("who") or [])[:2]]
+    people = [(n, f) for n, f in people if f.exists()]
+    if people:
+        words += (" The main figure" + ("s are " if len(people) > 1 else " is ") + " and ".join(n for n, _ in people)
+                  + ", exactly as in the other reference picture" + ("s" if len(people) > 1 else "")
+                  + ": the same face, hair, clothes and age, drawn in this picture's style.")
+    try:
+        flowdraw.draw(cid, cfg, words, 1920, 1080, out, refs=[base] + [f for _, f in people])
+    finally:
+        base.unlink(missing_ok=True)
+    return "Google Flow"
+
+
 def _run(tid: str, p: dict) -> None:
     from .pipeline import images
 
@@ -70,6 +136,13 @@ def _run(tid: str, p: dict) -> None:
     out = config.DATA / "art" / f"{tid}.png"
     try:
         kind = KINDS[t["kind"]]
+        if str(p.get("provider") or "") == "flow":
+            out.parent.mkdir(parents=True, exist_ok=True)
+            by = _flow({**p, "kind": t["kind"]}, out)
+            t["full"] = _jpeg(out, kind["give"], FULL_MAX)
+            t["small"] = _jpeg(out, (480, 480) if t["kind"] == "avatar" else (640, 360), 60_000)
+            t["by"], t["status"] = by, "done"
+            return
         prompt = " ".join(str(p.get("prompt") or "").split())[:1500]
         if not prompt:
             prompt = _english(" ".join(str(p.get("idea") or "").split())[:1200])

@@ -121,6 +121,31 @@ def video_open(request: Request, vid: int) -> bool:
 OAUTH_RETURNS = ("/api/facebook/callback", "/api/facebook/pick", "/api/youtube/callback")
 
 
+def _private_ip(ip: str) -> bool:
+    import ipaddress
+
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return a.is_private and not a.is_loopback
+
+
+def _lan_client(request: Request) -> bool:
+    """A browser on the home network, reaching this machine by its IP (setting lan_access; owner 2026-12-16). Such a
+    request always has to be signed in, browser headers or not."""
+    ip = request.client.host if request.client else ""
+    return bool(config.get("lan_access")) and _private_ip(ip) and not ip.startswith("100.")   # 100.x: the tailnet, as before
+
+
+def _lan_host(host: str) -> bool:
+    import socket
+
+    if _private_ip(host):
+        return True
+    return host.lower() in (socket.gethostname().lower(), socket.gethostname().lower() + ".local")
+
+
 @app.middleware("http")
 async def same_origin_only(request: Request, call_next):
     """The app listens on localhost, where any web page the user visits could otherwise post to it.
@@ -128,7 +153,8 @@ async def same_origin_only(request: Request, call_next):
     host = (request.headers.get("host") or "").split(":")[0]
     # also this machine's name on the owner's Tailscale network (a *.ts.net name resolves only inside that network, and
     # `tailscale serve` hands the requests over to 127.0.0.1): the owner opens the app from their phone or another PC
-    if host not in ("127.0.0.1", "localhost") and not host.endswith(".ts.net"):
+    lan = _lan_client(request)
+    if host not in ("127.0.0.1", "localhost") and not host.endswith(".ts.net") and not (lan and _lan_host(host)):
         return Response("Forbidden", status_code=403)
     # Google accounts: once the owner has signed in, a browser must be signed in too, and an admin reaches only
     # their channels (a program on this machine sends no Sec-Fetch headers and goes on as before)
@@ -138,7 +164,7 @@ async def same_origin_only(request: Request, call_next):
     # browser, so no vf_session cookie): those pages need none, the one-time `state` they carry was made for a signed-in
     # owner (2026-12-13 the Page login came back to "Cần đăng nhập." and was lost)
     if (path.startswith(("/api/", "/files/", "/thumb/")) and not path.startswith("/api/auth/") and path not in OAUTH_RETURNS
-            and request.headers.get("sec-fetch-mode") and accounts.enabled()):
+            and (request.headers.get("sec-fetch-mode") or lan) and accounts.enabled()):   # from the home network: always signed in
         u = accounts.user_for(request.cookies.get("vf_session"))
         if not u:
             return JSONResponse({"detail": "Cần đăng nhập.", "login": True}, status_code=401)
@@ -1322,6 +1348,8 @@ def _video_out(v: dict, detail: bool = False) -> dict:
     v["has_thumb"] = (proj / "thumbnail.jpg").exists()
     v["has_short"] = (proj / "teaser.mp4").exists() and not v["meta"].get("teaser_id")   # cut, to be watched before it goes up
     v["stamp"] = int(v["updated_at"] or 0)
+    if detail:   # the Shorts cut from it, to download (owner 2026-12-16: posted by hand too)
+        v["short_files"] = [n for n in ("teaser.mp4", "short2.mp4", "short3.mp4", "short4.mp4") if (proj / n).exists()]
     v["stopping"] = jobs.stopping(v["id"])  # {"since", "wait"} while a cancel or a pause is taking effect
     if detail:
         sb = jobs.load_storyboard(v["id"])
@@ -2594,6 +2622,11 @@ def redo_thumbnail(vid: int, body: dict):
                 comfy.ensure_running()
             with config.for_channel(cfg):  # the channel's own image model and quality
                 jobs.make_thumb_bg(ch, sb, bg)
+            if sb.get("thumb_design"):
+                # the old picture's text box laid on the new picture covered a face: placed again on this one
+                with llm.channel(cfg):
+                    jobs.design_thumb(sb, cfg, bg, lambda m: db.log(vid, m))
+                jobs.save_storyboard(vid, sb)
         if body.get("layout") in ("left", "right", "bottom", "top"):
             sb["thumb_layout"] = body["layout"]
             jobs.save_storyboard(vid, sb)
@@ -3406,11 +3439,87 @@ def outro_act(cid: int, what: str, body: dict | None = None):
     return outro.overview(cid)
 
 
+# ------------------------------------------------------------------ the channel's pictures and files, to download
+# The owner uploads some of them by hand (Facebook avatar and cover, a YouTube banner): every page offers them for
+# download, and on the machine running the app a button opens their folder (owner 2026-12-16).
+_ASSET_LABELS = {"avatar.jpg": "Ảnh đại diện YouTube", "banner.jpg": "Ảnh bìa YouTube", "watermark.png": "Logo đóng trên video",
+                 "fb_avatar.png": "Ảnh đại diện Facebook", "fb_cover.png": "Ảnh bìa Facebook", "avatar.png": "Ảnh đại diện (vẽ)",
+                 "cover.png": "Ảnh bìa (vẽ)", "outro.mp4": "Đoạn kết mời đăng ký (dọc)", "outro_wide.mp4": "Đoạn kết mời đăng ký (ngang)",
+                 "clip.mp4": "Clip đoạn kết (gốc)"}
+_ASSET_EXT = {".png", ".jpg", ".jpeg", ".webp", ".mp4"}
+
+
+def _asset_roots(cid: int) -> dict:
+    return {"ch": config.DATA / "channels" / str(cid), "brand": config.DATA / "brand" / str(cid),
+            "outro": config.DATA / "channels" / str(cid) / "outro"}
+
+
+def _assets(cid: int) -> list[dict]:
+    out = []
+    for area, root in _asset_roots(cid).items():
+        if not root.is_dir():
+            continue
+        for f in sorted(root.iterdir()):
+            if not f.is_file() or f.suffix.lower() not in _ASSET_EXT or ".old" in f.name or ".new" in f.name or ".tap" in f.name:
+                continue
+            if area == "outro" and f.name not in _ASSET_LABELS:   # the ending's working files (uploads, tries) stay out
+                continue
+            out.append({"area": area, "name": f.name, "label": _ASSET_LABELS.get(f.name, f.stem), "size": f.stat().st_size,
+                        "video": f.suffix.lower() == ".mp4", "at": int(f.stat().st_mtime)})
+    return out
+
+
+@app.get("/api/channels/{cid}/assets")
+def channel_assets(cid: int, request: Request):
+    db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    return {"files": _assets(cid), "local": _is_local(request), "folders": {k: str(v) for k, v in _asset_roots(cid).items()}}
+
+
+@app.get("/api/channels/{cid}/asset/{area}/{name}")
+def channel_asset(cid: int, area: str, name: str, dl: int = 0):
+    ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    if not any(a["area"] == area and a["name"] == name for a in _assets(cid)):
+        raise HTTPException(404)
+    f = _asset_roots(cid)[area] / name
+    return FileResponse(f, filename=f"{ch['name']} - {name}" if dl else None, headers={"Cache-Control": "no-store"})
+
+
+def _is_local(request: Request) -> bool:
+    """Asked from the machine itself: a loopback address and no proxy in between (tailscale serve passes phones and
+    other machines on as 127.0.0.1, with forwarding headers)."""
+    h = request.headers
+    if h.get("x-forwarded-for") or h.get("tailscale-user-login") or h.get("forwarded"):
+        return False
+    return (request.client.host if request.client else "") in ("127.0.0.1", "::1", "localhost")
+
+
+@app.post("/api/open_folder")
+def open_folder(body: dict, request: Request):
+    """Opens a channel's or a video's folder in Explorer, on the machine running the app: only asked from that machine
+    (from a phone it would open on a screen nobody looks at)."""
+    if not _is_local(request):
+        _fail(ValueError("Nút này chỉ mở được thư mục khi dùng app ngay trên máy chạy app. Từ điện thoại, hãy bấm Tải."))
+    if body.get("vid"):
+        _video(int(body["vid"]))
+        folder = jobs.project_dir(int(body["vid"]))
+    else:
+        cid = int(body.get("cid") or 0)
+        db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+        folder = _asset_roots(cid).get(str(body.get("area") or "ch"))
+    if not folder or not folder.is_dir():
+        _fail(ValueError("Thư mục này chưa có."))
+    os.startfile(str(folder))   # noqa: S606 - the owner's own folder on the owner's own machine
+    return {"ok": True, "folder": str(folder)}
+
+
 @app.post("/api/channels/{cid}/yt_verify_note")
 def yt_verify_note(cid: int, body: dict):
     """The owner's note of how the channel's YouTube was verified (which phone number), kept with the channel."""
     ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
-    db.save_channel(cid, ch["name"], {**ch["config"], "yt_verify_note": str(body.get("note") or "").strip()[:200]})
+    keep = {"yt_verify_note": str(body.get("note") or "").strip()[:200]} if "note" in body else {}
+    if "email" in body:   # the Google account the channel belongs to, beside the phone that verified it
+        keep["yt_account_email"] = str(body.get("email") or "").strip()[:120]
+    db.save_channel(cid, ch["name"], {**ch["config"], **keep})
     return {"ok": True}
 
 
@@ -3817,7 +3926,8 @@ def channel_banner_draw(cid: int, body: dict):
         f"A YouTube channel banner for the channel '{ch['name']}' about {c.get('niche') or c.get('topics') or 'its stories'}. "
         f"Visual style: {c.get('style_prompt') or 'its own'}. A wide scene that says what the channel is about.")
     try:
-        return art.start({"kind": "banner", "idea": idea, "prompt": str(body.get("prompt") or ""), "cfg": c,
+        return art.start({"kind": "banner", "idea": idea, "prompt": str(body.get("prompt") or ""), "cfg": c, "cid": cid,
+                          "tagline": str(body.get("tagline") or ""), "who": [str(x) for x in body.get("who") or []][:2],
                           "provider": "comfyui" if place in ("local", "rent") else place, "place": place})
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
@@ -3933,7 +4043,8 @@ def yt_thumb_draw(cid: int, yid: str, body: dict):
             + f"Visual style: {c.get('style_prompt') or 'its own'}.")
     place = str(body.get("place") or "")
     try:
-        return art.start({"kind": "thumb", "idea": idea, "cfg": c, "provider": "comfyui" if place in ("local", "rent") else place, "place": place})
+        return art.start({"kind": "thumb", "idea": idea, "cfg": c, "cid": cid,
+                          "provider": "comfyui" if place in ("local", "rent") else place, "place": place})
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
 
@@ -3969,7 +4080,10 @@ def yt_thumb_compose(cid: int, yid: str, body: dict):
     bg, out = d / f"thumbbg_{yid}.jpg", d / f"thumb_{yid}.jpg"
     bg.write_bytes(raw)
     try:
-        thumb.compose(bg, out, lines, hi, ch["config"].get("language") or "vi", "long")
+        c_ = ch["config"]   # the channel's own colour, font and text look (the fixed yellow bold one, before)
+        thumb.compose(bg, out, lines, hi, c_.get("language") or "vi", "long",
+                      thumb.standout_accent(bg, thumb.accent_from(bg) or c_.get("thumb_color") or "#FFE600"), "",
+                      c_.get("thumb_font") or "", look=jobs.thumb_look(c_))
     except Exception as e:  # noqa: BLE001
         _fail(e)
     return {"image": "data:image/jpeg;base64," + base64.b64encode(out.read_bytes()).decode(), "lines": lines}
@@ -4518,6 +4632,30 @@ def auth_google_back(request: Request, state: str = "", code: str = "", error: s
     r = RedirectResponse("/")
     r.set_cookie("vf_session", token, max_age=accounts.SESSION_DAYS * 86400, httponly=True, samesite="lax")
     return r
+
+
+@app.post("/api/auth/password")
+def auth_password(body: dict, request: Request):
+    try:
+        token = accounts.password_login(str(body.get("user") or ""), str(body.get("password") or ""), request.client.host if request.client else "")
+    except PermissionError as e:
+        _fail(ValueError(str(e)), 401)
+    r = JSONResponse({"ok": True})
+    r.set_cookie("vf_session", token, max_age=accounts.SESSION_DAYS * 86400, httponly=True, samesite="lax")
+    return r
+
+
+@app.post("/api/auth/password/set")
+def auth_password_set(body: dict, request: Request):
+    """The owner sets (or changes) a name-and-password account; asked from this machine or by the signed-in owner."""
+    me = accounts.user_for(request.cookies.get("vf_session"))
+    if not ((_is_local(request) and not accounts.enabled()) or (me and me.get("role") == "owner")):
+        _fail(ValueError("Chỉ admin tổng đổi được mật khẩu."), 403)
+    try:
+        accounts.set_password(str(body.get("user") or "admin"), str(body.get("password") or ""))
+    except ValueError as e:
+        _fail(e)
+    return {"ok": True}
 
 
 @app.post("/api/auth/logout")

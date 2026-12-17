@@ -97,13 +97,26 @@ def _initials(name: str) -> str:
 
 def _plates(sb: dict, cid: int, scenes: list[dict]) -> list[tuple[str, Path, str]]:
     """(id, plate file, description) for each place picture these scenes are drawn on, in first-use order."""
+    ch_cfg = {}
+    if cid:
+        try:
+            from . import db
+            ch_cfg = (db.get_channel(cid) or {}).get("config") or {}
+        except Exception:  # noqa: BLE001
+            ch_cfg = {}
+    use_one = sets.one_view(ch_cfg) if cid else False
     places = {p.get("name"): p for p in (sb.get("sets") or {}).get("places") or []}
     out: dict[Path, tuple[str, Path, str]] = {}
     for sc in scenes:
         f = sets.scene_plate(cid, sc)
+        place, angle = ((sc.get("setup") or "").split("|", 1) + [""])[:2]
+        if (not f or not f.is_file()) and use_one and place:
+            m = sets.master_plate(cid, sb, sc)
+            if m and m.is_file():
+                f = m
+                angle = sets.main_angle(sb, place) or angle
         if not f or f in out:
             continue
-        place, angle = (sc.get("setup") or "").split("|", 1)
         state = f.stem.split("__", 2)[2] if f.stem.count("__") >= 2 else ""
         ident = "_".join(cast.slug(x) for x in (_initials(place), angle, state) if x)
         pl = places.get(place) or {}
@@ -184,10 +197,15 @@ CAMERA = {"close": "close-up on {on}", "medium": "medium shot of {on}", "object"
           "over_shoulder": "over-the-shoulder shot from behind {over} onto {on}"}
 
 
-def _ascii(name: str) -> str:
+def _fold_ascii(text: str) -> str:
+    """Fold Vietnamese diacritics to plain ASCII without stripping parenthetical clauses."""
     import unicodedata
-    base = _base(name).replace("đ", "d").replace("Đ", "D")
-    return unicodedata.normalize("NFKD", base).encode("ascii", "ignore").decode().strip()
+    plain = (text or "").replace("đ", "d").replace("Đ", "D")
+    return unicodedata.normalize("NFKD", plain).encode("ascii", "ignore").decode()
+
+
+def _ascii(name: str) -> str:
+    return _fold_ascii(_base(name)).strip()
 
 
 def _wav_len(f: Path) -> float:
@@ -350,6 +368,10 @@ def spoken(text: str, lang: str) -> str:
 
 
 def spoken_vi(text: str) -> str:
-    """The words a model should say for a line: digit runs (1.000 / 1,5 kept simple) spelled out."""
+    """The words a model should say for a line: thousand-grouped numbers (1.500), decimals (1,5), percentages (30%)
+    and plain digit runs spelled out."""
     import re
+    text = re.sub(r"\b\d{1,3}(?:\.\d{3})+\b", lambda m: read_number(int(m.group().replace(".", ""))), text)
+    text = re.sub(r"\b(\d+),(\d+)\b", lambda m: f"{read_number(int(m.group(1)))} phẩy {read_number(int(m.group(2)))}", text)
+    text = re.sub(r"(\d+)\s*%", lambda m: f"{read_number(int(m.group(1)))} phần trăm", text)
     return re.sub(r"\d+", lambda m: read_number(int(m.group())), text)

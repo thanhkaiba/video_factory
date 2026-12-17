@@ -20,13 +20,16 @@ import wave
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-import numpy as np
-
 from .. import config
 from .. import timeline as T
 from . import filmqa, render, videocheck
 
 SR = 48000
+
+
+def _np():
+    import numpy as np
+    return np
 
 
 def _ff(args: list[str], cwd: Path | None = None) -> None:
@@ -57,8 +60,9 @@ def _sig(*parts) -> str:
     return h.hexdigest()[:12]
 
 
-def _read(f: Path, start: float = 0.0, dur: float | None = None) -> np.ndarray:
+def _read(f: Path, start: float = 0.0, dur: float | None = None):
     """A sound (or a video's sound) as 48 kHz stereo float; silence when it has none."""
+    np = _np()
     tmp = Path(tempfile.gettempdir()) / f"vf_read_{uuid.uuid4().hex}.wav"   # never beside the source (a Flow folder)
     args = (["-ss", f"{start:.3f}"] if start else []) + ["-i", str(f)] + (["-t", f"{dur:.3f}"] if dur else [])
     try:
@@ -71,7 +75,8 @@ def _read(f: Path, start: float = 0.0, dur: float | None = None) -> np.ndarray:
     return a
 
 
-def _write(f: Path, a: np.ndarray) -> None:
+def _write(f: Path, a) -> None:
+    np = _np()
     with wave.open(str(f), "wb") as w:
         w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR)
         w.writeframes((np.clip(a, -1, 1) * 32767).astype(np.int16).tobytes())
@@ -159,9 +164,9 @@ def _seg(s: dict, doc: dict, d: Path, W: int, H: int, fps: int) -> Path:
     audio = "1:a" if kind == "clip" else "0:a"
     n = max(1, round(float(s["dur"]) * fps))
     _ff(["-i", str(base), "-i", str(upper), "-filter_complex",
-         f"[1:v]scale={w}:-2,format=rgba,colorchannelmixer=aa={float(place['opacity']):.2f}[u];"
+         f"[1:v]scale={w}:-2:flags=lanczos,format=rgba,colorchannelmixer=aa={float(place['opacity']):.2f}[u];"
          f"[0:v][u]overlay=x={round(W * float(place['x']))}:y={round(H * float(place['y']))},format=yuv420p[v]",
-         "-map", "[v]", "-map", audio, "-frames:v", str(n), "-c:v", "libx264", "-crf", "17", "-preset", "medium", "-c:a", "aac", "-b:a", "192k",
+         "-map", "[v]", "-map", audio, "-frames:v", str(n), *render._venc(17), "-c:a", "aac", "-b:a", "192k",
          "-ar", str(SR), str(dst)])
     return dst
 
@@ -195,9 +200,9 @@ def _cut(s: dict, doc: dict, d: Path, W: int, H: int, fps: int, layer: tuple | N
     for j, p in enumerate(parts):
         t = d / f"_tmp_{name}_{j}.mp4"
         n = max(1, round(float(p["dur"]) * fps))
-        enc = ["-frames:v", str(n), "-t", f"{n / fps:.4f}", "-c:v", "libx264", "-crf", "17", "-preset", "medium", "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), str(t)]
+        enc = ["-frames:v", str(n), "-t", f"{n / fps:.4f}", *render._venc(17), "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), str(t)]
         if p.get("black"):
-            _ff(["-f", "lavfi", "-i", f"color=c=black:s={W}x{H}:r={fps}", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v", "-map", "1:a", "-pix_fmt", "yuv420p", *enc])
+            _ff(["-f", "lavfi", "-i", f"color=c=black:s={W}x{H}:r={fps}", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v", "-map", "1:a", *enc])
         elif p.get("image"):   # a slow push-in, 1.0 -> 1.06, centred
             _ff(["-loop", "1", "-i", str(p["image"]), "-f", "lavfi", "-t", f"{n / fps:.4f}", "-i", "anullsrc=r=48000:cl=stereo", "-filter_complex",
                  f"[0]scale={big}:force_original_aspect_ratio=increase:flags=lanczos,crop={big},{_zoompan(p.get('motion') or 'push_in', n, W, H, fps)},setsar=1,format=yuv420p[v]",
@@ -334,12 +339,22 @@ def _chunks(text: str, limit: int) -> list[str]:
 
 def subtitles(doc: dict, t0: float = 0.0, t1: float | None = None) -> list[tuple[float, float, str, bool]]:
     """(start, end, text, narration?) of every cue: each line cut into short cues (finish.subs.chars, ~42: two short
-    lines at most), each cue's time shared by its characters, each line ending where the next begins at the latest."""
+    lines at most), each cue's time shared by its characters, each line ending where the next begins at the latest.
+    Rapid back-and-forth dialogue between two different characters marks speaker turns with '— '."""
     T.layout(doc)
     limit = int(doc["finish"]["subs"].get("chars") or 42)
-    lines = sorted((s["start"] + float(l["at"]), s["start"] + float(l["at"]) + float(l["dur"] or 0), l["text"], bool(l.get("narr")))
-                   for s in doc["shots"] for l in T.visible_lines(s) if l.get("text"))
-    lines = [(a, min(b, lines[i + 1][0]) if i + 1 < len(lines) else b, t, n) for i, (a, b, t, n) in enumerate(lines)]
+    raw = sorted((s["start"] + float(l["at"]), s["start"] + float(l["at"]) + float(l["dur"] or 0),
+                  l["text"], bool(l.get("narr")), str(l.get("who") or ""))
+                 for s in doc["shots"] for l in T.visible_lines(s) if l.get("text"))
+    lines = []
+    prev_who, prev_end = "", -9.0
+    for i, (a, b, t, n, who) in enumerate(raw):
+        b_clamped = min(b, raw[i + 1][0]) if i + 1 < len(raw) else b
+        if not n and who and prev_who and who != prev_who and a - prev_end <= 1.2 and not t.lstrip().startswith(("—", "-")):
+            t = f"— {t}"
+        prev_who = "" if n else who
+        prev_end = b_clamped
+        lines.append((a, b_clamped, t, n))
     rows = []
     for a, b, t, n in lines:
         parts = _chunks(t, limit)
@@ -374,19 +389,50 @@ def badge(doc: dict) -> Path | None:
 def _look(doc: dict) -> str:
     c = doc["finish"]["color"]
     b, k, sat, warm = float(c.get("bright") or 0), float(c.get("contrast") or 1), float(c.get("sat") or 1), float(c.get("warm") or 0)
+    grain = float(c.get("grain") or 0)
     f = []
     if (b, k, sat) != (0.0, 1.0, 1.0):
         f.append(f"eq=brightness={b:.3f}:contrast={k:.3f}:saturation={sat:.3f}")
     if warm:
         f.append(f"colorbalance=rs={warm * 0.3:.3f}:bs={-warm * 0.3:.3f}:rm={warm * 0.15:.3f}:bm={-warm * 0.15:.3f}")
+    if grain > 0:
+        f.append(f"noise=alls={min(12, max(1, round(grain)))}:allf=t+u")
     return ",".join(f)
 
 
-def _gain_curve(n: int, local0: float, length: float, gain: float, fade_in: float, fade_out: float) -> np.ndarray:
+def _polish_clip_audio(a, target_lufs: float, has_speech: bool):
+    """25 ms micro-fades at both ends (no hard-cut clicks between Flow clips and silent stills) plus gentle speech-level
+    balancing toward `target_lufs` so one Flow clip never shouts over or whispers under the next."""
+    np = _np()
+    m = len(a)
+    if m == 0:
+        return a
+    if has_speech:
+        win = max(1, SR // 10)   # 100 ms windows to measure active speech, ignoring silent ambience tails
+        trim_n = (m // win) * win
+        if trim_n >= win:
+            blocks = a[:trim_n].reshape(-1, win, 2)
+            rms = np.sqrt(np.mean(blocks * blocks, axis=(1, 2)) + 1e-12)
+            voiced = rms[rms > 0.006]   # > ~-44 dBFS
+            if len(voiced) >= 2:
+                est_lufs = 20.0 * float(np.log10(np.sqrt(np.mean(voiced * voiced)) + 1e-9)) - 0.691
+                db = max(-8.0, min(10.0, target_lufs - est_lufs))
+                if abs(db) >= 0.8:
+                    a = np.tanh(a * (10.0 ** (db / 20.0)) / 0.92) * 0.92
+    fade = min(int(0.025 * SR), m // 4)
+    if fade > 1:
+        ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)[:, None]
+        a[:fade] *= ramp
+        a[-fade:] *= ramp[::-1]
+    return a
+
+
+def _gain_curve(n: int, local0: float, length: float, gain: float, fade_in: float, fade_out: float):
     """An item's level over its n samples: its gain, eased in and out by its fades (local0: where in the item the
     samples start, seconds)."""
+    np = _np()
     t = local0 + np.arange(n, dtype=np.float32) / SR
-    g = np.ones(n, np.float32)
+    g = np.ones(n, dtype=np.float32)
     if fade_in > 0:
         g = np.minimum(g, t / fade_in)
     if fade_out > 0:
@@ -394,8 +440,8 @@ def _gain_curve(n: int, local0: float, length: float, gain: float, fade_in: floa
     return np.clip(g, 0, 1) * gain
 
 
-def _place(mix: np.ndarray, file: Path, at_rel: float, cut_in: float, length: float, gain: float, span: float,
-           fade_in: float = 0.0, fade_out: float = 0.0, duck: float = 1.0, talk: np.ndarray | None = None) -> None:
+def _place(mix, file: Path, at_rel: float, cut_in: float, length: float, gain: float, span: float,
+           fade_in: float = 0.0, fade_out: float = 0.0, duck: float = 1.0, talk=None) -> None:
     """A sound item laid on the mix: from `cut_in` into its file, `length` long, starting `at_rel` seconds into the
     stretch being made (negative: it began before), lowered to `duck` of its level while someone speaks."""
     if at_rel + length <= 0 or at_rel >= span or not file.is_file():
@@ -508,10 +554,12 @@ def export(vid: int, log=print, tick=lambda f: None, start: float | None = None,
     lst.write_text("".join(f"file '{p.as_posix()}'\n" for p in segs), encoding="utf-8")
     _ff(["-f", "concat", "-safe", "0", "-i", str(lst), "-an", "-c", "copy", str(out_d / f"_{name}_video.mp4")])
     log("Âm thanh: tiếng của từng cảnh, lời, tiếng động, nhạc...")
+    np = _np()
     n = int(span * SR) + 1
     mix = np.zeros((n, 2), np.float32)
+    lufs = float(doc["finish"].get("narr_lufs") or -16)
     unchecked = []
-    for s, p in zip(shots, segs):   # each shot's own sound, the spans the owner muted taken out with short fades
+    for s, p in zip(shots, segs):   # each shot's own sound, levelled & micro-faded, muted spans faded cleanly
         a = _read(p)
         m = max(1, round(float(s["dur"]) * fps)) * SR // fps
         a = np.concatenate([a[:m], np.zeros((max(0, m - len(a)), 2), np.float32)])
@@ -525,6 +573,8 @@ def export(vid: int, log=print, tick=lambda f: None, start: float | None = None,
             g = np.ones(m, np.float32); g[s0:s1] = 0
             g[max(0, s0 - f):s0] = np.linspace(1, 0, s0 - max(0, s0 - f)); g[s1:min(m, s1 + f)] = np.linspace(0, 1, min(m, s1 + f) - s1)
             a *= g[:, None]
+        has_own_speech = bool(snd.get("own", True) and abs(float(snd.get("gain", 1.0)) - 1.0) < 1e-3
+                              and any(not l.get("narr") or snd.get("flow_narrated") for l in (s.get("lines") or [])))
         if not preview and "clip" in T.layers(s, doc):
             clip = T.current(s, "clip")
             if clip.get("from") == "flow" and not (s.get("ok") or {}).get("clip") == "ok" and not Path(clip["file"]).with_suffix(".check.json").exists():
@@ -532,10 +582,10 @@ def export(vid: int, log=print, tick=lambda f: None, start: float | None = None,
             if snd.get("own", True) and any(l.get("text") and (not l.get("narr") or snd.get("flow_narrated"))
                                             for l in T.visible_lines(s)) and np.max(np.abs(a)) < .0001:
                 raise ValueError(f"{s['id']}: clip có lời nhưng mất tiếng, hãy sửa hoặc dùng giọng thu")
+        a = _polish_clip_audio(a, lufs, has_own_speech)
         o = int(round((s["start"] - t0) * SR))
         mix[o:o + m] += a[: max(0, n - o)]
     tick(0.7)
-    lufs = float(doc["finish"].get("narr_lufs") or -16)
     keep = {s["id"] for s in shots}
     for l in lines_heard(doc):
         if l["shot"] not in keep:
@@ -545,9 +595,15 @@ def export(vid: int, log=print, tick=lambda f: None, start: float | None = None,
             _place(mix, f, l["at"] - t0, float(l["skip"]), float(l["dur"]) + 0.3, 1.0, span)
     tick(0.75)
     subs = subtitles(doc, t0, t0 + span)
-    talk = np.zeros(n, np.float32)   # where someone speaks: music and effects that ask for it are lowered there
+    talk = np.zeros(n, np.float32)   # where someone speaks: planned cues PLUS actual voice envelope on `mix`
     for a0, b0, _, _ in subs:
         talk[int(a0 * SR):int(b0 * SR)] = 1
+    hop = max(1, SR // 20)   # 50 ms envelope windows from the real speech mix (before music/sfx are added)
+    usable = (n // hop) * hop
+    if usable >= hop:
+        env = np.sqrt(np.mean(mix[:usable].reshape(-1, hop, 2) ** 2, axis=(1, 2)))
+        active = np.repeat((env > 0.015).astype(np.float32), hop)
+        talk[:usable] = np.maximum(talk[:usable], active)
     k = int(0.4 * SR)
     talk = np.clip(np.convolve(talk, np.ones(k, np.float32) / k, mode="same"), 0, 1)
     for e in doc.get("audio") or []:

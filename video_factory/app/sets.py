@@ -122,6 +122,44 @@ def scene_plate(cid: int, sc: dict) -> Path | None:
     return plate(cid, place, angle)
 
 
+def one_view(cfg: dict) -> bool:
+    """One picture per place (owner 2026-12-17: Tập 6's banyan drawn from three cameras did not read as one place; the
+    AI-drama makers keep one master picture of a place and let the video model turn the camera inside a clip). On by
+    default for a channel drawn on Flow; `one_view_per_place: false` brings back a picture per camera."""
+    from . import flowdraw
+    v = cfg.get("one_view_per_place")
+    return bool(v) if v is not None else flowdraw.on(cfg)
+
+
+def main_angle(sb: dict, place: str) -> str | None:
+    """The camera of a place that the most scenes are taken from: its one master picture."""
+    for p in (sb.get("sets") or {}).get("places") or []:
+        if p.get("name") == place and p.get("angles"):
+            return max(p["angles"], key=lambda a: len(a.get("scenes") or []))["id"]
+    return None
+
+
+def angle_view(sb: dict, setup: str) -> str:
+    """The words for a camera of a place ("from the well, looking at the banyan"), its id if it has none."""
+    place, _, angle = (setup or "").partition("|")
+    for p in (sb.get("sets") or {}).get("places") or []:
+        if p.get("name") == place:
+            for a in p.get("angles") or []:
+                if a.get("id") == angle:
+                    return str(a.get("view") or angle.replace("_", " "))
+    return angle.replace("_", " ")
+
+
+def master_plate(cid: int, sb: dict, sc: dict) -> Path | None:
+    """The master picture of a scene's place (one_view), in the scene's hour and state like scene_plate."""
+    setup = sc.get("setup") or ""
+    if "|" not in setup:
+        return None
+    place = setup.split("|", 1)[0]
+    main = main_angle(sb, place)
+    return scene_plate(cid, {**sc, "setup": f"{place}|{main}"}) if main else None
+
+
 HOUR_VI = {"night": "ban đêm", "dusk": "chập tối"}
 
 
@@ -612,11 +650,14 @@ STAGE_RULES = (
     "- `restage`: true when this place at this time is set anew (the first scene of a new conversation there, another "
     "day): everyone there is then given in `moves`.\n"
     "- `moves`: each person who arrives, gets up, sits down, walks somewhere or turns to someone in this scene: "
-    "`who` (the cast name exactly, or a short English label for an unnamed person, kept the same every time: 'elderly "
-    "male guest'), `spot` (the id of one of the plan's spots - always use one when a spot fits; then `x`, `y` are 0), "
-    "or `spot` '' and `x`, `y` in metres, `pose`, `faces` (the name of the person or landmark they look at, or "
-    "north/south/east/west). Everyone else stays as they were. People talking stand or sit 1-2.5 m apart; people at a "
-    "meal sit around the tray on the mat; nobody inside a building's footprint unless the place is that room.\n"
+    "`who` (the cast name exactly, or a short English label under 30 characters for an unnamed person, kept IDENTICAL "
+    "across every part: 'elderly male guest'), `spot` (the id of one of the plan's spots - always use one when a spot "
+    "fits; then `x`, `y` are 0), or `spot` '' and `x`, `y` in metres, `pose`, `faces` (the name of the person or "
+    "landmark they look at, or north/south/east/west). Everyone else stays as they were. People talking stand or sit "
+    "1-2.5 m apart (never along the camera's sightline where the nearer hides the farther); people at a meal sit around "
+    "the tray on the mat; nobody inside a building's footprint unless the place is that room. Never put a visitor or "
+    "customer on a `keeper: true` spot (or behind a `divides: true` counter/fence where only the place's keeper stands); "
+    "anyone handling a `prop` (telephone, kettle, bicycle...) must stand or sit at a spot within 1.2 m of that prop.\n"
     "- `leaves`: who walks out of the place in this scene. `put` / `take`: movable things that lie there (the tray of "
     "food, the mat, the basket of eggs, the stake on the ground) as landmarks, put or taken away by the story; the "
     "same name every time. `take` may also name a fixed landmark of the plan that the story tears down or carries "
@@ -624,18 +665,23 @@ STAGE_RULES = (
     "that state; `put` what is left of it (one leaning stake, stakes lying on the ground). A flashback to before it "
     "was built takes it too; it stands again by itself when the story comes back to a moment it was there; `put` it "
     "by its own name when the story builds it again.\n"
-    "- Never three or more people in view for more than two shots in a row: crowded shots one after another come out "
-    "with wrong faces and people moving seats between them. After two, frame the one who speaks or acts alone "
-    "(`medium`/`close`) or show hands or a thing (`insert`, with nobody else behind it).\n"
+    "- Flow clip limit (at most TWO Character references per clip): frame dialogue and reaction scenes so at most ONE "
+    "or TWO people are in view (`medium`, `close`, or `over_shoulder`); show three or more people only in a single "
+    "`wide` establishing shot when entering a place or when everyone moves, never two crowded shots in a row. After a "
+    "wide group shot, frame the speaker or listener in `medium`/`close`/`over_shoulder`, or show hands/things (`insert` "
+    "with nobody else behind).\n"
     "- What the drawing gets wrong, so stage around it: a face under a third of the frame's height is smeared (come "
     "closer on whom the line is about); five or more people in one frame come out with wrong faces and strangers; a "
     "close-up of one with others beside them at a slant draws them at different sizes on the same bench (frame the "
     "one alone); a look at hands seen from a person's own eyes stands the mat or the floor up over the others (show "
-    "the hands from the side, nobody behind); whoever speaks turns toward the camera, not their back.\n"
+    "the hands from the side, nobody behind); whoever speaks turns toward the camera or three-quarter to the listener, "
+    "never with their back to the camera (in `over_shoulder`, put the camera over the LISTENER's shoulder onto the "
+    "SPEAKER's face).\n"
     "- The first scene of a place at a moment (a restage, coming into a new place) is normally `wide`, so the viewer "
     "sees who is where before the closer shots - unless its line is a strong moment that needs the face.\n"
     "- `angle`: the camera angle id of the place this scene is seen from (the shot then stays on that side of the "
-    "people: keep one angle's side for a whole conversation - the 180-degree line). `frame`: `wide` (the place and "
+    "people: keep the SAME angle's side across consecutive dialogue scenes so multi-shot Flow clips keep one background "
+    "and never cross the 180-degree line). `frame`: `wide` (the place and "
     "everyone there), `medium` (`on` one person, from the knees or waist up, with whoever is near them), `close` (`on` "
     "one face), `over_shoulder` (looking at `on` over the shoulder of `over`, who is near the camera, their back seen) "
     "- for a talk, over the listener's shoulder at the speaker, or medium on the speaker. `insert` for a close picture "
@@ -647,6 +693,11 @@ STAGE_RULES = (
     "Who is in a picture follows from the plan: everyone in the place within the camera's view is drawn, so a person "
     "the scene's story needs in the picture must be placed where this angle and frame see them, and a person who has "
     "left must be in `leaves`.\n"
+    "- Covering a talk (after how editors cut dialogue): a line that ends in a question or a cry (? !) is answered on "
+    "the face of the one it is said to - the next scene, their answer or their silence, is framed on them (`medium`, "
+    "`close`, or over the asker's shoulder), so the viewer sees it land; a talk of more than four lines goes back once "
+    "to a shot of both (`wide` or `medium` on the two) in its middle or at its end, so the viewer remembers who is "
+    "where; the listener's reaction without words is framed on the listener, never on the one who just spoke.\n"
     "- `extras`: each unnamed person who first appears in these scenes (not the ones listed as known): `who` their label "
     "exactly as in `moves`, `look` their fixed look in English - sex, age, build, face and hair, clothes and colours - "
     "clearly unlike every cast member's, so a guest is never taken for one of them. [] when none is new.")
@@ -1074,12 +1125,31 @@ def wanted_here(who: str, here: dict) -> bool:
 
 
 def free_spots(plan: dict, who: str, taken: list[tuple[float, float]]) -> dict[str, dict]:
-    """The plan's spots nobody stands at, without another person's own place: a spot described as behind something
-    ("Bà Tư behind the counter") is only for whom it names (the stager put customers there to fill a shot)."""
+    """The plan's spots nobody stands at, without another person's own place: a keeper spot (`keeper: true` or
+    described as "behind" something like "Bà Tư behind the counter") is only for whom its `about` names."""
+    from .dreamina_pack import _ascii, _fold_ascii
     base = who.split(" (")[0].strip()
-    return {k: s for k, s in (plan.get("spots") or {}).items()
-            if all(abs(s["x"] - a) > .3 or abs(s["y"] - b) > .3 for a, b in taken)
-            and not (re.search(r"\bbehind\b", str(s.get("about") or ""), re.I) and base not in str(s.get("about") or ""))}
+    forms = {f for f in (base.lower(), _ascii(base).lower()) if f}
+
+    def _named_for_who(about: str) -> bool:
+        if not forms or not about:
+            return False
+        raw, asc = about.lower(), _fold_ascii(about).lower()
+        return any(re.search(rf"(?<!\w){re.escape(f)}(?!\w)", raw)
+                   or re.search(rf"(?<!\w){re.escape(f)}(?!\w)", asc) for f in forms)
+
+    all_spots = [s for s in (plan.get("spots") or {}).values() if isinstance(s, dict)]
+    flagged = any("keeper" in s for s in all_spots)
+    out = {}
+    for k, s in (plan.get("spots") or {}).items():
+        if not all(abs(s["x"] - a) > .3 or abs(s["y"] - b) > .3 for a, b in taken):
+            continue
+        about = str(s.get("about") or "")
+        is_keeper = bool(s.get("keeper")) if flagged else bool(re.search(r"\bbehind\b", about, re.I))
+        if is_keeper and not _named_for_who(about):
+            continue
+        out[k] = s
+    return out
 
 
 def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, log=None) -> list[str]:
@@ -1128,13 +1198,20 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
             who = one_body(s["people"], who)
             if spot and cast.slug(str(m.get("spot"))) not in free_spots(plan, who, []):   # scene 39: a customer at Ba Tu's own place
                 issues.append(f"scene {i}: {who} is put at '{m.get('spot')}' ({spot.get('about')}), another person's place")
+                others_xy = [(q["x"], q["y"]) for w, q in s["people"].items() if w != who]
+                alt_spots = list(free_spots(plan, who, others_xy).values())
+                if alt_spots:
+                    alt = min(alt_spots, key=lambda sp_: math.hypot(sp_["x"] - at[0], sp_["y"] - at[1]))
+                    at = (alt["x"], alt["y"])
             taken = [q for w, q in s["people"].items() if w != who and abs(q["x"] - at[0]) < .3 and abs(q["y"] - at[1]) < .3]
             if spot and taken:   # two people given one spot: the second stands beside it
                 at = beside(plan, at, len(taken))
             s["people"][who] = {"who": who, "x": at[0], "y": at[1], "pose": m.get("pose") or (spot or {}).get("pose") or "stand",
                                 "faces": str(m.get("faces") or "")}
         for who in x.get("leaves") or []:
-            s["people"].pop(str(who), None)
+            leave_base = str(who).split(" (")[0].strip()
+            for k_who in [k_w for k_w in list(s["people"]) if k_w == str(who) or k_w.split(" (")[0].strip() == leave_base]:
+                s["people"].pop(k_who, None)
         for t in x.get("put") or []:
             if str(t["what"]) in torn.get(place, set()):   # built again (the pen put up when the ducks came back)
                 torn[place].discard(str(t["what"]))
@@ -1193,12 +1270,15 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
             w = min(gone, key=lambda w: floorplan.apart(people, shot["on"], w))
             if floorplan.apart(people, shot["on"], w) <= 6:
                 shot = {**shot, "frame": "over_shoulder", "over": w, "auto": "rule a", "was": shot["frame"]}
+                if sc.get("shot") not in ("hands", "object"):
+                    sc["shot"] = "over_shoulder"
                 out = floorplan.frame(plan, cams[angle], shot, people, list(s["things"].values()), aspect, keep)
                 seen = {f["who"] for f in out["people"]}
         if shot["frame"] in ("medium", "close") and any(f["who"] == shot["on"] and f["facing"] == "back" for f in out["people"]):
-            # a close of the back of someone's head: from the angle on their face's side (Tập 4 scene 88, Lâm facing
-            # Thảo, away from the hearth angle)
-            for k in cams:
+            # a close of the back of someone's head: from the nearest angle on their face's side (Tập 4 scene 88)
+            a0 = math.atan2(cams[angle]["to_y"] - cams[angle]["y"], cams[angle]["to_x"] - cams[angle]["x"])
+            ordered_cams = sorted(cams, key=lambda k: abs((math.degrees(math.atan2(cams[k]["to_y"] - cams[k]["y"], cams[k]["to_x"] - cams[k]["x"]) - a0) + 180) % 360 - 180))
+            for k in ordered_cams:
                 o2 = floorplan.frame(plan, cams[k], shot, people, list(s["things"].values()), aspect, keep)
                 if any(f["who"] == shot["on"] and f["facing"] != "back" for f in o2["people"]):
                     angle, out = k, o2
@@ -1292,7 +1372,9 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
                 for t_ in ({"frame": "wide", "at": at, "lens": 46}, {"frame": "wide", "at": at}, {"frame": "wide", "at": at, "lens": 74}):
                     o2 = floorplan.frame(plan, cams[angle], {**shot, **t_, "on": ""}, people, list(s["things"].values()), aspect, keep)
                     if {f["who"] for f in o2["people"]} >= {p["who"] for p in them}:
-                        shot, out = {**shot, **t_, "on": "", "auto": f"camera was in {floorplan.stuck(plan, out['camera'])}", "was": shot["frame"]}, o2
+                        shot, out = {**shot, **t_, "on": "", "over": "", "auto": f"camera was in {floorplan.stuck(plan, out['camera'])}", "was": shot["frame"]}, o2
+                        if sc.get("shot") not in ("hands", "object"):
+                            sc["shot"] = "wide"
                         seen = {f["who"] for f in out["people"]}
                         break
         # rule f: a face to read. Someone who speaks in this scene, turned to the camera, as a figure under FACE_MIN of
@@ -1603,26 +1685,30 @@ def size_words(sc: dict, figs: list[dict], as_: dict) -> str:
 def staged_breaks(scenes: list[dict], staged: dict[int, dict]) -> list[str]:
     """side_breaks over the computed blockings, each place and moment ('1986 wedding') remembering its own sides: two
     angles on opposite sides of a conversation cross the 180-degree line."""
-    # the line is kept from one shot to the next of the same place and moment (within 3 scenes): a long meal has many
-    # talks, and the camera may go round to another group between them, as a director does
+    # the line is kept from one shot to the next of the same place and moment (within 6 scenes): an opening wide shot
+    # seeds the left/right order of the people there, while reverse dialogue shots only judge the active talkers so a
+    # quiet bystander in the background never triggers a false break.
     out, last = [], {}
+    _b = lambda w: str(w or "").split(" (")[0].strip()  # noqa: E731
     for i, sc in enumerate(scenes):
         st = sc.get("staged")
         if not st:
             continue
         k = (sc.get("place"), st["time"])
-        # the people of the talk (the one seen, whose shoulder, who speaks): someone in the background may pass from
-        # one side to the other in a reverse shot, as in any film
-        talk = {st.get("on"), st.get("over"), *(sc.get("speakers") or [])} - {"", None}
-        figs = {f["who"]: f["x"] for f in sc.get("layout") or [] if f["size"] >= .3 and f["who"] in talk}
-        if k in last and i - last[k][0] <= 3 and not (staged.get(i) or {}).get("restage"):
+        if (staged.get(i) or {}).get("restage"):
+            last.pop(k, None)
+        talk = {_b(st.get("on")), _b(st.get("over")), *(_b(w) for w in (sc.get("speakers") or []))} - {""}
+        figs = {_b(f["who"]): f["x"] for f in sc.get("layout") or []
+                if f["size"] >= .25 and f.get("who") != "extra" and (not talk or _b(f["who"]) in talk)}
+        if k in last and i - last[k][0] <= 6 and talk:
             j, prev = last[k]
             for a in sorted(figs):
                 for b in sorted(figs):
-                    if a < b and a in prev and b in prev and min(abs(figs[a] - figs[b]), abs(prev[a] - prev[b])) >= .08                             and (figs[a] < figs[b]) != (prev[a] < prev[b]):
+                    if a < b and a in prev and b in prev and min(abs(figs[a] - figs[b]), abs(prev[a] - prev[b])) >= .08 \
+                            and (figs[a] < figs[b]) != (prev[a] < prev[b]):
                         out.append(f"scene {i}: {a} and {b} swap sides from scene {j}")
-        if len(figs) >= 2:
-            last[k] = (i, figs)
+        if len(figs) >= 2 and (talk or k not in last):
+            last[k] = (i, {**(last[k][1] if k in last and not talk else {}), **figs})
     return out
 
 
@@ -1687,8 +1773,9 @@ def _autofix(sb: dict, plans: dict, staged: dict[int, dict], aspect: float) -> t
                 move = {"who": w, "spot": near[0], "x": 0, "y": 0, "pose": near[1]["pose"], "faces": mate["who"]}
                 where = f"at spot '{near[0]}'"
             else:
-                move = {"who": w, "spot": "", "x": mate["x"] + 1.3, "y": mate["y"], "pose": "stand", "faces": mate["who"]}
-                where = f"1.3 m east of {mate['who']}"
+                bx, by = beside(plan, (mate["x"], mate["y"]), 2)
+                move = {"who": w, "spot": "", "x": bx, "y": by, "pose": "stand", "faces": mate["who"]}
+                where = f"beside {mate['who']} at ({bx:.1f}, {by:.1f})"
             staged[i] = {**staged[i], "moves": [*(staged[i].get("moves") or []), move]}
             here[w] = {"who": w, "x": 0, "y": 0}
             notes.append(f"scene {i}: {w} must be in the picture but was never placed - put {where}, facing {mate['who']}")
@@ -3186,7 +3273,10 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
         first_id = next((a for a, x in entry["angles"].items() if x.get("ok") and plate(cid, p["name"], a).exists()), None)
         first = plate(cid, p["name"], first_id) if first_id else None
         fp = (sets.get("plans") or {}).get(p["name"])
+        main = main_angle(sb, p["name"]) if one_view(ch.get("config") or {}) else None
         for a in p["angles"]:
+            if main and a["id"] != main:   # one master picture per place: the video model turns the camera
+                continue
             have = entry["angles"].get(a["id"]) or {}
             f = plate(cid, p["name"], a["id"])
             if have.get("ok") and f.exists():

@@ -28,9 +28,28 @@ from pathlib import Path
 
 ADJ = (r"young|old|older|elderly|middle-aged|stocky|thin|tall|short|fat|plump|bald|big|burly|heavy|heavy-set|lean|"
        r"slim|skinny|stooped|hunched|village|grey-haired|white-haired|two|three|other|second|first")
+GARMENTS = (
+    r"padded\s+jacket|jacket|shirt|blouse|coat|vest|waistcoat|tunic|robe|dress|gown|"
+    r"pith\s+helmet|conical\s+hat|straw\s+hat|hat|cap|helmet|turban|beret|headscarf|scarf|shawl|"
+    r"trousers|pants|shorts|skirt|apron|uniform|sweater|cardigan|raincoat|poncho|suit|clothes|"
+    r"ao\s+ba\s+ba|ao\s+dai"
+)
 PERSON = (rf"\b(?:[Tt]he|[Aa]n?)\s+(?:(?:{ADJ})\s+)*(?:man|woman|men|women|boy|girl|lady|ladies|villager|villagers|"
-          r"customer|customers|stranger|neighbour|neighbor)\b(?!['’]\s*side)(?:['’]s)?(?:\s+in\s+(?!the\b)[a-z]+)?")
+          r"customer|customers|stranger|neighbour|neighbor|elder|elders|guest|guests|worker|clerk|soldier|peasant)\b"
+          rf"(?!['’]\s*side)(?:['’]s)?(?:\s+in\s+(?:(?:(?:an?|the)\s+)?(?:[a-z-]+\s+){{0,3}}(?:{GARMENTS})\b"
+          r"|(?!the\b|front\b|back\b|place\b|line\b|charge\b|silence\b|tears\b|turn\b|time\b)[a-z-]+\b))?")
 MAX_CHARACTERS = 2
+
+
+def _spoken_segments(body: str, lang_name: str = "Vietnamese") -> list[str]:
+    """Every utterance spoken by a character or V.O. narrator in `body` (both legacy quoted and unquoted formats)."""
+    out = list(re.findall(r'says in [A-Z][\w ]*?(?:, [^:"]*)?: "([^"]*)"', body))
+    pat = re.compile(
+        rf"\([^)\n]*?\bin {re.escape(lang_name)}\b[^)\n]*?\):\s*([^\n]+?)"
+        r"(?=\s*\([^)\n]*?:\s*mouth closed|\s+Shot \d+\s*\(|\s+Keep every character|\s+Only these \d+|\s+No people appear|$)"
+    )
+    out += [m.group(1).strip() for m in pat.finditer(body)]
+    return out
 
 
 def faults(text: str, assets: list[str]) -> list[str]:
@@ -41,24 +60,37 @@ def faults(text: str, assets: list[str]) -> list[str]:
     # cut off
     if body.count("(") != body.count(")") or re.search(r"\b(?:from|the|of|a|an|and|with|to|in|at)\s*\)", body):
         out.append("words cut off mid-sentence (a Character's description ends in '... from )' or a bracket is open)")
-    # people by a common noun
-    for m in dict.fromkeys(x.group(0) for x in re.finditer(PERSON, body)):
+    # people by a common noun (excluding the character sheet definitions themselves)
+    scan_body = re.sub(r"draw [A-Z][\w ]*? exactly as this description:[^\n]*?(?=\n|Shot \d+\s*\(|@[A-Za-z0-9_]+ is |$)", "", body)
+    for m in dict.fromkeys(x.group(0) for x in re.finditer(PERSON, scan_body)):
         out.append(f"'{m}' names nobody: Flow draws a stranger for it; use the person's name")
-    # two lights
-    light = " ".join(re.findall(r"Light in every shot[^.]*\.", body)) + " " + body
+    # two lights, or daytime sunlight left inside a night/dusk clip
+    light_hdr = " ".join(re.findall(r"Light in every shot[^.]*\.", body))
+    light = light_hdr + " " + body
     if re.search(r"\bit is night\b|\bnight, dark sky\b", light, re.I) and re.search(r"\bdusk\b|\bsky dimming\b", light, re.I):
         out.append("night and dusk in one clip: one light only")
-    # nobody in the frame, yet someone stands at a thing
-    if re.search(r"\bNo person appears\b|\bNo people appear\b", body) and re.search(r"\b(?:stands right at|sits right beside)\b", body):
+    if re.search(r"\b(?:night, dark sky|it is night|dusk, the sky dimming|it is dusk)\b", light_hdr, re.I) \
+            and re.search(r"\bclear sunlight\b|\bbright daylight\b", body, re.I):
+        out.append("daytime 'clear sunlight' mixed with night or dusk in one clip: use night/dusk style")
+    # nobody in the frame, yet someone stands at a thing in the same shot (or in a single-block prompt)
+    shot_blocks = re.findall(r"Shot \d+\s*\([^)]*\):.*?(?=\nShot \d+\s*\(|\nKeep every character|$)", body, re.S)
+    blocks_to_check = shot_blocks if shot_blocks else [body]
+    if re.search(r"\bNo people appear\.", body) and re.search(r"\b(?:stands right at|sits right beside)\b", body):
+        out.append("'No person appears' and someone 'stands right at' a thing in the same prompt")
+    elif any(re.search(r"\bNo person appears\b|\bNo people appear\b", b)
+             and re.search(r"\b(?:stands right at|sits right beside)\b", b) for b in blocks_to_check):
         out.append("'No person appears' and someone 'stands right at' a thing in the same prompt")
     if re.search(r"\bNo people appear\.", body) and re.search(
             r"\b(?:Acting:|(?:exactly|only) (?:\d+|one|two|three|four|five|six) (?:people|person|men|women)\b)", body, re.I):
         out.append("No people appear conflicts with the requested cast or acting")
-    # Characters
+    # Characters (header and actual @..._char_... chips in body)
     cast = [c.strip() for c in head.get("cast", "").split(",") if c.strip()]
+    char_refs = list(dict.fromkeys(re.findall(r"@([A-Za-z0-9]+_char_[A-Za-z0-9_]+)", body)))
     if len(cast) > MAX_CHARACTERS:
         out.append(f"{len(cast)} Characters: Flow takes {MAX_CHARACTERS}")
-    m = re.search(r"Only these (\d+) people appear: ([^;]*);", body)
+    elif len(char_refs) > MAX_CHARACTERS:
+        out.append(f"{len(char_refs)} Characters in prompt body: Flow takes {MAX_CHARACTERS}")
+    m = re.search(r"Only these (\d+) people appear: ([^.;]+)[.;]", body)
     if m and int(m.group(1)) != len([x for x in m.group(2).split(",") if x.strip()]):
         out.append(f"'Only these {m.group(1)} people appear' names {len(m.group(2).split(','))} people")
     # clip duration overflow
@@ -69,12 +101,18 @@ def faults(text: str, assets: list[str]) -> list[str]:
                 out.append(f"spoken timing ({need_s:.2f}s) exceeds clip duration ({dur_s:.1f}s): speech will be cut off")
         except ValueError:
             pass
-    # a reference nobody uploaded (a name that is the start of a longer one is the sender's: gen.py picks the whole
-    # name since s040/s043/s049 got Cuong's white shirt from "lang_rom_char_cuong_ao_trang")
+    # a reference nobody uploaded, or two conflicting place/crowd plates in one clip
     names = set(assets)
-    for ref in dict.fromkeys(re.findall(r"@([A-Za-z0-9_]+)", body)):
+    refs_in_body = list(dict.fromkeys(re.findall(r"@([A-Za-z0-9_]+)", body)))
+    for ref in refs_in_body:
         if names and ref not in names:
             out.append(f"@{ref} is not among the uploaded references")
+    want_place = head.get("place", "").strip()
+    if want_place:
+        place_refs = [r for r in refs_in_body if re.search(r"_(?:scene|crowd)_", r)]
+        for r in place_refs:
+            if r != want_place:
+                out.append(f"@{r} conflicts with '# place: {want_place}' (two different place/crowd plates in one clip)")
     # painted and described again
     for who in re.findall(r"(\b[A-Z][\w ]{1,30}?) (?:\([^)]*\) )?is already painted in @", body):
         if re.search(rf"draw {re.escape(who.strip())} exactly as this description", body):
@@ -84,7 +122,7 @@ def faults(text: str, assets: list[str]) -> list[str]:
         out.append("no '# dividers:' line: written before the dividers' ends were checked; write the clip again "
                    "with flow_pack")
     for what in [x.strip() for x in head.get("dividers", "").split(";") if x.strip()]:
-        said = [s for s in re.split(r"(?<=[.])\s+", body) if re.search(rf"\b{re.escape(what)}(?!\w)", s)]
+        said = [s for s in re.split(r"(?<!\d)[.\n]\s*", body) if re.search(rf"\b{re.escape(what)}(?!\w)", s)]
         if not any(re.search(r"\b(?:past|beside) (?:either end|its end|the end)\b", s) for s in said):
             out.append(f"people are put on a side of the {what} but nothing says nobody stands past its end: "
                        "Flow puts them beside its open end, on neither side")
@@ -98,7 +136,7 @@ def faults(text: str, assets: list[str]) -> list[str]:
                        "puts it anywhere, by them in one clip and across from them in the next")
     # digits in speech: a Vietnamese line is said as its words (dreamina_pack.spoken; other languages keep digits)
     if head.get("language", "vi") == "vi":
-        for said in re.findall(r'says in [A-Z][\w ]*?(?:, [^:"]*)?: "([^"]*)"', body):
+        for said in _spoken_segments(body, "Vietnamese"):
             if re.search(r"\d", said):
                 out.append(f"digits in a spoken line ('{said[:40]}'): write them as words")
     return out

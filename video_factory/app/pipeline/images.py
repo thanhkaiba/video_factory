@@ -199,7 +199,7 @@ def helper_name(url: str) -> str:
 # with the lease granted. Its ComfyUI tells memory and graphics memory (any version); its app (a newer version) tells
 # the card's temperature and the processor's load.
 LOAD_RAM = 0.92        # share of the memory in use
-LOAD_VRAM_FREE = 1.0   # GB of graphics memory left (another program filled the card: the 5070 ran out mid-picture)
+LOAD_VRAM_FREE = 2.5   # GB of graphics memory left (protects 12 GB 5070 / 16 GB 4090 cards from spilling to shared RAM)
 LOAD_TEMP = 85         # °C of the card
 LOAD_CPU = 95          # % of the processor
 _helper_load_at: dict = {}   # url -> (at, why)
@@ -630,6 +630,28 @@ REF_WORKFLOWS = ("flux3_klein.json", "flux3_klein_base.json", "flux3_klein_int8.
                  "qwen_image_2_1.json", "qwen_image_2_1_bf16.json", "qwen_image_2_1_turbo.json")
 
 
+_vram_total_gb: dict[str, float] = {}
+
+
+def _card_vram_gb(base_url: str | None = None) -> float:
+    """Total VRAM in GB of the target ComfyUI's primary GPU (cached per endpoint; 16.0 when unknown)."""
+    u = (base_url or _base()).rstrip("/")
+    if u in _vram_total_gb:
+        return _vram_total_gb[u]
+    if u.startswith("hub:"):
+        return 16.0
+    gb = 16.0
+    try:
+        st = http.get_json(u + "/system_stats", timeout=3)
+        tot = float(((st.get("devices") or [{}])[0]).get("vram_total") or 0)
+        if tot > 0:
+            gb = round(tot / 1024 ** 3, 1)
+            _vram_total_gb[u] = gb
+    except Exception:  # noqa: BLE001
+        pass
+    return gb
+
+
 def comfy_takes_refs(name: str | None = None) -> bool:
     return (name or config.get("image_workflow") or "") in REF_WORKFLOWS
 
@@ -655,10 +677,16 @@ def add_references(wf: dict, image_names: list[str]) -> dict:
     nxt = max((int(k) for k in wf if str(k).isdigit()), default=0) + 1
     cond = target[key]
     # every reference is read by the model next to the picture being drawn: four of them at 1 MP each make it work on
-    # five pictures' worth at once (measured on a 16 GB card: 11 s a step, three minutes a picture). The references
-    # share about 1.5 MP between them instead: one keeps its full megapixel, four get 0.38 each.
-    mp = round(max(0.3, min(1.0, float(config.get("ref_megapixels") or 1.5) / max(1, len(image_names)))), 2)
-    mp = min(mp, float(config.get("ref_megapixels_max") or 1.0))
+    # five pictures' worth at once (measured on a 16 GB card: 11 s a step, three minutes a picture). Scale total
+    # reference budget down automatically on 12 GB cards (RTX 5070) so FLUX/Qwen never spills into shared system RAM.
+    vram_gb = _card_vram_gb()
+    default_budget = 1.0 if vram_gb <= 13.0 else 1.5
+    default_max = 0.75 if vram_gb <= 13.0 else 1.0
+    budget = float(config.get("ref_megapixels") or default_budget)
+    if vram_gb <= 13.0:
+        budget = min(budget, 1.0)
+    mp = round(max(0.25, min(1.0, budget / max(1, len(image_names)))), 2)
+    mp = min(mp, float(config.get("ref_megapixels_max") or default_max))
     for name in image_names:
         load, scale, enc, ref = (str(nxt + i) for i in range(4))
         wf[load] = {"class_type": "LoadImage", "inputs": {"image": name}}

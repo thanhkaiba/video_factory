@@ -1,0 +1,100 @@
+/* ================================================================== READABILITY (stream C): type scale, line length, weight rhythm, text contrast, field borders, tap targets. Sizes/colours of text only — no decoration. */
+
+/* ---- tokens: three text sizes, and "ink" versions of the accent that stay readable as TEXT (the bright accent stays for borders and decoration) */
+:root { --fs-body:.9375rem; --fs-meta:.84375rem; --fs-min:.8rem; --measure:72ch;
+  --primary-ink:var(--primary); --primary-on-ink:#c2136b; --run-ink:#b99cff; --field-border:#7d66b3; --placeholder:#a898c8; --on-neon:#fff; --on-neon-shadow:0 1px 0 #0004; }
+:root[data-palette="miku"] { --primary-on-ink:#0c6f68; --on-neon:#0b0716; --on-neon-shadow:none; }
+:root[data-theme="light"] { --primary-ink:#c2136b; --primary-on-ink:var(--hard); --run-ink:#6d28d9; --field-border:#17111f; --placeholder:#6a5f76; --on-neon:#17111f; --on-neon-shadow:none; }
+:root[data-theme="light"][data-palette="miku"] { --primary-ink:#0c6f68; }
+
+/* ---- the scale: 16px root that grows gently on wide monitors (≈17px at 1920, 18px from ~2270); body 15px, notes 13.5px, small caps labels 12.8px of that; the page column widens with it */
+html { font-size:clamp(100%, 11.2px + .3vw, 112.5%); }
+body { font-size:var(--fs-body); line-height:1.6; font-weight:400; }
+main, #banner, #wf-credits { max-width:clamp(1480px, 80vw, 2080px); }
+#side { width:16rem; flex-basis:16rem; } #side a { gap:.6rem; } #side a .badge { padding:1px 6px; }   /* the menu grows with the type so labels are not cut short */
+td, input, select, textarea, .btn, #side a, .note, .lead, .empty, .toast, #bell-panel { font-size:var(--fs-body); }
+.kpi .l, .mg-kpi small { font-size:var(--fs-meta); } h2 { line-height:1.25; } h3 { font-size:1.05rem; line-height:1.3; }
+.muted, .err, .wz-steps li, .sub-time, .wz-drop span, .bk-ep-end, .issue .muted, .tg-replay span, .kv-switch .wf-pick, .wf-thanks-link, .wf-thanks-item,
+small, label, code, kbd, samp, pre, pre.log, .wz-eg, .studio-config-nav label, .cutin-text span { font-size:var(--fs-meta); }
+.btn.small, .tabs button, .studio-config-list button, .studio-all, .sp-chips button, label.check, .kpi .n.text, .mg-mach-doing, .mg-chan-copy small, .mg-chan-foot { font-size:.875rem; }
+
+/* nothing smaller than 12.8px: every tiny label, badge, caption and footer comes up to the floor (tracking eased so they keep their width) */
+.badge, #side a .badge, .pop .count, th, .wz-steps .dot, .bk-step .dot, #side .sec, #side .brand small, #crumbs::before,
+.studio-config-nav .studio-eyebrow, .studio-themes small, .studio-search-status, .studio-config-list button small,
+.mg-eyebrow, .mg-bubble b, .mg-tv figcaption, .mg-name small, .mg-name span, .mg-chips span, .mg-cta::before, .mg-jp,
+.wf-gif, .wf-grid small, .wf-crop span, .wf-thx small, .wf-thx-gifs a, #wf-credits, .tg-bubble b,
+.kv-hud, .kv-eyebrow, .kv-quote b, .kv-plate small, .kv-stars, #sec-review label.check::before { font-size:var(--fs-min); }
+#side .brand small { letter-spacing:.06em; white-space:nowrap; } #side .sec { letter-spacing:.18em; }
+#crumbs::before, .mg-eyebrow, .kv-eyebrow, .studio-config-nav .studio-eyebrow, .mg-cta::before { letter-spacing:.14em; }
+.mg-name small, .mg-tv figcaption, .kv-hud, .wf-gif { letter-spacing:.1em; } th { letter-spacing:.08em; }
+/* sizes written inside the page code (12px and 11px notes, pasted codes) follow the scale too */
+[style*="font-size:12px"], [style*="font-size:11px"], [style*="font-size: 12px"], [style*="font-size: 11px"] { font-size:var(--fs-meta) !important; }
+[style*="font-size:13px"] { font-size:var(--fs-meta) !important; } [style*="font-size:12px"][style*="opacity:.65"] { opacity:.85 !important; }
+
+/* ---- weight rhythm: reading text 400–500, labels 600, only headings / numbers / buttons heavy */
+td, p, li, .muted, .lead, .note, .issue, input, select, textarea { font-weight:400; }
+label, .kpi .l, .mg-kpi small, .mg-chips span, .mg-chan-foot, .tabs button, .wf-thx-gifs a, #side a, #crumbs, .mg-name span { font-weight:600; }
+label.check, .mg-bubble, .mg-mach-doing, .mg-chan-copy small, .kv-quote { font-weight:500; }
+.badge { font-weight:700; } .btn { font-weight:700; } .btn.primary, #side a[aria-current="page"] { font-weight:800; }
+td b, td strong { font-weight:600; } .mg-chips b, .mg-kpi b { font-weight:800; }
+.wf-thanks-link, .wf-thanks-item { font-weight:600; }
+
+/* ---- line length: prose stops at about 72 characters; tables, forms and grids are never narrowed */
+.card > .muted, .card > p, .card > .lead, main > p, main > .muted, .lead, .note > div, .empty p, .wf-thx-lead, .issue, #modal-box p, #modal-box li, .mg-sec > p, .mg-sec > .muted { max-width:var(--measure); }
+.empty p { margin-inline:auto; }
+/* page intros are read once but must be easy: body size, soft colour, relaxed leading */
+.card > .muted:not([style*="monospace"]), .card > .lead, .vf-set section .lead, main > .muted { font-size:var(--fs-body); line-height:1.65; }
+#modal-box { font-size:var(--fs-body); }
+
+/* ---- text colour: links, labels and pills use the readable accent (≥4.5:1 on every surface, both themes) */
+a, #side .brand small, #side .sec, .studio-config-nav .studio-eyebrow, .studio-all, .mg-chan-foot, .wf-add span, #wf-credits a:hover, .wf-thanks-link, .wf-thanks-item, .sp-body p b, .issue b { color:var(--primary-ink); }
+.mg-name small { color:var(--primary-on-ink); } .mg-name span { opacity:.9; }
+.badge.run { color:var(--run-ink); }
+.card .badge { white-space:normal; max-width:100%; } #side a .badge { white-space:nowrap; }   /* a long pill wraps inside its card instead of pushing the page sideways */
+#wf-credits { color:var(--text-2); line-height:1.6; } #wf-credits span { opacity:1; }
+/* words on the neon gradient: white washes out on turquoise and on the day page, so the Miku look and the Sakura page print them in ink */
+.btn.primary, .tg-bubble .btn.primary, .mg-kpi.hot, .mg-kpi.hot small, .mg-kpi.hot b, .tg-replay, .mg-ava, .sp-chips button[aria-pressed="true"], .studio-config-list button[aria-pressed="true"],
+#side a[aria-current="page"], #side .brand .logo { color:var(--on-neon); text-shadow:var(--on-neon-shadow); }
+#side a[aria-current="page"] .badge { background:color-mix(in srgb,var(--on-neon) 14%,transparent); color:var(--on-neon); border-color:color-mix(in srgb,var(--on-neon) 45%,transparent); }
+td a:not(.btn) { text-underline-offset:3px; text-decoration-thickness:1.5px; }
+
+/* ---- fields: an edge you can see (≥3:1 on the card), a hint you can read (≥4.5:1), focus kept loud */
+input, select, textarea, label.check { border-color:var(--field-border); }
+input[type="range"], input[type="checkbox"], input[type="radio"] { border-color:transparent; }
+input::placeholder, textarea::placeholder { color:var(--placeholder); opacity:1; font-weight:400; }
+input:focus, select:focus, textarea:focus, label.check:has(input:checked) { border-color:var(--primary-ink); }
+
+/* ---- tap targets: 40px everywhere (44px on phones), 8px between neighbours, "cancel/delete" stands apart */
+.btn.small { min-height:40px; padding:6px 14px; }
+.tabs { gap:8px; flex-wrap:wrap; } .tabs button { min-height:40px; padding:8px 16px; }
+.wf-thanks-link, .wf-thanks-item, .sp-chips button, .kv-switch button, .studio-config-list button { min-height:40px; }
+td a:not(.btn), #side .muted a, .mg-sec-act a:not(.btn), #wf-credits a, main a[target="_blank"]:not(.btn):not([class]) { display:inline-block; padding-block:10px; margin-block:-10px; }
+td .row, td.act, .mg-sec-act, .video .acts { gap:8px !important; } td.act .btn { margin-left:8px; }
+.row > .btn.danger:not(:first-child), td .row > .btn + .btn.danger, .savebar .btn.danger { margin-left:12px; }
+
+/* ---- the video list: the title and the description are what you read to approve — make them the loudest calm thing in the row */
+td { padding:16px 14px; line-height:1.5; } th { padding:11px 14px; }
+td > b:first-child { font-size:1rem; font-weight:600; line-height:1.4; color:var(--text); }
+td > b:first-child + .muted, td > div.muted, td > div.err { font-size:.875rem !important; line-height:1.6; margin-top:4px; max-width:64ch; }
+td > b:first-child + .muted, td > div.muted { color:color-mix(in srgb,var(--text) 80%,var(--text-2)); }
+td.muted { font-size:var(--fs-meta); }
+[data-jobs] td:nth-last-child(3), [data-jobs] td:nth-last-child(2), [data-jobs] th { white-space:nowrap; }   /* "Máy" and "Cập nhật" stay on one line */
+[data-jobs] td:first-child { min-width:min(320px, 60vw); }
+
+/* ---- menu: the signed-in email stays on one line and trails off instead of wrapping */
+#side > .muted { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; line-height:1.9; flex:0 0 auto; }
+
+/* ---- phones: fields at 16px (no zoom on focus), bigger hit areas, headings step down, nothing clipped */
+@media (max-width:760px) {
+  input, select, textarea { font-size:16px; }
+  .btn, .btn.small, .tabs button, .wf-thanks-link, .wf-thanks-item, .sp-chips button, .kv-switch button { min-height:44px; }
+  .btn.icon-only { width:44px; }
+  td a:not(.btn), #side .muted a, #wf-credits a { padding-block:12px; margin-block:-12px; }
+  h2 { font-size:1.2rem; } .mg-sec-h h2 { font-size:1.3rem; } h3 { font-size:1rem; }
+  .kpi .l, .mg-kpi small { font-size:var(--fs-meta); line-height:1.3; overflow-wrap:anywhere; }
+  td { padding:14px 10px; } th { padding:10px; }
+  [data-jobs] td:first-child { min-width:min(240px, 62vw); }
+  .card > .muted, .card > .lead, .lead, main > .muted { max-width:none; }
+  #side .brand small { letter-spacing:.04em; }
+}
+:root .wk-tile .l { font-size:var(--fs-min); opacity:.85; }   /* machine tiles are styled from the page code; their labels follow the floor too */

@@ -111,6 +111,7 @@ DEFAULTS: dict = {
     "image_workflow": "qwen_image_2_1.json",
     "image_long_edge": 1344,  # 1344 -> 1344x768, 1920 -> 1920x1088
     "image_qa": True,  # Claude looks at each image and asks for a retry when it is off
+    "lan_access": False,    # other PCs on the home network may open the app by this machine's IP (always signed in; needs a restart)
     "video_pin": True,      # each video opens on this machine's own page only with its PIN (the portal shows it)
     "pin_secret": "",       # signs "this browser typed the PIN" (made once, never shown)
     "overlap_jobs": True,   # the next video starts while this one renders (off on a machine short of memory)

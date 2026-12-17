@@ -2311,6 +2311,21 @@ def make_thumb_bg(ch: dict, sb: dict, bg: Path, img_backend: str | None = None, 
     want = list(sb.get("thumbnail_cast") or [])
     if cfg.get("thumb_face") and cfg["thumb_face"] not in want:   # the channel's face on every thumbnail
         want.insert(0, cfg["thumb_face"])
+    if flowdraw.on(cfg) and ch.get("id"):
+        # a Flow channel's film is drawn from its character sheets on Flow: the thumbnail too, so its faces are the
+        # film's own (the ComfyUI portraits below drew strangers for Rơm Vàng; Antigravity review 2026-12-17)
+        refs = []
+        for n in want[:2]:
+            for v in ("front", "portrait"):
+                p = sets.pic(ch["id"], n, v)
+                if p.exists():
+                    refs.append(p)
+                    break
+        named = [n for n in want[:2]]
+        words = prompt + (" The people are " + " and ".join(named) + ", exactly as in the reference pictures: the same faces, "
+                          "hair and clothes." if refs else "") + " A YouTube thumbnail picture: no text, letters or signs."
+        flowdraw.draw(ch["id"], cfg, words, tw, th, bg, refs=refs, log=log)
+        return
     faces = _portraits(ch, sb, [{"cast": want}], img_backend, log) if want else {}
     who = [n for n in want if n in faces]
     with images.drawing_on(prefer_helper=True):   # a helper on the network draws it when one is free (this machine animates)
@@ -2373,7 +2388,7 @@ def make_thumbnail_set(ch: dict, sb: dict, proj: Path, img_backend: str, log, re
         except Exception as e:  # noqa: BLE001 - this concept is left out
             log(f"Chưa vẽ được thumbnail kiểu {c['kind']}: {e}")
             continue
-        accent = thumbnail.accent_from(bg) or sb.get("thumb_accent") or cfg.get("thumb_color") or "#FFE600"
+        accent = thumbnail.standout_accent(bg, thumbnail.accent_from(bg) or sb.get("thumb_accent") or cfg.get("thumb_color") or "#FFE600")
         design = None
         try:
             design = script.design_thumbnail(bg, c["lines"], c["highlight"], cfg["format"], accent)
@@ -2448,7 +2463,9 @@ def make_thumbnail_set(ch: dict, sb: dict, proj: Path, img_backend: str, log, re
 
 def thumb_look(cfg: dict) -> dict:
     """The channel's text look for thumbnails (thumbnail.compose `look`): "" = the usual bold one, "cute" = cutetext.py."""
-    return {"style": cfg.get("thumb_style") or "", "outline": cfg.get("thumb_outline") or "", "icon": cfg.get("thumb_icon") or ""}
+    return {"style": cfg.get("thumb_style") or "", "outline": cfg.get("thumb_outline") or "", "icon": cfg.get("thumb_icon") or "",
+            # a poster's corner tag: "VIETSUB" for a channel that subtitles others' films, none for one making its own
+            "tag": str(cfg["thumb_tag"]) if "thumb_tag" in cfg else ("" if flowdraw.on(cfg) else "VIETSUB")}
 
 
 def poster_text(title: str) -> tuple[str, str]:

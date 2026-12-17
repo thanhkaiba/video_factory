@@ -49,6 +49,26 @@ class FlowDraw(unittest.TestCase):
             self.assertEqual(seen["args"][4], "the left side")
             self.assertEqual(seen["args"].count("--ref"), 1)
 
+    def test_a_place_over_its_3d_view_also_gets_the_channels_style_picture(self):
+        """Tập 6's banyan, drawn over its grey 3D view with words alone, came out grey watercolour (2026-12-17)."""
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            box, style = d / "blockout.png", d / "style.png"
+            for f in (box, style):
+                Image.new("RGB", (100, 100)).save(f)
+            seen = {}
+
+            def run(args, **k):
+                seen["args"] = args
+                Image.new("RGB", (1216, 832)).save(args[args.index("--out") + 1])
+                return mock.Mock(returncode=0, stdout="OK", stderr="")
+
+            cfg = {"image_provider": "flow", "flow_url": "u", "flow_style_place": str(style)}
+            with mock.patch.object(flowdraw.subprocess, "run", run):
+                flowdraw.draw(1, cfg, "the banyan", 1216, 832, d / "plate.png", [box])
+            self.assertEqual(seen["args"].count("--ref"), 1)
+            self.assertIn("style sample only", seen["args"][4])
+
     def test_a_failed_run_raises(self):
         with tempfile.TemporaryDirectory() as d:
             style = Path(d) / "s.png"
@@ -68,3 +88,14 @@ class FlowDraw(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_one_master_picture_per_place_on_flow():
+    """Owner 2026-12-17: three cameras of the banyan did not read as one place; a Flow channel draws one per place."""
+    from app import sets
+    sb = {"sets": {"places": [{"name": "banyan", "angles": [{"id": "a", "scenes": [1]}, {"id": "b", "scenes": [2, 3, 4]},
+                                                             {"id": "c", "scenes": []}]}]}}
+    assert sets.main_angle(sb, "banyan") == "b"
+    assert sets.main_angle(sb, "nowhere") is None
+    assert sets.one_view({"image_provider": "flow", "flow_url": "u"})
+    assert not sets.one_view({"image_provider": "flow", "flow_url": "u", "one_view_per_place": False})

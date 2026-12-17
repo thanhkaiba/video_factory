@@ -141,6 +141,54 @@ def finish(state: str, code: str) -> str:
     return token
 
 
+# --- a name and password (owner 2026-12-16: from other PCs on the home network, by the machine's IP) ------------
+# Kept beside the Google accounts as a user without "@": its password only as a salted PBKDF2 hash. Five wrong tries
+# from one address lock that address out for a minute.
+_fails: dict[str, list[float]] = {}
+
+
+def _hash(password: str, salt: bytes) -> str:
+    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 200_000).hex()
+
+
+def set_password(user: str, password: str, role: str = "owner") -> None:
+    user = user.strip().lower()
+    if not user or "@" in user or len(password) < 4:
+        raise ValueError("Tên đăng nhập không có @, mật khẩu ít nhất 4 ký tự.")
+    salt = secrets.token_bytes(16)
+    with _lock:
+        d = load()
+        u = d["users"].setdefault(user, {"role": role, "name": user, "channels": [], "themes": list(THEMES), "modes": list(MODES), "added": time.time()})
+        u["local"], u["pw"] = True, {"salt": salt.hex(), "hash": _hash(password, salt)}
+        d["sessions"] = {k: v for k, v in d["sessions"].items() if v["email"] != user}   # a new password signs everyone out
+        _save(d)
+
+
+def password_login(user: str, password: str, ip: str) -> str:
+    import hmac
+
+    now = time.time()
+    tries = [t for t in _fails.get(ip, []) if now - t < 60]
+    if len(tries) >= 5:
+        raise PermissionError("Sai quá 5 lần, thử lại sau 1 phút.")
+    user = (user or "").strip().lower()
+    u = load()["users"].get(user) or {}
+    pw = u.get("pw") or {}
+    ok = bool(pw) and not u.get("disabled") and hmac.compare_digest(_hash(password or "", bytes.fromhex(pw["salt"])), pw["hash"])
+    if not ok:
+        _fails[ip] = tries + [now]
+        raise PermissionError("Sai tên đăng nhập hoặc mật khẩu.")
+    _fails.pop(ip, None)
+    token = secrets.token_urlsafe(32)
+    with _lock:
+        d = load()
+        d["sessions"][token] = {"email": user, "exp": now + SESSION_DAYS * 86400}
+        d["users"][user]["last_login"] = now
+        _save(d)
+    _seen[user] = now
+    return token
+
+
 # --- the owner's page: accounts and what each admin may do ------------------------------------------------------
 def view(me: dict | None) -> dict:
     """Every account; an admin does not see the owner's presence."""

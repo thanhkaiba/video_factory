@@ -120,10 +120,18 @@ def _main(argv: list[str]) -> int:
                 page.wait_for_timeout(600)
         price = re.findall(r"(\d+) credits?", page.locator("body").inner_text())
         # the settings panel stays open over the prompt box (Escape leaves it): its own button closes it
+        # (2026-12-17: the panel has no 2k/High any more on this plan, only "Generating will use N credits": that
+        # text, visible, is the open panel - it covered the prompt box and typing timed out)
+        def _open() -> bool:
+            return bool(page.get_by_role("radio").filter(has_text="High").filter(visible=True).count()
+                        or page.locator("text=/Generating will use/").filter(visible=True).count())
         for _ in range(3):
-            if not page.get_by_role("radio").filter(has_text="High").count():
+            if not _open():
                 break
             page.get_by_role("button", name="Settings trigger").first.click(force=True)   # it toggles the panel
+            page.wait_for_timeout(700)
+        if _open():
+            page.keyboard.press("Escape")
             page.wait_for_timeout(700)
         if price != ["0"]:
             print(f"DỪNG: Flow báo giá {price}, không phải 0 credit")

@@ -89,11 +89,20 @@ def draw(cid: int, cfg: dict, prompt: str, w: int, h: int, out: Path, refs: list
     base = refs[0] if refs else style_base(cid, cfg, person)
     if base is None:
         raise FlowDrawError("Chưa có ảnh phong cách nào của kênh để Flow vẽ theo (đặt flow_style_person / flow_style_place).")
+    words = words_for(prompt, from_style)
+    # a place drawn over its grey 3D view had only words for its style: Tập 6's banyan came grey, overcast and
+    # watercolour beside the channel's bright cel-shaded places (owner: "vẽ lại", 2026-12-17). The channel's own
+    # approved picture goes in as one more reference, for its style only
+    style = None if from_style else style_base(cid, cfg, person)
+    if style is not None and style.resolve() not in {r.resolve() for r in refs}:
+        refs = refs + [style]
+        words += (" The last reference picture is a style sample only: paint in exactly its hand-drawn style, line work, "
+                  "shading, light and colours; take nothing else from it (not its buildings, layout or people).")
     work = out.parent / "_flow"
     work.mkdir(parents=True, exist_ok=True)
     tag = out.stem.replace(".tmp", "")[:40]
     args = [str(tool_python()), str(tool_dir() / "edit_image.py"), url, str(_named(base, work, tag)),
-            words_for(prompt, from_style), "--out", str(got := work / f"{tag}_out.png")]
+            words, "--out", str(got := work / f"{tag}_out.png")]
     for k, r in enumerate(refs[1:], 1):
         args += ["--ref", str(_named(r, work, f"{tag}_r{k}"))]
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "FLOW_TAB": str(cfg.get("flow_tab") or "0")}
@@ -103,7 +112,31 @@ def draw(cid: int, cfg: dict, prompt: str, w: int, h: int, out: Path, refs: list
     said = (p.stdout or "")[-600:] + (p.stderr or "")[-300:]
     if p.returncode != 0 or not got.exists():
         raise FlowDrawError(f"Flow chưa vẽ được: {' '.join(said.split())[-300:]}")
-    im = Image.open(got).convert("RGB")
-    (ImageOps.fit(im, (w, h), Image.LANCZOS) if im.size != (w, h) else im).save(out, "PNG")
+    # Flow's sparkle mark rubbed out here, where every Flow picture comes in (Tập 6's banyan, 2026-12-17: all three
+    # angles kept it and the checker sent two back for a redraw that brought the mark again)
+    from . import picfix
+    import statistics
+    im, found = picfix.unstar(Image.open(got).convert("RGB"))
+    if not found:
+        log("Không thấy dấu lấp lánh của Flow ở góc ảnh (giữ nguyên).")
+    if im.size != (w, h):
+        r_got = im.width / max(1, im.height)
+        r_want = w / max(1, h)
+        if abs(r_got - r_want) > 0.12 and person:
+            # Never crop off the head or feet of a character sheet when Flow returns a mismatched aspect ratio:
+            # pad with the studio backdrop's median border colour instead.
+            px = im.load()
+            edge = ([px[x, 0] for x in range(0, im.width, max(1, im.width // 32))]
+                    + [px[x, im.height - 1] for x in range(0, im.width, max(1, im.width // 32))]
+                    + [px[0, y] for y in range(0, im.height, max(1, im.height // 32))]
+                    + [px[im.width - 1, y] for y in range(0, im.height, max(1, im.height // 32))])
+            bg = tuple(int(statistics.median(c[k] for c in edge)) for k in range(3)) if edge else (235, 235, 235)
+            im = ImageOps.pad(im, (w, h), method=Image.LANCZOS, color=bg)
+            log(f"Ảnh nhân vật {out.name} khác tỉ lệ khung ({r_got:.2f} vs {r_want:.2f}): đệm viền để giữ nguyên đầu và chân.")
+        else:
+            if abs(r_got - r_want) > 0.15:
+                log(f"Chú ý: ảnh bối cảnh {out.name} lệch tỉ lệ khung ({r_got:.2f} vs {r_want:.2f}), đã co khít về {w}x{h}.")
+            im = ImageOps.fit(im, (w, h), Image.LANCZOS)
+    im.save(out, "PNG")
     got.unlink(missing_ok=True)
     log(f"Flow vẽ xong {out.name}.")

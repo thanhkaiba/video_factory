@@ -33,7 +33,7 @@ _lock = threading.RLock()
 FINISH = {   # what the export puts over the pictures and under them; the preview on the page draws the same
     "watermark": {"on": True, "file": "", "x": 0.022, "y": 0.035, "h": 0.15, "opacity": 0.94},
     "subs": {"on": True, "burn": False, "size": 0.052, "y": 0.92, "chars": 42, "talk": "#FFD75E"},   # chars: a cue's longest; talk: dialogue colour
-    "color": {"bright": 0.0, "contrast": 1.0, "sat": 1.0, "warm": 0.0},
+    "color": {"bright": 0.0, "contrast": 1.0, "sat": 1.0, "warm": 0.0, "grain": 0.0},
     "narr_lufs": -16.0, "loud": -14.0,
     "pace_max": 6.0,   # a shot longer than this many seconds is marked on the timeline (the reference channel cuts every ~3 s)
 }
@@ -224,6 +224,26 @@ def _shot(sid: str, scenes: list[int], sb: dict, vid: int) -> dict:
             "sound": {"own": False, "gain": 1.0, "mute": []}, "ok": {"picture": "", "clip": ""}, "note": ""}
 
 
+def channel_size(vid: int) -> list[int]:
+    """1920x1080 (Full HD, for YouTube VP9 sharpness on 2D line art) for a real landscape channel unless configured
+    to 720p; synthetic test videos without a channel row keep fast 1280x720."""
+    from . import db
+    import sqlite3
+    try:
+        v = db.get_video(vid) or {}
+        ch = db.get_channel(int(v.get("channel_id") or 0)) if v.get("channel_id") else None
+    except sqlite3.Error:
+        ch = None
+    if not ch:
+        return list(SIZE)
+    cfg = ch.get("config") or {}
+    if cfg.get("format") == "short":
+        return [1080, 1920]
+    if str(cfg.get("video_resolution") or "1080p") == "720p":
+        return [1280, 720]
+    return [1920, 1080]
+
+
 def channel_finish(vid: int) -> dict:
     """The finish a new timeline starts from: the channel's own choices (its badge, subtitles burned into the picture
     when the channel has subtitles on), the defaults for the rest. Tập 5 went out bare because this read FINISH alone."""
@@ -318,7 +338,7 @@ def build(vid: int, flow_dir: str | Path | None = None) -> dict:
     url = ""
     if fd and (fd / "flow_project.txt").exists():
         url = (fd / "flow_project.txt").read_text(encoding="utf-8").split()[0]
-    return {"version": 1, "video": vid, "fps": FPS, "size": list(SIZE), "shots": shots,
+    return {"version": 1, "video": vid, "fps": FPS, "size": channel_size(vid), "shots": shots,
             "music": {"file": "", "level": 0.16, "duck": 0.45}, "sfx": [], "finish": channel_finish(vid),
             "publish": {"title": sb.get("title") or "", "description": sb.get("description") or "", "tags": sb.get("tags") or [],
                         "privacy": "private", "youtube_id": "", "facebook_id": ""},

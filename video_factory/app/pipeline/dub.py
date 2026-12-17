@@ -228,6 +228,13 @@ def _checked(wav: Path, work: Path, tick, cfg: dict, log) -> Path:
     log("Kiểm tra nhạc bản quyền trong phim gốc...")
     spans = musiccheck.check(instr, RATE, work / "music_check.json", log)
     env = musiccheck.envelope(n, RATE, spans)
+    # a stretch muted only because it could not be checked (no key, AudD out of requests): the separated speech still
+    # carries that music and any singing, so the original voices go too and only the dub is heard (Facebook muted
+    # Nếu Vì Sao's #125 for a song left in its speech track, 2026-12-17, with every music stretch already muted)
+    if unchecked(spans) and speech:
+        speech = 0.0
+        out = work / f"checked_{fix}_v0.wav"
+        log("Không kiểm tra được nhạc của phim gốc: bỏ luôn giọng gốc (có thể lẫn nhạc, tiếng hát), chỉ giữ giọng lồng.")
     bed = voc * speech + instr * env
     claimed = [s for s in spans if s.get("claimed")]
     if claimed and fix == "replace":
@@ -240,6 +247,11 @@ def _checked(wav: Path, work: Path, tick, cfg: dict, log) -> Path:
         log(f"Đã {'thay' if fix == 'replace' else 'tắt'} nhạc ở {len(claimed)}/{len(spans)} đoạn nhạc của phim gốc.")
     _write(bed, out)
     return out
+
+
+def unchecked(spans: list[dict]) -> bool:
+    """Whether some music stretch counts as copyrighted only because it could not be checked (no match was found)."""
+    return any(sp.get("claimed") and not sp.get("found") for sp in spans)
 
 
 def _write(samples: np.ndarray, path: Path) -> None:

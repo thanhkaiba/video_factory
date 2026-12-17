@@ -221,6 +221,15 @@ def build(vid: int, step: str = "final") -> dict:
         tech = {k: v for k, v in (("pic_why", h.get("pic_why")), ("clip_why", h.get("clip_why")), ("sound_words", sc.get("sfx"))) if v}
         if tech:
             row["tech"] = tech
+        cid = v.get("channel_id")
+        why = stale(cid, sc, img, clip, audio)
+        if why:
+            row["stale"] = why
+        pics = (len(before) + 1 if row["picture"] else len(before)) if row["picture"] or before else 0
+        pics = max(pics, int(h.get("pic_rejects") or 0) + (1 if row["picture"] else 0))
+        clips = len(list((root / "motion" / "_flagged").glob(f"{n}.*.mp4"))) + (1 if row["clip"] else 0)
+        clips = max(clips, int(h.get("clip_rejects") or 0) + (1 if row["clip"] else 0))
+        row["budget"] = budget(sc, pics, clips)
         note = _owner_notes(root, i)
         if note:
             row["owner_note"] = note
@@ -233,6 +242,65 @@ def build(vid: int, step: str = "final") -> dict:
             "step": step, "step_title": STEPS[step], "steps": STEPS, "what": {k: WHAT[k] for k in STEP_WHAT[step]},
             "gate": _gate(meta, step), "approved": (meta.get("review_ok") or {}).get(step) or 0,
             "final": final, "redo_count": len(redo), "scenes": rows}
+
+
+# --- what changed under a scene, and how many draws it is worth (after Toonflow's review flow, the owner 2026-12-17:
+# "làm theo họ"): a thing upstream changed marks what was made from it "cần xem lại" - nothing is made again by itself,
+# the owner decides; and each kind of scene has a number of draws past which drawing again is not the fix
+SLACK = 2   # seconds: a file written in the same breath as what it is made from is not older than it
+BUDGET = {"chinh": 8, "phu": 3, "kho": 12}   # Toonflow's draw budgets: hero 4-8, filler 2-3, hard 6-12 (the top of each)
+KIND_VI = {"chinh": "cảnh chính", "phu": "cảnh phụ", "kho": "cảnh khó"}
+
+
+def kind_of(sc: dict) -> str:
+    """kho: three or more named people in view (wrong faces, people moving seats); phu: a filler - an insert, a wide
+    or establishing look, or nobody speaking on screen; chinh: a line said in view (the faces the story is about)."""
+    st = sc.get("staged") or {}
+    frame = str(st.get("frame") or sc.get("shot") or "").lower()
+    in_view = [f for f in sc.get("layout") or [] if isinstance(f, dict) and f.get("who")] or (sc.get("cast") or [])
+    if len(in_view) >= 3:
+        return "kho"
+    if frame in ("insert", "establishing", "wide", "none") or not (sc.get("speakers") or []):
+        return "phu"
+    return "chinh"
+
+
+def _mtime(f) -> float:
+    try:
+        return f.stat().st_mtime if f and f.is_file() else 0.0
+    except OSError:
+        return 0.0
+
+
+def stale(cid: int | None, sc: dict, img: Path, clip: Path, voice: Path) -> list[str]:
+    """Why what a scene has was made from something that has changed since (each a Vietnamese line for the owner)."""
+    out = []
+    pic = _mtime(img)
+    if pic and cid:
+        from . import cast, sets
+        for name in sc.get("cast") or []:
+            n = (sc.get("cast_as") or {}).get(name, name)
+            if max(_mtime(cast.portrait(cid, n)), _mtime(cast.body(cid, n))) > pic + SLACK:
+                out.append(f"ảnh nhân vật {name} đã đổi sau khi vẽ ảnh cảnh này")
+        try:
+            plate = sets.scene_plate(cid, sc)
+        except Exception:  # noqa: BLE001 - a scene without a place picture
+            plate = None
+        if plate is not None and _mtime(plate) > pic + SLACK:
+            out.append(f"ảnh địa điểm {sc.get('place') or ''} đã đổi sau khi vẽ ảnh cảnh này".replace("  ", " "))
+    cl = _mtime(clip)
+    if cl and pic > cl + SLACK:
+        out.append("clip làm từ ảnh cũ: ảnh cảnh đã vẽ lại sau đó")
+    if cl and sc.get("speakers") and _mtime(voice) > cl + SLACK:
+        out.append("lời thoại đã đọc lại sau khi làm clip (khẩu hình có thể lệch)")
+    return out
+
+
+def budget(sc: dict, pictures: int, clips: int) -> dict:
+    """The scene's kind, its draw budget, and how many pictures and clips it has had (the one in use counted)."""
+    k = kind_of(sc)
+    cap = BUDGET[k]
+    return {"kind": KIND_VI[k], "cap": cap, "pictures": pictures, "clips": clips, "over": max(pictures, clips) > cap}
 
 
 # --- the owner's marks ------------------------------------------------------------------------------------------------
