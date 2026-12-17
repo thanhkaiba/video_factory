@@ -37,7 +37,9 @@ def read_all(log=print) -> int:
             n += 1
         except Exception as e:  # noqa: BLE001 - the next pass tries again
             msg = str(e)
-            if "quota" in msg.lower() or "đăng nhập" in msg or "login" in msg.lower():
+            # the project's quota is shared by every channel: stop the pass. A login lost on one channel is that
+            # channel's alone: the others go on (Rơm Vàng's revoked token stopped every channel's numbers, 2026-12-17)
+            if "quota" in msg.lower():
                 raise
             log(f"Số liệu YouTube kênh {ch.get('name')}: {msg[:160]}")
     return n
