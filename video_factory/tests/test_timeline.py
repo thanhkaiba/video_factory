@@ -103,6 +103,11 @@ def test_picture_tools():
 
 def test_export_and_preview():
     d = T.get(VID)
+    assert [h["shot"] for h in tlrender.lines_heard(d)] == ["c001"]
+    # A full export requires finished pictures and recorded dialogue.
+    assert tlrender.filmqa.blockers(d)
+    d["shots"][1]["lines"][0]["wav"] = d["shots"][0]["lines"][0]["wav"]
+    d["shots"][1]["picture"] = d["shots"][0]["picture"].copy()
     d["finish"]["subs"]["burn"] = True
     T.save(VID, d)
     r = tlrender.export(VID, log=lambda m: None)
@@ -114,7 +119,7 @@ def test_export_and_preview():
     p = tlrender.export(VID, log=lambda m: None, start=1.0, end=3.0)
     assert abs(T.seconds(p["file"]) - 2.0) < 0.15
     heard = tlrender.lines_heard(T.get(VID))
-    assert [h["shot"] for h in heard] == ["c001"], "only recorded lines are laid on the voice track"
+    assert [h["shot"] for h in heard] == ["c001", "c002"], "only recorded lines are laid on the voice track"
 
 
 def test_api_serves_only_its_files():
@@ -198,6 +203,7 @@ def test_layers_subs_short():
     T.add_version(VID, s["id"], "clip", clip, "upload")
     T.add_version(VID, s["id"], "picture", TMP / "p.png", "upload")
     assert T.layers(T.shot(T.get(VID), s["id"])) == ["clip"], "a shot with a clip shows its clip"
+    T.change(VID, s["id"], {"ok": {"clip": "ok"}})
     T.edit(VID, "layers", {"sid": s["id"], "layers": ["clip", "picture"], "top": {"scale": 0.3}})
     d = T.get(VID)
     assert T.layers(T.shot(d, s["id"])) == ["clip", "picture"] and T.top(T.shot(d, s["id"]), d)[2]["scale"] == 0.3

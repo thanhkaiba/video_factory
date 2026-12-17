@@ -65,6 +65,10 @@ def _people(scenes: list[dict], stand_in: dict[str, str]) -> list[str]:
     for sc in scenes:
         present = [p.get("who") for p in (sc.get("staged") or {}).get("present") or [] if isinstance(p.get("who"), str)]
         names = list(present)
+        if not present:
+            names.extend(q["who"] for q in sc.get("layout") or [] if isinstance(q, dict) and q.get("who"))
+            if not names:
+                names.extend(n for n in sc.get("acting") or {} if n != "extra")
         for n in list(sc.get("speakers") or []) + list(sc.get("cast") or []):
             if isinstance(n, str) and not any(_base(m) == _base(n) for m in present):
                 names.append(n)

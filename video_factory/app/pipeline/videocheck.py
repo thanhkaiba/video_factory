@@ -20,11 +20,14 @@ def _clock(t: float) -> str:
     return f"{int(t // 60)}:{int(t % 60):02d}"
 
 
-def check(path: Path, expected: float = 0.0) -> tuple[list[str], dict]:
+def check(path: Path, expected: float = 0.0, *, film: bool = False) -> tuple[list[str], dict]:
     """(problems in plain words - empty when the file is fine, what was measured)."""
     ff = config.find_tool("ffmpeg")
+    vf = f"blackdetect=d={BLACK_SEC}:pix_th=0.05"
+    if film:
+        vf += ",scale=320:-2,freezedetect=n=-50dB:d=1.45"
     p = call([ff, "-hide_banner", "-nostats", "-i", str(path),
-              "-vf", f"blackdetect=d={BLACK_SEC}:pix_th=0.05",
+              "-vf", vf,
               "-af", f"silencedetect=n=-50dB:d={SILENCE_SEC},ebur128=framelog=quiet",
               "-f", "null", "-"], timeout=3600)
     err = p.stderr or ""
@@ -36,6 +39,18 @@ def check(path: Path, expected: float = 0.0) -> tuple[list[str], dict]:
     m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", err)
     dur = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0.0
     found["duration"] = round(dur, 1)
+    if film:
+        start = None
+        freezes = []
+        for kind, at in re.findall(r"freeze_(start|end):\s*([\d.]+)", err):
+            if kind == "start":
+                start = float(at)
+            elif start is not None:
+                freezes.append((start, float(at)))
+                start = None
+        if start is not None:
+            freezes.append((start, dur))
+        found["freezes"] = freezes
     if not re.search(r"Stream #\S+.*Video:", err):
         problems.append("file không có hình")
     if not re.search(r"Stream #\S+.*Audio:", err):

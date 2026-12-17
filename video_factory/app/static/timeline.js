@@ -639,6 +639,7 @@
     } else if (tab === "prompt") {
       const blk = (name, txt) => txt ? `<h3>${name}</h3><div class="prompt"><button class="copy ib" data-copy="${esc(txt)}" title="Copy">${ic("copy")}</button>${esc(txt)}</div>` : "";
       body = blk("Prompt Flow (cả clip)", s.prompt.flow) + blk("Ảnh", s.prompt.picture) + blk("Chuyển động", s.prompt.motion) +
+        (s.clip?.versions?.[s.clip.cur]?.from === "flow" ? `<button id="b-verifyclip">Kiểm tra hình và lời bằng AI</button>` : "") +
         (s.prompt.flow ? `<h3>Tạo clip trên Flow</h3><div class="row"><span class="meta">Tốn credit. Trần:</span><input type="number" id="cap" value="${Math.ceil(s.dur * 3 * 1.2)}" style="width:70px"><button id="b-flowclip" title="Tạo clip trên Flow (tốn credit)">${ic("clapper")} Flow</button></div>` : "") +
         `<h3>Vẽ ảnh mới từ prompt</h3><textarea id="genp" rows="3">${esc(s.prompt.picture || "")}</textarea><button id="b-genpic" title="Vẽ ảnh mới cho cảnh này">${ic("brush")}</button> <span class="meta">bằng máy vẽ của app (máy này, máy mượn hoặc API theo Thiết lập)</span>
         <p class="meta">Tự vẽ trên Flow: copy prompt, dán vào Flow, tải ảnh/clip về rồi kéo thả vào cảnh này.</p>`;
@@ -675,6 +676,10 @@
       drop.ondragleave = () => drop.classList.remove("over");
       drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); e.dataTransfer.files[0] && upload(s.id, e.dataTransfer.files[0]); };
     }
+    if ($("b-verifyclip")) $("b-verifyclip").onclick = async () => {
+      if (!confirm(`Kiểm tra clip gốc ${s.id} bằng AI thị giác và nhận dạng giọng nói? Có thể tốn lượt gọi AI. Clip không được tạo lại.`)) return;
+      try { await api(`/shot/${s.id}/check_clip`, {}); say("Đang kiểm tra clip..."); watchTasks(); } catch (e) { say(e.message, true); }
+    };
     if ($("b-flowclip")) $("b-flowclip").onclick = async () => {
       const cap = +$("cap").value;
       if (!confirm(`Tạo clip ${s.id} trên Flow, tối đa ${cap} credit?`)) return;
@@ -804,7 +809,7 @@
 
   // ------------------------------------------------------------------ background jobs
   let watching = null;
-  const TASKN = { export: "Xuất video", preview: "Xuất thử", flow_edit: "Flow sửa ảnh", flow_clip: "Flow tạo clip", publish_youtube: "Đăng YouTube", publish_facebook: "Đăng Facebook",
+  const TASKN = { check_clip: "Kiểm tra hình và lời", export: "Xuất video", preview: "Xuất thử", flow_edit: "Flow sửa ảnh", flow_clip: "Flow tạo clip", publish_youtube: "Đăng YouTube", publish_facebook: "Đăng Facebook",
     short: "Xuất Short", voices: "Chuẩn bị tiếng", yt_thumbnail: "Đặt thumbnail", make_image: "Vẽ ảnh", make_sfx: "Tạo tiếng động", make_music: "Tạo nhạc", add_web: "Tải tiếng động" };
   function tasksHtml(sid) {
     const ts = (D.tasks || []).filter((x) => !sid || x.shot === sid || !x.shot);
@@ -889,6 +894,9 @@
         <label><span>Chế độ</span><select id="p-priv">${[["private", "Riêng tư"], ["unlisted", "Không công khai"], ["public", "Công khai"]].map(([k, n]) => `<option value="${k}" ${p.privacy === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>
         <button class="primary" id="p-save">${ic("save")} Lưu</button>`;
     } else if (kind === "publish") {
+      for (const [label, issues] of [["Cần xử lý trước khi xuất", D.blockers], ["Cần xem và nghe lại", D.warnings]]) {
+        if (issues?.length) h += `<details open class="warn"><summary>${label} (${issues.length})</summary><ul>${issues.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>`;
+      }
       h += `<h2>Xuất và đăng</h2>${ex.video ? `<div class="fresh ${D.export_fresh ? "yes" : "no"}">${D.export_fresh ? "Bản xuất khớp với timeline hiện tại." : "Timeline đã đổi sau lần xuất: bấm Xuất video lại trước khi đăng."}</div>` : ""}${ex.video ? `<p>Video đã xuất: <a class="dl" href="${ex.video}" download>video.mp4</a> · <a class="dl" href="${ex.srt}" download>phụ đề .srt</a> · <a class="dl" href="${ex.fcpxml}" download>timeline DaVinci/Premiere</a></p>` : `<p class="warn">Chưa xuất video: bấm "Xuất video" trước.</p>`}
         <h3>Thumbnail</h3>${p.thumbnail_url ? `<img src="${p.thumbnail_url}&t=${Date.now()}" style="width:100%;border-radius:6px">` : `<p class="meta">Chưa có. Đưa đầu phát tới khung hình đẹp rồi bấm "Lấy khung hình", hoặc tải ảnh lên.</p>`}
         <label><span>Chữ (mỗi dòng 1 dòng, tối đa 3)</span><textarea id="th-lines" rows="2" placeholder="NGHE NHẦM HAI CHỮ\ncả làng đồn ầm"></textarea></label>
@@ -935,11 +943,13 @@
     if ($("wmfile")) $("wmfile").onchange = async () => { const fd = new FormData(); fd.append("file", $("wmfile").files[0]); try { setDoc(await api("/watermark", undefined, fd)); say("Đã đổi logo"); } catch (e) { say(e.message, true); } };
     if ($("p-save")) $("p-save").onclick = () => saveFinish({ publish: { title: $("p-title").value, description: $("p-desc").value, tags: $("p-tags").value.split(",").map((x) => x.trim()).filter(Boolean), privacy: $("p-priv").value } });
     const pub = async (to) => {
+      if (D.blockers?.length) return say(D.blockers[0], true);
+      if (D.warnings?.length && !confirm("Bạn đã xem và nghe lại tất cả đoạn có cảnh báo, vẫn muốn đăng bản này?")) return;
       const priv = $("pub-priv").value;
       if (!confirm(to === "youtube" ? `Đăng video lên YouTube (${priv})?` : "Đăng video lên Facebook Page của kênh?")) return;
       const at = $("pub-at").value ? new Date($("pub-at").value) : null;
       if (at && at < new Date(Date.now() + 15 * 60000)) return say("Giờ hẹn phải sau bây giờ ít nhất 15 phút", true);
-      const send = async (extra) => { await api("/publish", { to, privacy: priv, ...(at && to === "youtube" ? { publish_at: at.toISOString() } : {}), ...extra }); say(at ? `Đang đăng, hẹn công khai lúc ${at.toLocaleString("vi-VN")}` : "Đang đăng..."); watchTasks(); drawer("publish"); };
+      const send = async (extra) => { await api("/publish", { to, reviewed: !!D.warnings?.length, privacy: priv, ...(at && to === "youtube" ? { publish_at: at.toISOString() } : {}), ...extra }); say(at ? `Đang đăng, hẹn công khai lúc ${at.toLocaleString("vi-VN")}` : "Đang đăng..."); watchTasks(); drawer("publish"); };
       try { await send({}); } catch (e) {
         if (/đã đăng/.test(e.message) && confirm(e.message + "\n\nĐăng thêm một video MỚI?")) { try { await send({ again: true }); } catch (x) { say(x.message, true); } }
         else say(e.message, true);
@@ -1012,6 +1022,7 @@
   $("b-short").onclick = () => ($("drawer").hidden || drawerKind !== "short" ? drawer("short") : ($("drawer").hidden = true));
   $("b-publish").onclick = () => ($("drawer").hidden || drawerKind !== "publish" ? drawer("publish") : ($("drawer").hidden = true));
   $("b-export").onclick = async () => {
+    if (D.blockers?.length) { drawer("publish"); return say("Hãy xử lý lỗi hoặc dùng Xuất thử.", true); }
     const s = D.summary, todo = s.shots - s.ok;
     const msg = `Xuất cả video (${mmss(D.total)}, vài phút)?` + (todo || s.bad || s.stale ? `\n\nCòn ${todo} cảnh chưa duyệt, ${s.bad} cảnh lỗi, ${s.stale} clip cũ.` : "");
     if (!confirm(msg)) return;

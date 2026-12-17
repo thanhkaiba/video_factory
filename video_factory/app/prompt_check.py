@@ -51,6 +51,9 @@ def faults(text: str, assets: list[str]) -> list[str]:
     # nobody in the frame, yet someone stands at a thing
     if re.search(r"\bNo person appears\b|\bNo people appear\b", body) and re.search(r"\b(?:stands right at|sits right beside)\b", body):
         out.append("'No person appears' and someone 'stands right at' a thing in the same prompt")
+    if re.search(r"\bNo people appear\.", body) and re.search(
+            r"\b(?:Acting:|(?:exactly|only) (?:\d+|one|two|three|four|five|six) (?:people|person|men|women)\b)", body, re.I):
+        out.append("No people appear conflicts with the requested cast or acting")
     # Characters
     cast = [c.strip() for c in head.get("cast", "").split(",") if c.strip()]
     if len(cast) > MAX_CHARACTERS:
@@ -58,6 +61,14 @@ def faults(text: str, assets: list[str]) -> list[str]:
     m = re.search(r"Only these (\d+) people appear: ([^;]*);", body)
     if m and int(m.group(1)) != len([x for x in m.group(2).split(",") if x.strip()]):
         out.append(f"'Only these {m.group(1)} people appear' names {len(m.group(2).split(','))} people")
+    # clip duration overflow
+    if head.get("duration") and head.get("seconds"):
+        try:
+            dur_s, need_s = float(head["duration"]), float(head["seconds"])
+            if need_s > dur_s + 0.02:
+                out.append(f"spoken timing ({need_s:.2f}s) exceeds clip duration ({dur_s:.1f}s): speech will be cut off")
+        except ValueError:
+            pass
     # a reference nobody uploaded (a name that is the start of a longer one is the sender's: gen.py picks the whole
     # name since s040/s043/s049 got Cuong's white shirt from "lang_rom_char_cuong_ao_trang")
     names = set(assets)

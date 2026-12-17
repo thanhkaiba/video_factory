@@ -140,6 +140,25 @@ WAN_SKIP_SHOTS = ("wide", "establishing", "aerial")
 HELPER_REST = 300   # s a helper that failed a picture is given none (draw_pipelined.draw_one)
 
 
+def motion_picks(scenes: list[dict], eligible: list[int], limit: int, existing: set[int]) -> list[int]:
+    """Reuse paid clips. Spread the remaining budget over the story, favouring turns and acting."""
+    if limit <= 0:
+        return []
+    if len(eligible) <= limit:
+        return eligible
+    chosen = [i for i in eligible if i in existing][:limit]
+    candidates = [i for i in eligible if i not in existing]
+    slots = limit - len(chosen)
+    for k in range(slots):
+        section = candidates[k*len(candidates)//slots:(k+1)*len(candidates)//slots]
+        def rank(i):
+            sc = scenes[i]
+            return (sc.get("tension") == "peak", i < 3, sc.get("clip") == "lipsync",
+                    bool(sc.get("silent") or sc.get("speakers")), -len(sc.get("layout") or []))
+        chosen.append(max(section, key=rank))
+    return sorted(chosen)
+
+
 def wan_fits(sc: dict) -> bool:
     return bool(sc.get("cast")) and str(sc.get("shot") or "") not in WAN_SKIP_SHOTS
 
@@ -511,12 +530,12 @@ def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: st
                 save_storyboard(vid, sb)   # what the writer fixed so far is kept for the next try
                 raise
             except Exception as e:
+                if name == "review" and cfg.get("content_type") in script.STORY_KINDS:
+                    sb["review"] = {"passed": False, "summary": f"Chưa thể kiểm tra kịch bản: {e}", "issues": []}
                 log(f"{skipped}: {e}")
         sb["_todo"] = [x for x in sb["_todo"] if x != name]
         save_storyboard(vid, sb)
 
-    # (a script reviewed under the channel's minimum score is no longer sent round for another review: one review, its
-    # fixes, done - owner 2026-12-13)
 
     # a script whose direction never came out (the art director's answer was cut off, so the step was skipped: no fixed
     # looks, no acting for the voice, no sounds) owes it again, while its other script steps are still open
@@ -1134,17 +1153,27 @@ def _run_audiostory(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None
         log("Xong. Video đang chờ bạn duyệt.")
 
 
-def _final_check(vid: int, path: Path, expected: float, cfg: dict, log) -> list[str]:
+def _final_check(vid: int, path: Path, expected: float, cfg: dict, log, film=None) -> list[str]:
     """The finished file looked at once more (black picture, long silence, level, cut short). Empty = fine or switched off."""
+    if film is not None and not path.is_file():
+        return ["Thiếu phim đã dựng"]
     if cfg.get("video_check") is False or not path.exists():
         return []
     db.update_video(vid, stage="check")
     log("Kiểm tra file video cuối: hình đen, mất tiếng, âm lượng...")
     try:
-        problems, found = videocheck.check(path, expected)
+        if film is None:
+            problems, found = videocheck.check(path, expected)
+        else:
+            from .pipeline import filmqa
+            problems, found = videocheck.check(path, expected, film=True)
+            clips = [(f"Cảnh {i+1}", x["start"], x["start"]+x["dur"]) for i, x in enumerate(film) if x.get("clip")]
+            problems += filmqa.freeze_warnings(found, clips)
     except (Cancelled, KeyboardInterrupt):
         raise
     except Exception as e:  # noqa: BLE001 - a check that could not run never holds a good video back
+        if film is not None:
+            return [f"Chưa kiểm tra được phim ({e})"]
         log(f"Chưa kiểm tra được file video ({e}); bỏ qua bước này.")
         return []
     if not problems:
@@ -1153,19 +1182,23 @@ def _final_check(vid: int, path: Path, expected: float, cfg: dict, log) -> list[
 
 
 def _screening(vid: int, path: Path, sb: dict, timeline: list[dict], cfg: dict, log) -> list[str]:
-    """The finished video screened like an editor screens a cut (a channel setting, on by default): five frames from
-    the file itself - the opening, the first minute, the middle, the strongest moment, the end - looked at beside the
-    words spoken there. Returns the faults that hold the video back (a broken frame, a picture of another story, a
-    text overlay cut off); what is merely worth knowing goes to the log and to sb["final_review"]. A screening that
-    cannot be made never holds a good video back."""
-    if cfg.get("final_review", True) is False or not path.exists() or not timeline or not script.has_key():
+    """Screen the cut and adjacent shots at risky transitions, within a bounded visual budget."""
+    if cfg.get("final_review", True) is False:
         return []
+    if not path.exists() or not timeline or not script.has_key():
+        return ["Chưa thể duyệt hình phim cuối"]
     n = len(timeline)
     total = timeline[-1]["start"] + timeline[-1]["dur"]
     scenes = sb.get("scenes") or []
     peak = next((i for i in range(n * 6 // 10, n) if i < len(scenes) and scenes[i].get("tension") == "peak"), n * 3 // 4)
     first_min = next((i for i, tl in enumerate(timeline) if tl["start"] >= min(45.0, total * 0.2)), min(n - 1, 3))
     picks = [("mở đầu", 0), ("phút đầu", first_min), ("giữa video", n // 2), ("cao trào", min(n - 1, peak)), ("kết", n - 1)]
+    risks = [i for i, sc in enumerate(scenes[:n]) if sc.get("silent") or sc.get("shot") == "hands"
+             or len(sc.get("layout") or []) >= 3]
+    for i in [peak-1, peak+1, *range(n//8, n, max(1, n//4)), *risks[::max(1, len(risks)//5)][:5]]:
+        if 0 <= i < n:
+            picks.append((f"cảnh {i+1}", i))
+    picks.sort(key=lambda pair: pair[1])
     seen, shots = set(), []
     folder = path.parent / "screening"
     shutil.rmtree(folder, ignore_errors=True)
@@ -1180,18 +1213,21 @@ def _screening(vid: int, path: Path, sb: dict, timeline: list[dict], cfg: dict, 
             f = folder / f"{len(shots) + 1}.jpg"
             subprocess.run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{at:.2f}", "-i", str(path), "-frames:v", "1", "-vf", "scale=1280:-2", "-q:v", "4", str(f)],
                            check=True, capture_output=True, timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            shots.append({"file": f, "at": at, "where": where, "narration": tl.get("narration") or ""})
+            if not f.is_file():
+                return [f"Thiếu khung kiểm tra {where}"]
+            sc = scenes[i] if i < len(scenes) else {}
+            shots.append({"file": f, "at": at, "where": where, "narration": tl.get("narration") or "",
+                          "visual": sc.get("video_prompt") or "", "cast": _visible_cast(sc)})
         if len(shots) < 2:
             return []
         db.update_video(vid, stage="check")
-        log("Xem lại video đã dựng (5 khung hình: mở đầu, phút đầu, giữa, cao trào, kết)...")
+        log(f"Xem lại video đã dựng ({len(shots)} khung hình)...")
         with llm.channel(cfg):
             got = script.review_final(sb, shots)
     except (Cancelled, llm.QuotaError):
         raise
     except Exception as e:  # noqa: BLE001
-        log(f"Chưa xem lại được video đã dựng ({str(e)[:160]}); bỏ qua bước này.")
-        return []
+        return [f"Chưa xem lại được phim đã dựng ({str(e)[:160]})"]
     finally:
         shutil.rmtree(folder, ignore_errors=True)
     sb["final_review"] = {"hard": got["hard"], "soft": got["soft"], "notes": got["notes"]}
@@ -2051,6 +2087,25 @@ def stale_pictures(vid: int, ch: dict, cfg: dict, sb: dict, boxes: bool, log=Non
     return out
 
 
+def _visible_cast(sc: dict) -> list[str]:
+    from .flow_pack import _in_frame
+    if sc.get("zoomed"):
+        return [sc["zoomed"]]
+    if sc.get("shot") in ("hands", "object") or (sc.get("staged") or {}).get("frame") == "insert":
+        return []
+    return _in_frame(sc, {})
+
+
+def _cast_note(sc: dict) -> str:
+    names = _visible_cast(sc)
+    if not names:
+        return ""
+    note = f"Visible cast: exactly {len(names)} ({', '.join(names)}), each once. "
+    if len(names) >= 3:
+        note += "Separate the silhouettes. Stagger depth, show secondary figures in profile or from behind. "
+    return note
+
+
 def _seen_as(sb: dict, sc: dict) -> dict:
     """The scene as its picture check reads it: with its place's look, which is drawn into the picture too (the check
     saw the prompt alone, and a thing the place's look asked for came out as a fault no one wanted)."""
@@ -2061,7 +2116,7 @@ def _seen_as(sb: dict, sc: dict) -> dict:
     at = next((k for k, x in enumerate(all_) if x is sc), None)
     around = {} if at is None else {"before": all_[at - 1].get("narration", "") if at > 0 else "",
                                     "after": all_[at + 1].get("narration", "") if at + 1 < len(all_) else ""}
-    sc = {**sc, **around, "owner_faults": sb.get("_owner_faults") or [], "channel": sb.get("_channel"),
+    sc = {**sc, **around, "visible_cast": _visible_cast(sc), "strict_qa": True, "owner_faults": sb.get("_owner_faults") or [], "channel": sb.get("_channel"),
           "lessons": learn.lessons(sb["_channel"]) if sb.get("_channel") else [],
           "blocking": sets.blocking_words(sc, sb.get("_looks") or {}),
           "people": people_words(sc, sb.get("_looks") or {}), "faces": faces_seen(sb, sc)}
@@ -3022,8 +3077,7 @@ def clip_jump(clip: Path) -> str:
 
 
 def _check_clip(clip: Path, scene: dict, log, rules: list[str] | None = None) -> tuple[bool, str]:
-    """An AI clip judged from six of its frames, first to last, side by side (script.check_clip). A check that cannot
-    be made keeps the clip: it is no worse than before the check existed."""
+    """Check six frames. An unavailable reviewer needs human review, not a paid retry."""
     strip = clip.with_suffix(".strip.jpg")
     try:
         n = 81
@@ -3039,12 +3093,11 @@ def _check_clip(clip: Path, scene: dict, log, rules: list[str] | None = None) ->
             return False, jump
         run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(clip), "-vf", f"select='{picks}',scale=400:-2,tile=6x1:padding=6",
              "-frames:v", "1", "-q:v", "3", str(strip)])
-        return script.check_clip(strip, scene, rules)
+        return script.check_clip(strip, dict(scene, strict_qa=True), rules)
     except llm.QuotaError:
         raise
     except Exception as e:  # noqa: BLE001
-        log(f"Chưa kiểm được clip AI ({str(e)[:120]}): giữ clip.")
-        return True, ""
+        return False, script.UNCHECKED + str(e)[:120]
     finally:
         strip.unlink(missing_ok=True)
 
@@ -3228,16 +3281,12 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
         except llm.QuotaError:
             raise
         except script.ScriptError as e:
-            # one failure (Claude Code updating itself, a network blip) skips this picture's check only; three in a row
-            # turn the checks off for the rest of the video
-            state["qa_fail"] = state.get("qa_fail", 0) + 1
-            off = state["qa_fail"] >= 3
-            log(f"Bỏ qua kiểm ảnh cảnh {i + 1}: {e}" + (" (lỗi 3 lần liền: tắt kiểm ảnh cho phần còn lại)" if off else ""))
-            if off:
-                state["qa"] = False
-            ok, problem, score = True, "", 10
+            log(f"Chưa kiểm được ảnh cảnh {i+1}: {e}. Giữ để duyệt.")
+            finish(i, f)
+            if kept:
+                kept(i)
+            return
         else:
-            state["qa_fail"] = 0
             if ledger is not None:   # (redraws.Ledger: the scene's checked tries, kept across restarts)
                 ledger.spend(i)
         # failed only the director's tests (script.TEST_HINT): a hint, drawn again once - a second such try ends it, and
@@ -3553,7 +3602,8 @@ def run_pipeline(vid: int) -> None:
     n = len(scenes)
     if not scenes:
         raise RuntimeError("Kịch bản không còn cảnh nào.")
-    if (cfg.get("script_review") or v["meta"].get("review_script")) and not v["meta"].get("script_approved"):
+    needs_review = cfg.get("content_type") in script.STORY_KINDS and (sb.get("review") or {}).get("passed") is False
+    if (needs_review or cfg.get("script_review") or v["meta"].get("review_script")) and not v["meta"].get("script_approved"):
         db.update_video(vid, status="script_review", stage="", progress=0.1)
         log("Kịch bản đang chờ bạn duyệt.")
         db.notify(vid, "review", f"Kịch bản chờ duyệt: {sb['title']}")
@@ -3842,6 +3892,7 @@ def run_pipeline(vid: int) -> None:
         anyone = bool(sc.get("cast")) or bool(_PEOPLE.search(images.positive(sc.get("image_prompt") or "")))
         if use_sets:   # the approved sets: two faces at most, the place from this camera position, one main object
             prompt, got = set_brief(ch, cfg, sb, sc, (w, h), boxes, note)
+            prompt = _cast_note(sc) + prompt
             briefed[prompt] = sc   # paint finds the scene by its prompt: its people drawn again one by one (detail)
             return prompt, [f for _, f in got]
         who = [name for name in sc.get("cast") or [] if name in faces][:3] if i in ref_scenes else []
@@ -3864,7 +3915,7 @@ def run_pipeline(vid: int) -> None:
         refs += [sides[x] for x in armed]
         if who or place or armed:  # draw the scene from the characters' pictures (and the place's, the sides') so they stay the same
             prompt = _with_faces(prompt, who, ch, place=place, whole=whole, sides=armed)
-        return prompt, refs
+        return _cast_note(sc) + prompt, refs
 
     def paint(prompt: str, refs: list, out: Path) -> None:
         images.generate(prompt, _negative(cfg, sb), w, h, out, backend=cfg["face_provider"] if refs else img_backend, refs=refs or None)
@@ -3908,6 +3959,7 @@ def run_pipeline(vid: int) -> None:
             except script.ScriptError as e:
                 log(f"Bỏ qua kiểm ảnh cảnh {i + 1}: {e}")   # this picture only; the next one is checked again
                 accepted = True
+                problem = "unverified"
                 break
             ledger.spend(i)
             if not ok and str(problem).startswith(script.TEST_HINT):   # the director's tests alone: one more try only
@@ -3930,6 +3982,8 @@ def run_pipeline(vid: int) -> None:
         else:
             best_file.replace(img)
             tmp.unlink(missing_ok=True)
+        if qa and (not accepted or problem == "unverified"):
+            img.with_suffix(".review").write_text(str(img.stat().st_mtime_ns), encoding="ascii")
 
     # the cut-out way (rig3d "cutout", the owner 2026-12-10): each staged scene's clip made of the people's own sheets
     # cut out on its 3D, the place's plate behind; what it cannot make is drawn below the usual way
@@ -3962,6 +4016,10 @@ def run_pipeline(vid: int) -> None:
         _check(vid)
         preflight.review(ch, sb, todo, log)
         save_storyboard(vid, sb)
+    def hold_image(i):
+        path = scene_files(vid, i)[1]
+        path.with_suffix(".review").write_text(str(path.stat().st_mtime_ns), encoding="ascii")
+
     qa = draw_pipelined(
         todo, lambda i: scene_files(vid, i)[1], lambda i: brief(i, scenes[i]), paint,
         (lambda i, f: script.check_image_scored(f, _seen_as(sb, scenes[i]), script.period_note(sb, _asks(sb, scenes[i])))) if qa else None,   # (with what was learned so far)
@@ -3971,7 +4029,7 @@ def run_pipeline(vid: int) -> None:
         ahead=int(config.get("image_qa_parallel") or (4 if config.rented() else 2)),
         budget=max(1800.0, len(todo) * float(config.get("image_sec_per_scene") or 110)),
         over=lambda left: db.notify(vid, "warn", f"Vẽ ảnh chậm hơn dự tính: {left} cảnh còn lại không vẽ lại nữa để video kịp xong."),
-        rejected=learner.add if learner else None,
+        rejected=learner.add if learner else None, kept=hold_image,
         # a fault is mended in the picture itself only by a local model that reads pictures (see repair): otherwise the log
         # said "sửa chỗ sai" while the picture was in fact drawn again from nothing
         can_repair=lambda: cfg.get("face_provider") == "comfyui" and images.comfy_takes_refs(), ledger=ledger if qa else None,
@@ -4056,6 +4114,8 @@ def run_pipeline(vid: int) -> None:
     # the director's choice (sets.plan, "clip"): a still with a camera move is often better than a clip, even with
     # people in it - "still" makes none, "motion" a moving clip without lip sync, "lipsync" a talking one
     def talks(sc: dict) -> bool:
+        if sc.get("silent"):
+            return False
         if rig3d:   # LivePortrait on the start frame: the director's "lipsync" scenes
             return sc.get("clip") == "lipsync" and lipsync.speech(sc.get("narration", "")) is not None
         return bool(cfg.get("lip_sync")) and lipsync.wanted(sc) and sc.get("clip") != "motion"
@@ -4065,7 +4125,12 @@ def run_pipeline(vid: int) -> None:
     else:
         wanted = [i for i, sc in enumerate(scenes) if sc.get("clip") != "still"
                   and (sc.get("video_prompt") and (talks(sc) or wan_fits(sc) or sc.get("clip") == "motion")
-                       or sc.get("clip") == "lipsync" and talks(sc))][: int(cfg.get("ai_clips") or 0)]
+                       or sc.get("clip") == "lipsync" and talks(sc))]
+        cap = int(cfg.get("ai_clips") or 0)
+        if cfg.get("content_type") in script.STORY_KINDS:
+            wanted = motion_picks(scenes, wanted, cap, {i for i in wanted if clip_file(vid, i).exists()})
+        else:
+            wanted = wanted[:cap]
     todo_clips = [i for i in wanted if not clip_file(vid, i).exists()]
     if rig3d and todo_clips:   # the step panel's parts: moving and speaking clips, counted
         rig.clip_plan(proj / "rig", sb, wanted, lambda i: clip_file(vid, i).exists())
@@ -4156,6 +4221,14 @@ def run_pipeline(vid: int) -> None:
             nonlocal passed, redone, dropped
             i, attempt, f, fut = p
             ok, problem = fut.result()
+            if not ok and str(problem).startswith(script.UNCHECKED):
+                log(f"Cảnh {i+1}: {problem}. Giữ clip để duyệt.")
+                dest = clip_file(vid, i)
+                f.replace(dest)
+                dest.with_suffix(".review").write_text(str(dest.stat().st_mtime_ns), encoding="ascii")
+                made["n"] += 1
+                last_done["at"] = time.time()
+                return
             if not ok and attempt and str(problem).startswith(script.TEST_HINT):
                 ok = True   # made again once for the director's tests alone (a hint, not a rule): kept, not a still
             clock["tries"] += 1
@@ -4398,7 +4471,7 @@ def run_pipeline(vid: int) -> None:
                 pause = max(pause, beat)  # the line ends and the sound is left alone
             gap = _breath(sc["narration"], scenes[i + 1].get("chapter") != sc.get("chapter") if i + 1 < n else False, tts.pace_name(cfg)) if cfg.get("voice_direction", True) else SCENE_GAP
             dur = math.ceil((lead + a + gap + pause + (0.8 if i == n - 1 else 0)) * fps) / fps
-            timeline.append({"mark": sc.get("mark") if cfg.get("history_marks") else None, "image": img, "audio": audio, "narration": sc["narration"], "motion": paced_motion(sc) if rhythm else sc.get("motion", "zoom_in"),
+            timeline.append({"mark": sc.get("mark") if cfg.get("history_marks") else None, "image": img, "audio": audio, "narration": "" if sc.get("silent") else sc["narration"], "motion": paced_motion(sc) if rhythm else sc.get("motion", "zoom_in"),
                              **({"tension": sc.get("tension"), "route": sc.get("route"), "image_b": alt_file(vid, i) if alt_ready(vid, i, sc) else None} if rhythm and sc.get("tension") else {}),
                              "clip": clip_file(vid, i) if (i in wanted or sc.get("footage")) and clip_file(vid, i).exists() else None, "audio_dur": a, "voice_start": lead, "beat": beat, "dur": dur, "start": t})
             t += dur
@@ -4453,18 +4526,32 @@ def run_pipeline(vid: int) -> None:
         with _render_lock:
             _check(vid)
             render.assemble(proj, timeline, w, h, bool(cfg.get("subtitle_enabled", True)), track, log, lambda f: (_check(vid), db.update_video(vid, progress=0.74 + 0.25 * f, step=f"Dựng video: {round(100 * f)}%")), fx=rcfg)
-            problems = _final_check(vid, proj / "final.mp4", t, cfg, log)
+            problems = _final_check(vid, proj / "final.mp4", t, cfg, log, film=timeline)
             if not problems:   # the file is sound: now what is in it, screened before it goes out
                 seen = _screening(vid, proj / "final.mp4", sb, timeline, cfg, log)
                 save_storyboard(vid, sb)
-                # a channel the AI directs (made and published with nobody asked) is never stopped for what the screening
-                # thinks of a frame: it goes out, and what was seen is said in the log and the bell. Only a broken file
-                # (_final_check above) holds it. A channel the owner directs waits for the owner as before.
-                if seen and db.directed(dict(cfg)).get("director") == "ai":
-                    log("Xem lại video thấy: " + "; ".join(seen) + ". Kênh do AI đạo diễn nên video vẫn đăng; sửa được ở lần làm sau.")
-                    db.notify(vid, "review", f"Video đã đăng, nhưng lúc xem lại thấy: {'; '.join(seen)[:200]}")
-                else:
-                    problems = seen
+                problems.extend(seen)
+        for i, item in enumerate(timeline):
+            if item.get("clip"):
+                clip = item["clip"]
+                mark = clip.with_suffix(".review")
+                if mark.exists() and mark.read_text(encoding="ascii") == str(clip.stat().st_mtime_ns):
+                    problems.append(f"Cảnh {i+1}: chưa duyệt được chuyển động")
+            img = item["image"]
+            marker = img.with_suffix(".review")
+            if marker.exists() and img.exists() and marker.read_text(encoding="ascii") == str(img.stat().st_mtime_ns):
+                problems.append(f"Cảnh {i+1}: ảnh bị loại hoặc chưa kiểm được")
+        if cfg.get("dialogue_drama"):
+            motion = sum(x["dur"] for x in timeline if x.get("clip"))
+            log(f"Thời lượng có clip chuyển động: {motion:.1f}/{t:.1f} giây.")
+            lost = [i+1 for i in wanted if i < n and not timeline[i].get("clip")]
+            if lost:
+                problems.append("Thiếu clip dự kiến, đang dùng ảnh tĩnh ở cảnh " + ", ".join(map(str, sorted(lost))))
+        if cfg.get("dialogue_drama") and cfg.get("video_check") is not False:
+            from .pipeline import filmqa
+            rows = [(f"Cảnh {i+1}", x["start"]+x["voice_start"], x["start"]+x["dur"],
+                     scenes[i].get("spoken") or x["narration"]) for i, x in enumerate(timeline) if x["narration"]]
+            problems.extend(filmqa.speech(proj / "final.mp4", rows, cfg.get("language") or ""))
         _check(vid)  # cancelled while the last step ran: do not mark it finished, and never publish it
         shutil.rmtree(proj / "clips", ignore_errors=True)
         # the motion graphics' frames (hundreds of MB, in folders of their own): drawn again if ever needed. The AI clips
@@ -4592,7 +4679,7 @@ def _take_marks(vid: int, sb: dict, log) -> int:
 
 def _render_key(meta: dict) -> list:
     """What makes a finished render stale: the owner asked for pictures, music or its level again."""
-    return [int(meta.get("redrawn") or 0), int(meta.get("music_n") or 0), meta.get("music_db")]
+    return ["film-qa-1", int(meta.get("redrawn") or 0), int(meta.get("music_n") or 0), meta.get("music_db")]
 
 
 def _keep_rendered(vid: int, proj: Path, meta: dict, problems: list) -> None:

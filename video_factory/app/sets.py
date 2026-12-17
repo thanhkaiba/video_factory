@@ -1026,7 +1026,7 @@ def _solid(lm: dict) -> bool:
     """A thing nobody stands inside: not a floor, road, veranda or opening one walks on or through."""
     h, area = float(lm.get("h") or 0), float(lm.get("w") or 0) * float(lm.get("d") or 0)
     return (h >= 0.3 and float(lm.get("z") or 0) <= 0.5 and not (h <= 0.6 and area >= 4)
-            and not re.search(r"\b(open|opening|gap|door|doorway|gate|entrance)\b", str(lm.get("what") or ""), re.I))
+            and not re.search(r"\b(open|opening|gap|door|doorway|gate|entrance|stage$|stage floor|stage platform)\b", str(lm.get("what") or ""), re.I))
 
 
 def _inside(plan: dict, x: float, y: float) -> bool:

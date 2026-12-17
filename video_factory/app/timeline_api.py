@@ -118,8 +118,10 @@ def _view(vid: int, doc: dict) -> dict:
     exp = T.work(vid) / "out"
     out["exports"] = {kk: (_url(vid, str(exp / f)) if (exp / f).exists() else "") for kk, f in
                       (("video", "video.mp4"), ("srt", "video.srt"), ("fcpxml", "video.fcpxml"), ("preview", "preview.mp4"), ("short", "short.mp4"))}
-    sig = exp / "video.sig"
-    out["export_fresh"] = bool(out["exports"]["video"]) and sig.exists() and sig.read_text(encoding="utf-8").strip() == tlrender.cut_sig(doc)
+    report = tlrender.report_for(doc, exp / "video.mp4")
+    out["export_fresh"] = bool(report)
+    out["warnings"] = report["warnings"] if report else []
+    out["blockers"] = tlrender.filmqa.blockers(doc)
     out["tasks"] = tltasks.running(vid)
     out["can_undo"] = any(T._hist(vid, "undo").glob("*.json"))
     out["can_redo"] = any(T._hist(vid, "redo").glob("*.json"))
@@ -322,6 +324,38 @@ async def flow_edit(vid: int, sid: str, words: str = Form(...), mask: UploadFile
     return tltasks.start("flow_edit", vid, run, sid=sid, flow=True)
 
 
+@router.post("/api/timeline/{vid}/shot/{sid}/check_clip")
+def check_clip(vid: int, sid: str):
+    """Review the selected Flow source, including imported clips. Never regenerate it."""
+    from . import flow_check
+
+    doc = T.get(vid)
+    current = T.current(T.shot(doc, sid), "clip") or {}
+    fd = Path((doc.get("flow") or {}).get("dir") or "")
+    if current.get("from") != "flow" or not current.get("file") or not (fd / "clips.json").is_file():
+        raise HTTPException(400, "Cần clip Flow và gói kịch bản gốc")
+    src = Path(current["file"])
+    clip = next((c for c in json.loads((fd / "clips.json").read_text(encoding="utf-8"))
+                 if c["clip"] == sid or c["clip"] == src.stem), None)
+    if not clip or not src.is_file():
+        raise HTTPException(400, "Không tìm thấy clip trong gói Flow")
+
+    def run(log, tick):
+        log("Kiểm tra nhân vật, cơ thể, chuyển động và lời thoại...")
+        report = flow_check.check_clip(vid, fd, clip["clip"], src)
+        src.with_suffix(".check.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+        if report["faults"]:
+            for fault in report["faults"]:
+                log(fault)
+            if T.current(T.shot(T.get(vid), sid), "clip") == current:
+                T.change(vid, sid, {"ok": {"clip": "bad"}})
+            raise ValueError(" · ".join(report["faults"][:4]))
+        log("Đã kiểm tra clip, không phát hiện lỗi.")
+        return {"checked": sid}
+
+    return tltasks.start("check_clip", vid, run, sid=sid)
+
+
 @router.post("/api/timeline/{vid}/shot/{sid}/flow_clip")
 def flow_clip(vid: int, sid: str, body: dict):
     """The shot's clip made on Flow from its prompt (prompts/<id>.txt): costs credits, so only with the owner's
@@ -332,6 +366,19 @@ def flow_clip(vid: int, sid: str, body: dict):
     pf = fd / "prompts" / f"{sid}.txt"
     if not url or not pf.exists():
         raise HTTPException(400, "Cảnh này chưa có prompt Flow (prompts/<cảnh>.txt) hoặc chưa có project Flow")
+    from . import prompt_check
+    faults = prompt_check.check_dir(fd).get(sid, [])
+    lint = fd / "lint.json"
+    if lint.is_file():
+        data = json.loads(lint.read_text(encoding="utf-8"))
+        scenes = s.get("scenes") or []
+        if scenes:
+            faults += [f"Cảnh {x['scene']}: {err}" for x in data.get("staging", [])
+                       if scenes[0] <= x["scene"] <= scenes[-1] for err in x["faults"]]
+        if sid in (data.get("crowd_held") or []):
+            faults.append("Cần duyệt lại ảnh đám đông")
+    if faults:
+        raise HTTPException(409, " · ".join(faults[:5]))
     cap = int(body.get("max_credits") or 0)
     if not body.get("confirm") or cap <= 0:
         raise HTTPException(400, "Cần xác nhận số credit tối đa")
@@ -344,7 +391,10 @@ def flow_clip(vid: int, sid: str, body: dict):
             raise RuntimeError("Flow không trả clip")
         T.add_version(vid, sid, "clip", out, "flow", copy=False)
         doc2 = T.get(vid)
-        T.shot(doc2, sid)["sound"]["own"] = True
+        updated = T.shot(doc2, sid)
+        updated["sound"]["own"] = True
+        if not updated.get("cut_in"):
+            updated["dur"] = max(updated["dur"], T.seconds(out))
         T.save(vid, doc2)
         return {"file": str(out)}
 
@@ -452,15 +502,23 @@ def publish(vid: int, body: dict):
     pub = doc["publish"]
     from .pipeline import tlrender
 
-    sig = T.work(vid) / "out" / "video.sig"
-    if not body.get("stale_ok") and (not sig.exists() or sig.read_text(encoding="utf-8").strip() != tlrender.cut_sig(doc)):
-        raise HTTPException(409, "Timeline đã đổi sau lần xuất: bấm Xuất video lại rồi mới đăng")
+    issues = tlrender.filmqa.blockers(doc)
+    if issues:
+        raise HTTPException(409, " · ".join(issues[:8]))
+    report = tlrender.report_for(doc, out)
+    if not report:
+        raise HTTPException(409, "Timeline hoặc file đã đổi, hãy xuất lại trước khi đăng")
+    if report["warnings"] and not body.get("reviewed"):
+        raise HTTPException(409, "Cần duyệt hình và lời trước khi đăng. " + " · ".join(report["warnings"][:6]))
     if to == "youtube" and pub.get("youtube_id") and not body.get("again"):
         raise HTTPException(409, f"Video này đã đăng YouTube (youtu.be/{pub['youtube_id']}). Muốn đăng thêm một video mới thì xác nhận đăng lại")
     if to == "facebook" and pub.get("facebook_id") and not body.get("again"):
         raise HTTPException(409, "Video này đã đăng Facebook. Muốn đăng thêm một bài mới thì xác nhận đăng lại")
 
     def run(log, tick):
+        latest = T.get(vid)
+        if tlrender.filmqa.blockers(latest) or tlrender.report_for(latest, out) != report:
+            raise ValueError("Bản phim đã thay đổi, hãy kiểm tra lại")
         if to == "youtube":
             from .pipeline import youtube
 

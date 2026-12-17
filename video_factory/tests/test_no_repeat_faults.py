@@ -92,11 +92,21 @@ class Prompts(unittest.TestCase):
 
 class Checks(unittest.TestCase):
     def test_0d77519_one_failed_picture_check_skips_only_that_picture(self):
-        # Claude Code replacing itself mid-run turned the checks off for every later picture: the guard is the count
-        src = (Path(__file__).resolve().parents[1] / "app" / "jobs.py").read_text(encoding="utf-8")
-        i = src.index('state["qa_fail"] = state.get("qa_fail", 0) + 1')
-        self.assertIn('off = state["qa_fail"] >= 3', src[i:i + 200])
-        self.assertIn('state["qa_fail"] = 0', src[i:i + 900])
+        from app import jobs
+        checked, held = [], []
+
+        def check(i, path):
+            checked.append(i)
+            if i < 3:
+                raise script.ScriptError("review offline")
+            return True, "", 9
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(images, "helpers", return_value=[]):
+            jobs.draw_pipelined(list(range(4)), lambda i: Path(tmp)/f"{i}.png", lambda i: ("", []),
+                                lambda prompt, refs, f: f.touch(), check, 1, lambda m: None,
+                                lambda n: None, lambda: None, kept=held.append)
+        self.assertEqual(sorted(checked), [0, 1, 2, 3])
+        self.assertEqual(sorted(held), [0, 1, 2])
 
 
 class Retry(unittest.TestCase):

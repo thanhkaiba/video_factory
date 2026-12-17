@@ -2,7 +2,7 @@
 
 Tập 5 (owner, 2026-12-12): 18 clips had people on the wrong side of the tea stall's counter, a second Ba Tu, a stranger,
 a second table and telephone, Cuong with black hair or the wrong shirt, a night scene in daylight, a scene in another
-place. None of that was caught before the owner watched the episode. Here two frames of every scene in a clip are
+place. None of that was caught before the owner watched the episode. Here three frames of every scene in a clip are
 shown to the visual AI with what the script says about that scene; its answer is compared here, in code, with the
 staging: who may be seen, which side of a counter each one stands on, how many of each thing the place has only one
 of (its floor plan's props and dividers: one telephone, one counter, one kettle), the light, the place.
@@ -31,7 +31,7 @@ import tempfile
 from pathlib import Path
 
 from . import config, llm
-from .flow_pack import AT_RE, _ascii, _base, _in_frame, at_thing, dividers, is_prop, noun, plural, sides_of, stand_ins
+from .flow_pack import AT_RE, focus, _ascii, _base, _in_frame, at_thing, dividers, is_prop, noun, plural, sides_of, stand_ins
 from .dreamina_pack import _channel
 
 SYSTEM = ("You check frames of a 2D hand-drawn animated film against its script. Answer only from what you see in the "
@@ -63,6 +63,9 @@ SCHEMA = {
                 "counts": {"type": "array", "description": "how many of each thing the brief names you see in this frame",
                            "items": {"type": "object", "properties": {"what": {"type": "string"}, "n": {"type": "integer"}},
                                      "required": ["what", "n"]}},
+                "anatomy": {"type": "string", "description": "specific visible anatomy fault, or empty string"},
+                "continuity": {"type": "string", "description": "specific mismatch against the reference, or empty string"},
+                "lip_sync": {"type": "string", "description": "wrong visible speaker or lip motion, or empty string"},
                 "divider_ends": {"type": "boolean", "description": "the dividing thing (see the brief) stops inside "
                                  "the picture with open ground beside its end, where a person could stand on neither "
                                  "side of it"},
@@ -70,7 +73,7 @@ SCHEMA = {
                 "place_ok": {"type": "boolean", "description": "the frame shows the place described in the brief"},
                 "place_seen": {"type": "string"},
             },
-            "required": ["frame", "people", "counts", "light", "place_ok", "place_seen"]}},
+            "required": ["frame", "people", "counts", "light", "place_ok", "place_seen", "anatomy", "continuity", "lip_sync"]}},
     },
     "required": ["frames"],
 }
@@ -103,6 +106,7 @@ def expect(sb: dict, cid: int, scene_no: int) -> dict:
     plan = ((sb.get("sets") or {}).get("plans") or {}).get(sc.get("place") or "")
     st = sc.get("staged") or {}
     on = stand_in.get(st.get("on") or "", st.get("on") or "")
+    on = focus(sc, framed) or on
     here = {_base(x) for x in framed} | {_base(q.get("who") or "") for q in st.get("present") or [] if isinstance(q, dict)}
     place = sc.get("place") or ""
     # the subject is somewhere else (flow_pack's "away": s085, Thinh at the mine's telephone): judged on that picture
@@ -155,6 +159,11 @@ def brief(exp: dict, looks: dict[str, str]) -> str:
     for who, thing in exp.get("at") or []:
         out.append(f"{_ascii(_base(who))} must stand by the {thing}: by_thing 'yes' when within arm's reach of it, "
                    "'no' when it is further, 'not seen' when it is not in the frame.")
+    out.append("Inspect each body separately, including hands in inserts. Report extra, missing or fused limbs, "
+               "impossible joints, duplicate heads, distorted faces, broken grips and objects through bodies. "
+               "Respect natural crops, occlusion, costumes and foreshortening. Report clear defects only. "
+               "Check face, wardrobe, prop ownership and layout continuity across frames, accounting for camera cuts. "
+               "Do not infer speech from a single still. Use empty strings for absent faults.")
     return " ".join(out)
 
 
@@ -164,15 +173,24 @@ def judge(exp: dict, seen: list[dict], hair: dict[str, str], picture: bool = Fal
     starts from. `hair`: {person: the hair colour their description gives} (hair_colours)."""
     faults: list[str] = []
     allowed = {norm(x) for x in exp["people"]}
-    seen_any: set[str] = set()
+    if not seen:
+        return ["không có khung hình để kiểm tra"]
+    need = set() if exp.get("insert") else {norm(exp["on"])} if exp.get("close") and exp.get("on") else allowed
     for fr in seen:
         n = fr.get("frame", 0)
         for p in fr.get("people") or []:
             p["who"] = norm(p.get("who")) if norm(p.get("who")) in allowed else p.get("who")
-            seen_any.add(p["who"])
+        for key, label in (("anatomy", "sai cơ thể"), ("continuity", "mất liên tục"), ("lip_sync", "sai khẩu hình")):
+            if fr.get(key):
+                faults.append(f"khung {n}: {label}: {fr[key]}")
         names = [p["who"] for p in fr.get("people") or []]
+        missing = sorted(x for x in need - set(names) if x)
         unknown = [p for p in fr.get("people") or [] if p["who"] not in allowed]
-        if unknown:
+        if unknown and missing:
+            faults.append(f"khung {n}: thiếu {', '.join(missing)}, thấy {len(unknown)} người không nhận ra")
+        elif missing:
+            faults.extend(f"khung {n}: thiếu {x}" for x in missing)
+        elif unknown:
             faults.append(f"khung {n}: thừa {len(unknown)} người lạ ({', '.join(str(p.get('clothes') or '?')[:40] for p in unknown)})")
         twice = sorted({x for x in names if names.count(x) > 1 and x in allowed})
         if twice:
@@ -237,36 +255,85 @@ def judge(exp: dict, seen: list[dict], hair: dict[str, str], picture: bool = Fal
                 b = {side[norm(x)] for x in s["b"] if norm(x) in side}
                 if a & b:
                     faults.append(f"khung {n}: người hai bên {s['what']} lại đứng cùng một phía")
-    # missing: never in an insert (hands, a thing); a close shot needs only its subject; a missing person and a
-    # stranger in the same frames are one fault - the AI did not know the far or turned-away person (s141)
-    need = set() if exp.get("insert") else {norm(exp["on"])} if exp.get("close") and exp.get("on") else allowed
-    missing = sorted(x for x in need - seen_any if x)
-    if seen and missing:
-        strangers = [i for i, f in enumerate(faults) if "người lạ" in f]
-        if strangers:
-            for i in reversed(strangers):
-                faults.pop(i)
-            faults.append(f"không nhận ra {', '.join(missing)}: có người lạ thay vào (vẽ sai mặt/áo, hoặc AI không nhìn rõ)")
-        else:
-            faults += [f"thiếu {x}" for x in missing]
     return list(dict.fromkeys(faults))
+
+
+def beats(entry: dict) -> list[dict]:
+    """Older packs only timed dialogue. Interpolate silent spans between known starts."""
+    if entry.get("beats"):
+        return entry["beats"]
+    first, last = entry["scenes"][0], entry["scenes"][-1]
+    starts = {x["scene"]: float(x["at"]) for x in entry.get("lines") or []}
+    starts[first] = 0.0
+    starts[last + 1] = float(entry.get("trim") or entry["seconds"])
+    keys = sorted(starts)
+    result = []
+    for a, b in zip(keys, keys[1:]):
+        step = (starts[b] - starts[a]) / (b - a)
+        result.extend({"scene": i, "at": starts[a] + (i-a)*step, "seconds": step} for i in range(a, b))
+    return result
+
+
+def inspect_frames(exp, looks, frames, context="", previous=None):
+    if not frames or any(not f.is_file() for f in frames):
+        return [], ["không trích đủ khung hình"]
+    prompt = brief(exp, looks) + f" {context} Report exactly {len(frames)} frames numbered from 0 in order."
+    if previous:
+        prompt += " Last image is an extra reference from the preceding shot at this location. Do not report it as a frame."
+    got = llm.ask(SYSTEM, prompt, SCHEMA, role="visual", images=frames + ([previous] if previous else []), max_tokens=5000)
+    seen = got.get("frames") or []
+    issues = [] if [x.get("frame") for x in seen] == list(range(len(frames))) else ["chưa kiểm tra đủ khung hình"]
+    if any(any(k not in fr for k in ("anatomy", "continuity", "lip_sync", "people")) for fr in seen):
+        issues.append("thiếu kiểm tra người, cơ thể, liên tục hoặc khẩu hình")
+    return seen, issues
 
 
 def check_clip(pid: int, out: Path, clip: str, video: Path | None = None) -> dict:
     sb, cid, entry, looks, hair = _setup(pid, out, clip)
     video = video or out / entry["file"]
     plan = ((sb.get("sets") or {}).get("plans") or {})
+    st = video.stat()
+    stamp = [st.st_size, st.st_mtime_ns]
     report = {"clip": clip, "scenes": []}
     with tempfile.TemporaryDirectory() as tmp:
-        for ln in entry["lines"]:
-            exp = _expect_here(sb, cid, ln["scene"], plan)
+        previous = None
+        previous_place = None
+        # Compare the boundary with the preceding clip too, when available.
+        entries = json.loads((out / "clips.json").read_text(encoding="utf-8"))
+        first = beats(entry)[0]["scene"]
+        prior = next((x for x in entries if x["scenes"][-1] == first - 1), None)
+        if prior and (out / prior["file"]).exists():
+            from .timeline import seconds
+            path = out / prior["file"]
+            previous_place = sb["scenes"][first-2].get("place")
+            previous = _frames(path, [max(0, seconds(path) - 0.25)], Path(tmp))[0]
+            if previous.is_file():
+                previous = previous.rename(Path(tmp) / "previous.jpg")
+            else:
+                previous = None
+        for ln in beats(entry):
+            scene = ln["scene"]
+            sc = sb["scenes"][scene-1]
+            exp = _expect_here(sb, cid, scene, plan)
             a, d = float(ln["at"]), float(ln["seconds"])
-            frames = _frames(video, [a + d * 0.3, a + d * 0.85], Path(tmp))
-            got = llm.ask(SYSTEM, brief(exp, looks) + " Look at the frames in order (frame 0, frame 1) and report each.",
-                          SCHEMA, role="visual", images=frames, max_tokens=4000)
-            faults = [] if exp["insert"] and not exp["people"] and not got.get("frames") else judge(exp, got.get("frames") or [], hair)
-            report["scenes"].append({"scene": ln["scene"], "faults": faults, "seen": got.get("frames")})
+            folder = Path(tmp) / str(scene)
+            folder.mkdir(exist_ok=True)
+            frames = _frames(video, [a + d * x for x in (0.12, 0.5, 0.88)], folder)
+            speaker = next((x["who"] for x in entry["lines"] if x["scene"] == scene), "silent")
+            context = f"Speaker: {speaker}. Action: {sc.get('video_prompt', '')}. Flag clear wrong-speaker mouth movement."
+            seen, faults = inspect_frames(exp, looks, frames, context, previous if previous_place and previous_place == sc.get("place") else None)
+            faults += judge(exp, seen, hair)
+            report["scenes"].append({"scene": scene, "faults": faults, "seen": seen})
+            previous, previous_place = frames[-1] if frames[-1].is_file() else None, sc.get("place")
     report["faults"] = [f"cảnh {s['scene']}: {f}" for s in report["scenes"] for f in s["faults"]]
+    from .pipeline import filmqa
+    lines = [(clip, l["at"], l["at"] + l["seconds"], l["text"]) for l in entry["lines"]
+             if l.get("text") and (entry.get("narrated") or l["who"] != "narrator")]
+    report["faults"].extend(filmqa.speech(video, lines))
+    st = video.stat()
+    if stamp != [st.st_size, st.st_mtime_ns]:
+        raise ValueError("Clip đã đổi trong lúc kiểm tra")
+    report["source"] = stamp
     return report
 
 
@@ -274,14 +341,13 @@ def check_picture(pid: int, out: Path, clip: str, picture: Path) -> dict:
     """The picture a clip starts from, against the clip's first scene, before a credit is spent on the clip."""
     sb, cid, entry, looks, hair = _setup(pid, out, clip)
     plan = ((sb.get("sets") or {}).get("plans") or {})
-    scene = entry["lines"][0]["scene"]
+    scene = beats(entry)[0]["scene"]
     exp = _expect_here(sb, cid, scene, plan)
-    got = llm.ask(SYSTEM, brief(exp, looks) + " There is one picture (frame 0): report it. A person painted in it who "
-                  "the script does not list for this shot is 'unknown'.", SCHEMA, role="visual", images=[Path(picture)],
-                  max_tokens=3000)
-    faults = judge(exp, got.get("frames") or [], hair, picture=True)
+    seen, faults = inspect_frames(exp, looks, [Path(picture)])
+    faults += judge(exp, seen, hair, picture=True)
     return {"clip": clip, "picture": str(picture), "scene": scene, "faults": [f"ảnh {clip}: {f}" for f in faults],
-            "seen": got.get("frames")}
+            "seen": seen}
+
 
 
 def _expect_here(sb: dict, cid: int, scene: int, plan: dict) -> dict:

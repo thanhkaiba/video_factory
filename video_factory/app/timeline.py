@@ -65,7 +65,8 @@ def seconds(f: Path | str) -> float:
     f = Path(f)
     if not f.is_file():
         return 0.0
-    key = f"{f}|{f.stat().st_mtime_ns}"
+    st = f.stat()
+    key = f"{f}|{st.st_size}|{st.st_mtime_ns}"
     if not _LEN:
         try:
             _LEN.update(json.loads((config.DATA / "timeline_lengths.json").read_text(encoding="utf-8")))
@@ -266,6 +267,8 @@ def build(vid: int, flow_dir: str | Path | None = None) -> dict:
             if mp4.exists():
                 s["clip"] = {"cur": 0, "versions": [_version(mp4, "flow")], "stale": False}
                 s["sound"]["own"] = True   # a Flow clip speaks its people's lines itself
+                if c.get("narrated"):
+                    s["sound"]["flow_narrated"] = True   # Flow already spoke the narrator line inside this clip
                 # the whole clip plays: Flow speaks the lines at its own pace, and a cut at the planned length (trim)
                 # cut Tập 5's s055 "Người ta không thấy. Mình thấy." after its first half (owner, 2026-12-13)
                 s["dur"] = max(s["dur"], _seconds(mp4))
@@ -299,7 +302,9 @@ def build(vid: int, flow_dir: str | Path | None = None) -> dict:
             text = (sc.get("spoken") or sc.get("narration") or "").strip()
             who = _who(sc)
             d = seconds(wav) if wav.exists() else guess_seconds(text)
-            if text:
+            if sc.get("silent"):
+                d = float(sc.get("silent_s") or 2.5)
+            elif text:
                 s["lines"] = [{"scene": n, "at": 0.0, "dur": round(d, 3), "text": text, "who": who, "narr": who == "narrator",
                                "wav": str(wav) if wav.exists() else ""}]
             s["dur"] = round(d + float(sc.get("pause") or 0), 3)
@@ -465,6 +470,8 @@ def change(vid: int, sid: str, what: dict) -> dict:
         for kind, v in (what.get("ok") or {}).items():
             if kind in ("picture", "clip") and v in ("ok", "bad", ""):
                 s.setdefault("ok", {})[kind] = v
+                if kind == "clip" and v == "ok":
+                    s["clip"]["stale"] = False
         if "note" in what:
             s["note"] = str(what["note"])[:2000]
         for kind, v in (what.get("notes") or {}).items():   # the owner's words on the picture, on the clip
@@ -473,6 +480,10 @@ def change(vid: int, sid: str, what: dict) -> dict:
         for kind, i in (what.get("cur") or {}).items():
             vs = (s.get(kind) or {}).get("versions") or []
             if kind in ("picture", "clip") and -1 <= int(i) < len(vs):
+                if kind == "picture" and int(i) != s[kind]["cur"] and current(s, "clip"):
+                    s["clip"]["stale"] = True
+                    if s.get("ok", {}).get("clip") == "ok":
+                        s["ok"]["clip"] = ""
                 s[kind]["cur"] = int(i)
                 s.setdefault("ok", {})[kind] = ""
         if what.get("dur"):

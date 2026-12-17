@@ -300,10 +300,52 @@ def _present(sc: dict, stand_in: dict[str, str]) -> list[str]:
             w = stand_in.get(w, w)
             if w not in seen:
                 seen.append(w)
+    # A layout can be ready before 3D staging. A voice alone need not be on screen.
+    if not seen:
+        seen = [q["who"] for q in sc.get("layout") or [] if isinstance(q, dict) and q.get("who")]
+        if not seen and sc.get("shot") not in ("object", "hands") and (sc.get("staged") or {}).get("frame") != "insert":
+            seen = [x for x in sc.get("cast") or [] if isinstance(x, str) and x]
+            if not seen:
+                seen = [x for x in sc.get("acting") or {} if x and x != "extra"]
+        seen = [stand_in.get(x, x) for x in seen]
     return one_each(seen)
 
 
+def focus(sc: dict, framed: list[str]) -> str:
+    """A close-up can have other people at the edges without focusing on them."""
+    if sc.get("shot") in ("close", "extreme_close"):
+        for name in [*(sc.get("speakers") or []), *(sc.get("cast") or [])]:
+            who = next((x for x in framed if isinstance(name, str) and _base(x) == _base(name)), "")
+            if who:
+                return who
+    return ""
+
+
 def _in_frame(sc: dict, stand_in: dict[str, str]) -> list[str]:
+    """For an overcrowded stage, frame only the named principals and foreground listeners
+    if the director explicitly asked for a tighter view. Preserve numbered ensembles."""
+    visible = _camera_cast(sc, stand_in)
+    if len(visible) <= 3:
+        return visible
+    picture = str(sc.get("image_prompt") or "")
+    action = " ".join([str(sc.get("video_prompt") or ""), *(str(t.get("what") or "") for t in sc.get("tests") or [] if t.get("must"))])
+    if not re.search(r"\b(alone|only|blurred heads|over the shoulder)\b", picture+" "+action, re.I):
+        return visible
+    if re.search(r"\b(?:[4-9]|\d{2,}|four|five|six|seven|eight|nine|ten) (?:small |whole )*(?:figures|people|men|women|villagers)\b", picture+" "+action, re.I):
+        return visible
+    mentioned = set()
+    text = picture + " " + action
+    for w in sorted(visible, key=lambda n: -len(_base(n))):
+        text, count = re.subn(r"(?<!\w)" + re.escape(_base(w)) + r"(?!\w)", " ", text, flags=re.I)
+        if count:
+            mentioned.add(w)
+    required = {_base(w) for w in [*(sc.get("speakers") or []), *(sc.get("acting") or {})] if isinstance(w, str)}
+    if 1 <= len(mentioned) <= 3 and required <= {_base(w) for w in mentioned}:
+        return [w for w in visible if w in mentioned]
+    return visible
+
+
+def _camera_cast(sc: dict, stand_in: dict[str, str]) -> list[str]:
     """Who the staged camera sees: nobody in an insert; else everyone standing within its field of view (a few degrees
     of slack), with the shot's subject and over-the-shoulder person always in. Without a camera, everyone present.
     Tập 5's telephone insert listed the four people at the stall as "the only people who appear" (2026-12-11)."""
@@ -328,7 +370,7 @@ def _in_frame(sc: dict, stand_in: dict[str, str]) -> list[str]:
     if st.get("frame") == "insert" or sc.get("shot") == "object":
         return []
     cam = st.get("camera") or {}
-    if not cam.get("dir") or not cam.get("hfov"):
+    if not st.get("present") or not cam.get("dir") or not cam.get("hfov"):
         return here
     dx, dy = cam["dir"]
     norm = math.hypot(dx, dy) or 1.0
@@ -942,6 +984,12 @@ def seconds_of(sc: dict, wav: Path | None, flow_narrates: bool = False, sp: dict
     sp = sp or speech()
     n = units(_quote(spoken(sc.get("narration") or "", sp["code"])), sp)
     rate = sp["rate"] if sc.get("speakers") or flow_narrates else sp.get("narrator_rate") or sp["rate"]
+    delivery = " ".join(str(sc.get(k) or "") for k in ("delivery", "acting", "video_prompt"))
+    if sc.get("speakers"):
+        if re.search(r"\b(sing|sings|singing|sung|chants?|chanting|hát|ngâm)\b", delivery, re.I):
+            rate *= 0.52
+        elif re.search(r"\b(sobs?|sobbing|hesitates?|halting|stammers?|ngập ngừng|nức nở)\b", delivery, re.I):
+            rate *= 0.8
     return round(max(2.0, n / rate + (0.8 if sc.get("speakers") or flow_narrates else 0.4)), 2)
 
 
@@ -1075,7 +1123,7 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
     pinned = [[i - 1 for i in g] for g in json.loads(pj.read_text(encoding="utf-8"))] if pj.exists() else []
     for k, idx in enumerate(groups(sb, cid, first, last, max_s, audio, flow_narrates, pinned), 1):
         name = f"s{idx[0] + 1:03d}"   # named by its first scene: a regrouping elsewhere never renames it
-        t, shots, lines, cast_seen, place_el = 0.0, [], [], [], ""
+        t, shots, shot_spans, lines, cast_seen, place_el = 0.0, [], [], [], [], ""
         talk = narrated = False
         place_note = ""
         voiced = []   # speakers heard but never seen in this clip: their Character goes in for the voice only
@@ -1117,7 +1165,20 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
             if on:
                 subject[on] = subject.get(on, 0) + 1
             over = stand_in.get(st.get("over") or "", st.get("over") or "")
-            cam = CAMERA.get(sc.get("shot") or "", "shot of {on}").format(on=_ascii(on) if on else "the scene")
+            # a shot of nobody in particular (a two-shot) said "close-up on the scene" (Tập 6 trial): it names who is seen
+            seen = ((", ".join(_ascii(x) for x in framed[:-1]) + " and " + _ascii(framed[-1])) if len(framed) > 1
+                    else _ascii(framed[0]) if framed else "the place")
+            shot_kind = sc.get("shot") or ""
+            target = focus(sc, framed) or on
+            on_label = _ascii(target) if target else seen
+            if shot_kind == "object":
+                if on and _base(on) in people:
+                    cam = f"insert close-up on {on_label}"
+                else:
+                    clean_thing = re.sub(r"^(?:the|a|an)\s+", "", on_label, flags=re.I)
+                    cam = CAMERA["object"].format(on=clean_thing)
+            else:
+                cam = CAMERA.get(shot_kind, "shot of {on}").format(on=on_label)
             # only while the staging still looks over that shoulder: s161, moved out of the banyan canopy to a wide view,
             # kept a stale "over" Hanh, and Flow drew her twice (in the foreground from behind and laughing beside Cuong)
             if over and sc.get("shot") in ("close", "medium") and over in here and st.get("frame", "over_shoulder") == "over_shoulder":
@@ -1204,6 +1265,13 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                 sw = sides_words(sc, plans.get(sc.get("place") or ""), stand_in, framed)
                 if sw:
                     notes = (notes + " " + sw).strip()
+            if len(framed) < len(_camera_cast(sc, stand_in)):
+                cam = f"tighter view of {seen}, framing out the rest of the gathering"
+            if len(framed) > 3:
+                notes += " Keep bodies separated in depth, with distinct silhouettes and hands close to their owners."
+            if framed and shot_kind not in ("object", "hands") and st.get("frame") != "insert":
+                notes += f" In this shot only: {seen}, each once."
+            shot_spans.append((t, t + d))
             shots.append(f"Shot {len(shots) + 1} ({t:.1f}-{t + d:.1f}s): {'hard cut to ' if shots else ''}{cam}. {keep}{vp}"
                          + (f" {notes}" if notes else "") + say)
             when = when or str(st.get("time") or "")
@@ -1285,7 +1353,7 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
             else "No people appear.",
             " ".join(dict.fromkeys(place_rules(plans.get(scenes[i].get("place") or "")) for i in idx)),
             (SOUND_NARRATED if narrated else SOUND_TALK if talk else SOUND_QUIET).format(lang=sp["name"])) if x)
-        seconds = min(max_s, max(4, int(t) + (1 if t - int(t) > 0.1 else 0)))
+        seconds = min(max_s, max(4, math.ceil(round(t, 3))))
         head = [f"# duration: {seconds}", f"# seconds: {t:.2f}", f"# scenes: {idx[0] + 1}-{idx[-1] + 1}",
                 f"# language: {sp['code']}",
                 # the props someone is put at and the dividers people are put on a side of, from the plan (the same
@@ -1297,6 +1365,8 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
         (out / "prompts" / f"{name}.txt").write_text("\n".join(head) + "\n" + prompt + "\n", encoding="utf-8")
         clips.append({"clip": name, "file": f"clips/{name}.mp4", "seconds": seconds, "trim": round(t, 2),
                       "scenes": [idx[0] + 1, idx[-1] + 1], "talk": talk, "narrated": narrated, "lines": lines,
+                      "beats": [{"scene": j + 1, "at": round(a, 3), "seconds": round(b - a, 3),
+                                 "silent": bool(scenes[j].get("silent"))} for j, (a, b) in zip(idx, shot_spans)],
                       "refs": ([crowd_el or place_el] if place_el else []) + [element_name(series, "char", x) for x in refd]
                       + ([f"{narrator}"] if narrated else []),
                       "described": [x for x in cast_seen + voiced if x not in refd]})
@@ -1312,11 +1382,12 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
         place_el = plates.get(f.stem, "") if f else ""
         place_el = place_el or (skip.get(own) or "")
         people = []
-        for spot in sc.get("layout") or []:
-            who = stand_in.get(spot.get("who") or "", spot.get("who") or "")
+        spots = {stand_in.get(q["who"], q["who"]): q for q in sc.get("layout") or [] if isinstance(q, dict) and q.get("who")}
+        for who in _in_frame(sc, stand_in):
+            spot = spots.get(who)
             if who in sheet and all(x["who"] != who for x in people):
                 people.append({"who": who, "name": _ascii(who), "char": element_name(series, "char", who),
-                               "look": sheet[who].get("description") or "", "where": where_words(spot)})
+                               "look": sheet[who].get("description") or "", "where": where_words(spot) if spot else ""})
         still_list.append({"still": f"s{i + 1:03d}", "scene": i + 1, "seconds": seconds_of(sc, audio / f"{i:03d}.wav", sp=sp),
                            "wav": "" if sc.get("silent") else str(audio / f"{i:03d}.wav").replace("\\", "/"),
                            "text": "" if sc.get("silent") else sc.get("narration") or "", "silent": bool(sc.get("silent")),

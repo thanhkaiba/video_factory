@@ -222,9 +222,13 @@ def _system(ch: dict) -> str:
         f"You write scripts and storyboards for the YouTube channel \"{ch['name']}\". "
         f"All viewer-facing text (title, description, tags, narration, thumbnail text) is in natural, native {lang['name']}. "
         "Image prompts are always in English.",
-        "The narration is read aloud by a voice engine over still images with slow camera motion, so it must work as "
-        "audio alone: concrete, conversational, with a strong hook in the first two sentences and no filler. "
-        "Each video needs its own angle and real substance; do not reuse a fixed template across videos.",
+        ("The episode is an animated dialogue film where characters speak their own lines in sync and the narrator "
+         "speaks only brief off-screen bridges: every line must work for the ear, concrete and conversational, with a "
+         "strong hook in the first two sentences and no filler. "
+         if cfg.get("dialogue_drama") else
+         "The narration is read aloud by a voice engine over still images with slow camera motion, so it must work as "
+         "audio alone: concrete, conversational, with a strong hook in the first two sentences and no filler. ")
+        + "Each video needs its own angle and real substance; do not reuse a fixed template across videos.",
         "Stories written by AI drift toward the pleasant: everything goes well, the turning point comes early and "
         "nothing is ever really lost. Do the opposite. Plan, before you write, at least two real SETBACKS - moments "
         "where what the people in the story want moves further away, a plan fails, something is lost for good - and "
@@ -306,9 +310,18 @@ def _system(ch: dict) -> str:
         parts.append(
             "This channel tells FICTIONAL stories; it is not an informational channel. Each video is one self-contained "
             "episode with the channel's recurring characters: open inside a concrete everyday situation, build the "
-            "conflict through what the characters do and say, and end on a turn, a comeback or a punchline. Put short "
-            "lines of dialogue inside the narration, always attributed (\"Mẹ chồng nói: ...\") so that a single narrator "
-            "can read every part; never write a bare script with speaker labels. Keep each character's personality and "
+            "conflict through what the characters do and say, and end on a turn, a comeback or a punchline. "
+            "Open with a choice, a vivid action or a line of conflict. Weave necessary context into the action. "
+            "Track elapsed time, what each person knows and who holds each prop. Plant a detail that changes "
+            "meaning at the turn. Let one decisive action land in silence before any reaction or second joke. "
+            "Cut repeated explanations and leave soon after the changed relationship becomes visible. "
+            "For hard physical action, use separate shots of cause, contact detail and reaction. Prefer one or "
+            "two active bodies per shot. Maintain eyelines and hand ownership through cuts. "
+            + ("Characters speak their own quoted lines directly (one speaker per scene, no 'Mẹ chồng nói:' tag inside "
+               "the line). " if cfg.get("dialogue_drama") else
+               "Put short lines of dialogue inside the narration, always attributed (\"Mẹ chồng nói: ...\") so that a "
+               "single narrator can read every part; never write a bare script with speaker labels. ")
+            + "Keep each character's personality and "
             "way of speaking the same from scene to scene. Do not present the story as real events or real people, and do "
             "not add facts, statistics or advice. In `image_prompt`, show the characters in the moment of the scene "
             "(who is there, what they are doing, their expression), repeating each character's full look every time."
@@ -324,8 +337,12 @@ def _system(ch: dict) -> str:
             "phrase used sparingly, the subject they run to when cornered and the one they will not touch - a viewer "
             "should know who is speaking without being told. This is written for the ear: the listener cannot look "
             "back, so it is always clear who is speaking, and a returning character is recognisable in their first "
-            "line. Keep attributions short and in front of the line (\"Bà nói:\", \"Lan khẽ đáp:\") and drop adverb tags "
-            "that explain the tone - the line itself and the reading carry it. Never more than three spoken lines in a row without "
+            "line. "
+            + ("Never add speech attribution tags ('Bà nói:', 'Lan khẽ đáp:') - the character's voice and face carry it. "
+               if cfg.get("dialogue_drama") else
+               "Keep attributions short and in front of the line (\"Bà nói:\", \"Lan khẽ đáp:\") and drop adverb tags "
+               "that explain the tone - the line itself and the reading carry it. ")
+            + "Never more than three spoken lines in a row without "
             "something happening in the room. Each attempt fails because of what the character did, and the second "
             "failure is worse than the first; nobody is saved by luck. The high point is a choice that costs the "
             "character something, followed by what they DO. The detail planted early pays off at the end, and the last "
@@ -765,6 +782,11 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "", before: list
         f"not write this script; judge it as a demanding outside reader. The narration is in {lang['name']} and is read "
         "aloud by a text-to-speech engine over still images.\n\n"
         + ("This is a FICTIONAL story episode, so invented events and people are expected and are not accuracy problems. "
+           "Weigh hook, motive, chronology and payoff at 15% each. Give dialogue, pacing, ending and "
+           "filmability 10% each. Trace every time jump, especially tomorrow vs several nights, and each "
+           "character's knowledge and change of mind. Flag continuity contradictions as high. Verify that "
+           "a crowded climax has room for its emotional beat. Identify redundant scenes after the payoff. "
+           "For tangled limbs, animal contact or crowds, suggest a simpler angle or cutaway showing the same action. "
            "Check, in this order: (1) story: does it follow the agreed outline, do the characters stay in character, is "
            "there a clear conflict and a real turn or punchline, "
            + ("do the characters carry the story in their own lines while the narrator speaks only where needed: flag as "
@@ -820,7 +842,7 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "", before: list
         facts = f"\nRESEARCH BRIEF the writer was given (claims in the script that go beyond or contradict it are accuracy issues):\n{research_text.strip()}\n"
     prev = ""
     if before:
-        prev = ("\nYOUR NOTES FROM THE LAST ROUND, which the writer has worked in since (scene numbers are unchanged):\n"
+        prev = ("\nYOUR NOTES FROM THE LAST ROUND, which the writer has worked in since (match by content if scene numbers shifted):\n"
                 + "\n".join(f"- scene {i['scene']} [{i['severity']}]: {i['problem'][:400]} -> {i.get('fix', '')[:300]}" for i in before[:12])
                 + "\nFirst check each of them in the script below: one that is fixed is not raised again. Then look for problems "
                 "the revision brought in. The score is for the script as it is now: when the earlier high and medium notes are "
@@ -1001,10 +1023,7 @@ def _step(log, text: str) -> None:
 
 
 def review_loop(ch: dict, sb: dict, topic: str, log=print, research_text: str = "") -> None:
-    """One review, and the writer fixes what it found: done. Result is kept in sb["review"].
-    (Owner, 2026-12-13: "review ở đâu là sửa luôn cái nào thấy lỗi là done, đừng đẩy qua đẩy lại", "tốn token quá" -
-    a channel with a minimum score went through four reviews of the whole script, each followed by a rewrite, and a
-    script under the minimum stopped the video.) The score is recorded; it no longer sends the script round again."""
+    """One rewrite at most. Verify the revised story before accepting the score."""
     need = min_score(ch["config"])
     log(f"AI duyệt kịch bản ({llm.describe('reviewer')})...")
     _step(log, "Kịch bản: AI đang chấm")
@@ -1015,8 +1034,21 @@ def review_loop(ch: dict, sb: dict, topic: str, log=print, research_text: str = 
         _step(log, f"Kịch bản: đang sửa theo {len(todo)} góp ý ({result['score']}/10)")
         changed = revise(ch, sb, todo, small_too=bool(need and result["score"] < need))
         log(f"Đã sửa {changed} cảnh theo {len(todo)} góp ý. Xong bước duyệt.")
-        result["revised"] = True
-    sb["review"] = {**result, "rounds": 1, "by": llm.describe("reviewer"), **({"min_score": need, "passed": True} if need else {})}
+        if changed and ch["config"].get("content_type") in STORY_KINDS:
+            previous = result
+            log("Đối chiếu các lỗi đã sửa với kịch bản mới...")
+            result = review(ch, sb, topic, research_text, todo)
+            result.update(rounds=2, initial_score=previous["score"])
+        result["revised"] = bool(changed)
+    sb["review"] = {**result, "rounds": result.get("rounds", 1), "by": llm.describe("reviewer")}
+    if ch["config"].get("content_type") in STORY_KINDS:
+        passed = (not need or result["score"] >= need) and not any(i["severity"] == "high" for i in result["issues"])
+        sb["review"].update(min_score=need, passed=passed)
+        if not passed:
+            log("Kịch bản còn lỗi lớn hoặc dưới điểm yêu cầu, cần duyệt thủ công.")
+    elif need:
+        sb["review"].update(min_score=need, passed=result["score"] >= need)
+
 
 
 def suggest_topics(ch: dict, count: int, existing: list[str]) -> list[dict]:
@@ -2461,11 +2493,14 @@ def review_final(sb: dict, shots: list[dict]) -> dict:
     that hold the video back, each saying where and what to fix], "soft": [things worth knowing], "notes"}.
     A fault is hard only when a viewer would see it at once: a broken or empty frame, a picture that shows another
     story than the words, an on-screen text that is cut off, garbled or covers what matters."""
-    listing = "\n".join(f"Frame {k + 1} - {s['where']}, at {int(s['at']) // 60}:{int(s['at']) % 60:02d}. Being said: \"{(s.get('narration') or '')[:200]}\"" for k, s in enumerate(shots))
+    listing = "\n".join(f"Frame {k + 1} - {s['where']}, at {int(s['at']) // 60}:{int(s['at']) % 60:02d}. Being said: \"{(s.get('narration') or '')[:200]}\""
+                        + f" Action: {s.get('visual', '')[:160]}. Visible cast: {s.get('cast') or 'unspecified'}."
+                        for k, s in enumerate(shots))
     out = _ask(
         "You screen a finished narrated video before it is published. You get frames taken from the final file, in "
         "order, each with the line being spoken at that moment. For each frame write `seen` (what is on screen, one "
-        "plain sentence, including any text overlay) and answer from what you SEE:\n"
+        "plain sentence, including any text overlay). Check adjacent views for unexplained changes in cast, clothes "
+        "and props, allowing camera cuts. Flag clear mismatches as off_story. Answer from what you SEE:\n"
         "- `broken`: the frame is black, blank, torn, half-rendered, or a person or object in it is plainly "
         "malformed in a way a viewer notices at once.\n"
         "- `off_story`: the picture clearly shows something else than the line being spoken (another place, other "
@@ -2478,12 +2513,16 @@ def review_final(sb: dict, shots: list[dict]) -> dict:
         "visual style and world (false when some look like they come from a different production); `notes`: one or "
         "two sentences an editor would say after this screening. When unsure, it is not a fault.",
         f"TITLE: {sb.get('title', '')}\nSETTING: {sb.get('setting', '')}\n\n{listing}",
-        FINAL_SCHEMA, max_tokens=3000, images=[s["file"] for s in shots],
+        FINAL_SCHEMA, max_tokens=max(3000, 350 * len(shots)), images=[s["file"] for s in shots],
     )
     by = {int(f.get("n", 0)): f for f in out.get("frames") or [] if isinstance(f, dict)}
+    offset = 0 if 0 in by else 1
     hard, soft = [], []
     for k, s in enumerate(shots):
-        f = by.get(k + 1) or by.get(k) or {}
+        f = by.get(k + offset)
+        if not f:
+            hard.append(f"{s['where']}: chưa kiểm tra được khung hình")
+            continue
         kinds = [name for key, name in (("broken", "khung hình hỏng"), ("off_story", "hình lệch lời kể"), ("text_fault", "chữ trên màn hình lỗi")) if f.get(key)]
         if kinds:
             hard.append(f"{s['where']} ({int(s['at']) // 60}:{int(s['at']) % 60:02d}): {', '.join(kinds)} - {str(f.get('fix') or f.get('seen') or '')[:160]}")
@@ -3183,6 +3222,8 @@ def check_image_scored(image_path: Path, scene: dict, period: str = "") -> tuple
             with llm.time_limit(review_limit()):
                 got = _check_image_scored(image_path, scene, period, halves)
         except llm.ReviewTimeout:   # a review that runs on: the picture is kept, as when no check can be made
+            if scene.get("strict_qa"):
+                raise ScriptError("Kiểm ảnh quá hạn")
             return True, f"soát quá {int(review_limit())} giây: giữ ảnh", 6
         # data/rules/hooks.py's verdict(), read live: a fault the owner said is none is let through mid-run
         fixed = rules.hook("verdict", got, *got, scene)
@@ -3222,8 +3263,9 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
         "action, person or object of the scene is missing or reversed, the place is of the wrong kind, people where "
         "there must be none (or the main figure absent), a person of clearly the wrong gender or age group, the mood "
         "or the time of day plainly against the narration (laughing at a funeral, noon light in a night scene). "
-        "NOT story_wrong: one or two people "
-        "more or fewer in a group or crowd, another camera angle, a different pose that still shows the action, "
+        "A missing, duplicated, replaced or additional person in an explicitly specified cast is story_wrong. "
+        "Only unspecified distant crowds may vary in number. Respect inserts, crops and offscreen speakers. "
+        "NOT story_wrong: another camera angle, a different pose that still shows the action, "
         "details the brief did not ask for, an unusual but correct way of showing it.\n"
         "- `anatomy_broken`: on ANY person, in front or in the background, however small: an extra or missing arm, "
         "hand, leg or head, a body that is not whole (a head or arms with no torso, a person cut off by nothing), "
@@ -3262,6 +3304,7 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
         + (f"\nThe narration just before (the story's moment): {scene['before']}" if scene.get("before") else "")
         + (f"\nThe narration just after: {scene['after']}" if scene.get("after") else "")
         + (f"\nBlocking (where each person must be, from the scene's floor plan): {scene['blocking']}" if scene.get("blocking") else "")
+        + (f"\nRequired visible cast, each once: {scene['visible_cast']}. Report count errors as story_wrong." if scene.get("visible_cast") else "")
         + (f"\nThe people of this picture and how each one looks: {scene['people']}" if scene.get("people") else "")
         + (("\nThe channel owner watched earlier videos and rejected pictures for these faults (their words): "
             + "; ".join(f'"{x}"' for x in scene["owner_faults"][:12])
@@ -3293,6 +3336,8 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
         score = max(0, min(10, int(out.get("score", 0))))
     except (TypeError, ValueError):
         score = 0
+    if scene.get("strict_qa") and any(not isinstance(out.get(k), bool) for k in ("anatomy_broken", "story_wrong")):
+        raise ScriptError("Thiếu kết quả kiểm người hoặc giải phẫu")
     hard = [k for k in ("story_wrong", "space_wrong", "logic_wrong", "anatomy_broken", "wrong_period", "writing") if out.get(k)]
     if out.get("sides_wrong") and scene.get("blocking"):   # a picture that swaps the people the scenes around it keep
         hard.append("sides_wrong")
@@ -3368,6 +3413,9 @@ CLIP_SCHEMA = {
 }
 
 
+UNCHECKED = "Chưa kiểm được clip: "
+
+
 def check_clip(strip: Path, scene: dict, rules: list[str] | None = None) -> tuple[bool, str]:
     """An AI clip (image-to-video) looked at as six frames from its start to its end, left to right. The video model
     invents: a person walks in who was not in the picture, a basket or a pot slides across the floor by itself, a face
@@ -3379,6 +3427,8 @@ def check_clip(strip: Path, scene: dict, rules: list[str] | None = None) -> tupl
         with llm.time_limit(review_limit(1.25)):
             return _check_clip(strip, scene, rules, tests)
     except llm.ReviewTimeout:   # a review that runs on: the clip is kept, as when no check can be made
+        if scene.get("strict_qa"):
+            return False, UNCHECKED + "quá hạn"
         return True, ""
 
 
@@ -3392,7 +3442,8 @@ def _check_clip(strip: Path, scene: dict, rules: list[str] | None, tests: list[d
         "You see SIX frames of it side by side, about a second apart, left to right in time: the first is the approved picture, the last is "
         "the end of the clip. Judge only what the animation changed:\n"
         "- `new_people`: a person (or a head, a body, a hand) is there in a later frame who was not in the first one - "
-        "someone walked in or through, a passer-by crossing the background, a figure that appeared from nothing or split off "
+        "or someone disappears without a scripted exit or occlusion. A new person includes "
+        "someone who walked in or through, a passer-by crossing the background, a figure that appeared from nothing or split off "
         "from another person - even small, far away or in only one middle frame. NOT new_people: a person already in "
         "the first frame who moved or turned.\n"
         "- `things_move`: an object that should stay put moved, slid, floated, appeared or vanished by itself (a basket, a "
@@ -3417,6 +3468,8 @@ def _check_clip(strip: Path, scene: dict, rules: list[str] | None, tests: list[d
         max_tokens=1900 if tests else 1500,
         images=[strip],
     )
+    if scene.get("strict_qa") and any(not isinstance(out.get(k), bool) for k in ("new_people", "things_move", "melts")):
+        return False, UNCHECKED + "thiếu kết quả kiểm chuyển động"
     hard = [k for k in ("new_people", "things_move", "melts") if out.get(k)]
     must, _soft = scenetests.failed(tests, out.get("tests"))
     if must and not hard:   # only the director's tests failed: a hint, made again once (jobs, TEST_HINT)
