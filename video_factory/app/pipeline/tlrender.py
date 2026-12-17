@@ -747,6 +747,8 @@ def short(vid: int, start: float, end: float, mode: str = "crop", x: float = 0.5
         graph.append(f"{cur}ass=_short.ass:fontsdir='{fonts}'[s0]"); cur = "[s0]"
     if hook.strip():
         font = config.DATA / "fonts" / "BeVietnamPro-Bold.ttf"
+        if not font.is_file() and Path("C:/Windows/Fonts/arialbd.ttf").is_file():
+            font = Path("C:/Windows/Fonts/arialbd.ttf")
         fnt = ""
         if font.exists():
             shutil.copyfile(font, out_d / "_font.ttf"); fnt = "fontfile=_font.ttf:"
