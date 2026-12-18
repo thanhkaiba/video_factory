@@ -165,6 +165,7 @@ CHANNEL_DEFAULTS = {
     "quality": "",  # "" | hd (1344 x 768, clips 480p) | fhd (1920 x 1088, clips 720p)
     "image_workflow": "",  # ComfyUI image workflow file ("" = the machine's own); needs its models on the machine
     "fb_publish": True,  # also post each video to the connected Facebook Page
+    "platforms": {},  # multi-platform destinations: {youtube|facebook|tiktok|spotify|apple_music|instagram|x: {enabled, handle, url, mode, notes}}
     "fb_ad_account": "",  # the ad account that pays for boosts (digits, with or without act_)
     "fb_boost": "off",  # off | auto (boost by itself a video whose Facebook views pass the threshold)
     "boost_live": False,  # False: campaigns are created paused and spend nothing until the owner turns them on

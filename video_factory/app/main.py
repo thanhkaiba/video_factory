@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import accounts, cast, config, costs, db, gates, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche, logbundle, voicecast, voicelib, myvoice, loginalarm, topic_director, steps
+from . import accounts, cast, config, costs, db, gates, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche, logbundle, voicecast, voicelib, myvoice, loginalarm, topic_director, steps, studio_api
 from .pipeline import book, fonts, images, script, thumbnail, tts, vietsub, youtube, facebook
 from .setup import comfy, faces, system, tasks
 
@@ -53,6 +53,15 @@ class _GzipText:
         return await self.app(scope, receive, send)
 
 
+from starlette.middleware.cors import CORSMiddleware
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=r"^(chrome-extension://.*|https?://(127\.0\.0\.1|localhost)(:\d+)?|https://labs\.google)$",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.add_middleware(_GzipText)
 SECRETS = ("google_login_client", "anthropic_api_key", "hf_token", "hf_trial_tokens", "openai_tts_key", "acr_key", "acr_secret", "audd_token", "youtube_client_secret", "fb_app_secret", "cloud_service_account", "cloud_pairing", "borrow_pairing", "claude_code_token", "codex_api_key", "codex_auth_json",
            "gpu_runpod_key", "gpu_vast_key", "gpu_r2_key_id", "gpu_r2_secret", "gpu_r2_work_key_id", "gpu_r2_work_secret", "gpu_cf_api_token", "gpu_destroy_key")
@@ -797,7 +806,9 @@ def _empty_use() -> dict:
 def state(request: Request):
     return {
         "settings": _public_settings(),
-        "channels": [{**c, "fb": facebook.info(c["id"]), "boost_month": ads.month_committed(c["id"]), "yt": _yt_brief(c["id"])} for c in _channels() if _mine(request, c["id"])],
+        "channels": [{**c, "fb": facebook.info(c["id"]), "boost_month": ads.month_committed(c["id"]), "yt": _yt_brief(c["id"]),
+                      "platforms": studio_api.channel_platforms(c)} for c in _channels() if _mine(request, c["id"])],
+        "platform_catalog": studio_api.PLATFORMS,
         "me": _me(request),
         "channel_defaults": db.CHANNEL_DEFAULTS,
         "engines": tts.ENGINES,
@@ -4710,8 +4721,16 @@ def index():
     return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
 
 
+@app.get("/legacy")
+def index_legacy():
+    p = STATIC / "index_legacy.html"
+    return FileResponse(p if p.exists() else STATIC / "index.html", headers={"Cache-Control": "no-store"})
+
+
+from . import studio_api as _studio_api   # noqa: E402 - Studio v2 APIs + Chrome Extension bridge
 from . import timeline_api as _timeline_api   # noqa: E402 - the timeline page and its API (/timeline/<video>)
 
+app.include_router(_studio_api.router)
 app.include_router(_timeline_api.router)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
