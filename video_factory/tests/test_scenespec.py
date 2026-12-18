@@ -688,3 +688,13 @@ class Parallel(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChannelSetting(unittest.TestCase):
+    def test_a_channel_keeps_scene_specs(self):
+        from app import db
+
+        cid = db.save_channel(None, "spec channel", {"scene_specs": True, "layout_boxes": False})
+        cfg = db.get_channel(cid)["config"]
+        self.assertTrue(cfg["scene_specs"])
+        self.assertFalse(cfg["layout_boxes"])

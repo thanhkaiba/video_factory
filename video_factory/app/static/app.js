@@ -3497,6 +3497,7 @@ const CH_FIELDS = [
     F("lip_sync", "Nhân vật nói thì nhép miệng theo lời (chỉ câu thoại, không phải lời dẫn; cần GPU thuê, tải thêm ~21 GB model)", "check"),
     F("clip_quality", "Chất lượng clip AI", "select", ":Nhanh (480p, 4 bước)|mid:Trung gian (720p, 2 bước đầu không LoRA tăng tốc: chuyển động rõ hơn, tốn ~3 lần giờ GPU)"),
     F("image_qa", "AI duyệt từng ảnh và clip, cái hỏng thì làm lại (tốn thêm giờ GPU; tắt thì ảnh và clip đầu tiên được dùng luôn)", "select", ":Theo cài đặt của máy|on:Bật|off:Tắt"),
+    F("scene_specs", "Đạo diễn viết bản mô tả riêng cho từng cảnh (ai ở đâu, ngồi trên gì, cầm gì, cỡ đồ vật); code soát rồi dịch ra lệnh vẽ - một sự thật mỗi cảnh, không ô bố cục", "check"),
     F("layout_sketch", "Đạo diễn phác bố cục từng cảnh (người que: bao nhiêu người, đứng đâu, tư thế) gửi kèm cho máy vẽ - đang thử nghiệm", "check"),
     F("close_framing", "Khung hình gần, ít người: hầu hết cảnh là cận mặt, cận tay, 1-2 người (hợp với kênh làm clip mọi cảnh; ít lỗi tay chân và người lạ)", "check"),
     F("watermark", "Đóng logo tròn của kênh (từ ảnh đại diện YouTube) ở góc trên bên trái video", "check")]],

@@ -203,6 +203,11 @@ CHANNEL_DEFAULTS = {
     "rig3d": False,     # the 3D way (app/rig.py): every scene's start frame drawn on its 3D, clips by VACE and LivePortrait
     "clip_quality": "",  # "" fast (480p, 4 steps) | "mid": 720p, the first steps without the speed LoRA (config.CLIP_QUALITY)
     "image_qa": "",   # "on" / "off": the AI looks at each picture and clip and has the bad ones made again; "": the machine's setting
+    # each scene drawn from one director-written spec, checked and compiled by code (scenespec.py; #129, 2026-12-18) -
+    # without it a channel stays on the staging's boxes and reworded words
+    "scene_specs": False,
+    "layout_boxes": True,   # the staging's FLUX layout boxes for scenes without a spec
+    "scale_check": True,    # faces of people at one depth measured after drawing (facesize.py)
     "layout_sketch": False,   # the director's blocking drawn as stick figures and given with each scene's picture (sets.scene_refs)
     "dialogue_drama": False,   # the characters speak their own lines (own voices, no "X nói:"); the narrator only links
     "close_framing": False,  # every scene framed close and simple (faces, hands, one or two people): for channels that animate every scene
