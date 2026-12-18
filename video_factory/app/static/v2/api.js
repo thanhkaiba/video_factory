@@ -136,3 +136,23 @@ export const ago = (ts) => {
   if (s < 86400) return `${Math.floor(s / 3600)} giờ trước`;
   return `${Math.floor(s / 86400)} ngày trước`;
 };
+
+/** Push a specific channel/video/character/scene/clip to the Chrome Extension and focus Google Flow tab. */
+export async function pushToFlowExtension({ cid = 0, vid = 0, tab = "scenes", scene_index = -1, slug = "", clip_id = "", auto_inject = true, flowUrl = "" } = {}) {
+  try {
+    await api("/api/ext/active", "POST", { cid, vid, tab, scene_index, slug, clip_id, auto_inject });
+  } catch (e) {
+    toast("Không đẩy được sang Extension: " + e.message, "err");
+  }
+  const base = (flowUrl || channelById(cid)?.config?.flow_url || "https://labs.google/fx/tools/flow").split("#")[0];
+  const qs = new URLSearchParams();
+  if (cid) qs.set("vf_cid", String(cid));
+  if (vid) qs.set("vf_vid", String(vid));
+  if (tab) qs.set("vf_tab", tab);
+  if (scene_index >= 0) qs.set("vf_idx", String(scene_index));
+  if (slug) qs.set("vf_slug", slug);
+  if (clip_id) qs.set("vf_clip", clip_id);
+  qs.set("vf_t", String(Date.now()));
+  window.open(`${base}#${qs.toString()}`, "vf_google_flow");
+  toast("Đã đẩy sang Google Flow + Chrome Extension! Kiểm tra prompt rồi bấm Tạo.", "ok", 4200);
+}

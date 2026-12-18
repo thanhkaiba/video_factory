@@ -1,5 +1,5 @@
 /* Kanban Production Queue: 4 clear columns (Needs Action | Running | Queued | Scheduled) */
-import { $, $$, S, WAITING_STATUSES, ACTIVE_STATUSES, STATUS_META, STAGE_LABELS, api, runAction, refreshLive, esc, ago, myChannels, channelById } from "../api.js";
+import { $, $$, S, WAITING_STATUSES, ACTIVE_STATUSES, STATUS_META, STAGE_LABELS, api, runAction, refreshLive, esc, ago, myChannels, channelById, pushToFlowExtension } from "../api.js";
 
 const qState = { cid: 0, q: "" };
 
@@ -10,10 +10,11 @@ function cardHtml(v) {
   const isRun = ACTIVE_STATUSES.has(v.status);
   const isErr = v.status === "error";
   const isWait = WAITING_STATUSES.has(v.status);
+  const fw = v.meta?.flow_wait;
   return `<article class="k-card" data-vid="${v.id}">
     <div class="between" style="gap:6px">
       <span class="tiny">#${v.id} · ${esc(ch?.name || "")}</span>
-      <span class="badge ${stCls}">${esc(stLbl)}</span>
+      <span class="badge ${fw ? "primary" : stCls}">${fw ? `Flow ${fw.done ?? 0}/${fw.total ?? 0}` : esc(stLbl)}</span>
     </div>
     <div class="k-title">${esc(v.title || v.topic || "Chưa đặt tiêu đề")}</div>
     ${isRun ? `<div><div class="tiny" style="margin-bottom:4px">${esc(v.step || STAGE_LABELS[v.stage] || "Đang xử lý…")} (${pct}%)</div><div class="prog"><i style="width:${pct}%"></i></div></div>` : ""}
@@ -22,8 +23,9 @@ function cardHtml(v) {
     <div class="between" style="margin-top:2px">
       <span class="tiny">${ago(v.updated_at)}</span>
       <div class="row" style="gap:4px">
+        ${fw ? `<button class="btn small primary" data-flow-v="${v.id}">⚡ Flow</button>` : ""}
         ${isErr ? `<button class="btn small warn" data-retry="${v.id}">Thử lại</button>` : ""}
-        ${isWait && !isErr ? `<button class="btn small primary" data-open="${v.id}">Duyệt</button>` : `<button class="btn small" data-open="${v.id}">Mở</button>`}
+        ${isWait && !isErr && !fw ? `<button class="btn small primary" data-open="${v.id}">Duyệt</button>` : `<button class="btn small" data-open="${v.id}">Mở</button>`}
         ${(isRun || v.status === "queued") ? `<button class="btn small danger" data-cancel="${v.id}" title="Huỷ tác vụ">×</button>` : ""}
       </div>
     </div>
@@ -78,6 +80,21 @@ export function renderQueue(root, nav) {
       </section>`).join("");
 
     $$("[data-open]", host).forEach((b) => { b.onclick = (e) => { e.stopPropagation(); nav(`#/v/${b.dataset.open}`); }; });
+    $$("[data-flow-v]", host).forEach((b) => {
+      b.onclick = (e) => {
+        e.stopPropagation();
+        const vid = Number(b.dataset.flowV);
+        const v = (S.videos || []).find((x) => x.id === vid);
+        const fw = v?.meta?.flow_wait || {};
+        pushToFlowExtension({
+          cid: v?.channel_id || 0,
+          vid,
+          tab: fw.stage === "clips" ? "clips" : "scenes",
+          scene_index: Array.isArray(fw.missing) && fw.missing.length ? fw.missing[0] : 0,
+          auto_inject: true,
+        });
+      };
+    });
     $$(".k-card", host).forEach((c) => { c.onclick = (e) => { if (!e.target.closest("button")) nav(`#/v/${c.dataset.vid}`); }; });
     $$("[data-retry]", host).forEach((b) => {
       b.onclick = (e) => {

@@ -30,7 +30,7 @@ export const SETTING_GROUPS = [
       { key: "motion_graphics", label: "Đồ hoạ chuyển động (Hook, thẻ chương, số liệu)", type: "check", basic: true, kw: "motion graphics hyperframes chuyen dong the chuong" },
       { key: "edit_rhythm", label: "Nhịp dựng theo độ căng câu chuyện", type: "check", basic: false, kw: "nhip dung camera rhythm" },
       { key: "image_provider", label: "Nguồn vẽ ảnh", type: "select", basic: true, kw: "nguon anh comfyui flow api",
-        opts: [["", "Mặc định hệ thống"], ["comfyui", "ComfyUI (GPU máy này)"], ["flow", "Google Flow (Extension / Playwright)"], ["placeholder", "Giả lập (không GPU)"]] },
+        opts: [["", "Mặc định hệ thống"], ["comfyui", "ComfyUI (GPU máy này)"], ["flow", "Google Flow (Thủ công qua Chrome Extension)"], ["placeholder", "Giả lập (không GPU)"]] },
       { key: "flow_url", label: "Link dự án Google Flow (dùng cho Chrome Extension)", type: "text", wide: true, basic: true, kw: "google flow url project extension chrome" },
       { key: "ai_clips", label: "Số clip AI tối đa mỗi video (0 = tắt)", type: "number", basic: false, min: 0, max: 200, kw: "clip video ai flow wan" },
       { key: "style_prompt", label: "Prompt phong cách hình ảnh", type: "textarea", wide: true, basic: true, kw: "style prompt phong cach hinh anh" },

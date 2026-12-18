@@ -30,6 +30,14 @@
     <button class="btn ghost" id="btn-reload" title="Tải lại danh sách">↻</button>
   </section>
 
+  <section class="flow-bar" id="flow-bar" hidden>
+    <div class="flow-bar-row">
+      <span id="flow-prog-text">Ảnh cảnh: 0/0</span>
+      <button class="btn ok small" id="btn-continue">✓ Đủ ảnh — Dựng tiếp</button>
+    </div>
+    <div class="prog"><i id="flow-prog-fill" style="width:0%"></i></div>
+  </section>
+
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="cast">Nhân vật <span class="cnt" id="cnt-cast">0</span></button>
     <button class="tab" data-tab="scenes">Ảnh cảnh <span class="cnt" id="cnt-scenes">0</span></button>
@@ -42,12 +50,17 @@
       <button class="chip" data-f="missing">Chưa có</button>
       <button class="chip" data-f="done">Đã lưu</button>
     </div>
-    <button class="btn small" id="btn-scan-flow" title="Quét ảnh/video vừa tạo trên tab Google Flow">Quét kết quả Flow</button>
+    <div class="row" style="gap:4px">
+      <label class="auto-chk" title="Tự chuyển sang cảnh thiếu tiếp theo ngay sau khi bạn duyệt & đẩy kết quả về Xưởng">
+        <input type="checkbox" id="chk-auto-next" checked> Tự chuyển tiếp
+      </label>
+      <button class="btn small" id="btn-scan-flow" title="Quét ảnh/video vừa tạo trên tab Google Flow">Quét Flow</button>
+    </div>
   </div>
 
   <section class="flow-tray" id="flow-tray" hidden>
     <div class="tray-head">
-      <span>Kết quả đang hiện trên Google Flow</span>
+      <span id="tray-title">Chọn kết quả bạn duyệt trên Google Flow để đẩy về Xưởng</span>
       <button class="icon-btn" id="btn-close-tray">×</button>
     </div>
     <div class="tray-grid" id="tray-grid"></div>

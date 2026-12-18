@@ -1,5 +1,5 @@
 /* Unified 5-Zone Channel Workspace: Overview & Opportunity | Production & Smart Create | Cast & Flow | Multi-Platform | Searchable Settings */
-import { $, $$, S, STATUS_META, api, runAction, loadAll, refreshLive, esc, fmtNum, ago, langName, myChannels, channelById, videosOf, toast } from "../api.js";
+import { $, $$, S, STATUS_META, api, runAction, loadAll, refreshLive, esc, fmtNum, ago, langName, myChannels, channelById, videosOf, toast, pushToFlowExtension } from "../api.js";
 import { renderChannelSettings } from "./settings.js";
 
 const CH_TABS = [
@@ -392,9 +392,19 @@ async function renderCastFlow(pane, ch) {
         <div class="scene-body">
           <div class="between"><strong>${esc(c.name)}</strong><span class="badge ${front?.exists ? "ok" : "warn"}">${front?.exists ? "Đã có front" : "Chưa có"}</span></div>
           <div class="tiny">${esc(c.look || "Chưa có mô tả ngoại hình")}</div>
+          <div style="margin-top:auto;padding-top:6px"><button class="btn small primary" data-push-cast="${esc(c.slug)}">⚡ Đẩy sang Flow</button></div>
         </div>
       </article>`;
     }).join("");
+    $$("[data-push-cast]", grid).forEach((b) => {
+      b.onclick = () => pushToFlowExtension({
+        cid: ch.id,
+        tab: "cast",
+        slug: b.dataset.pushCast,
+        auto_inject: true,
+        flowUrl: ch.config?.flow_url || "",
+      });
+    });
   } catch (e) {
     $("#cast-grid", pane).innerHTML = `<div class="muted">Lỗi tải nhân vật: ${esc(e.message)}</div>`;
   }

@@ -2303,6 +2303,57 @@ def _place_refs(sb: dict, scenes: list[dict], proj: Path, cfg: dict, log, photos
     return out
 
 
+def _sync_sb_cast_for_ext(cid: int, sb: dict) -> None:
+    """Ensure any characters introduced in storyboard.json exist in the channel cast list for the Chrome Extension."""
+    existing = cast.load(cid)
+    have = {cast.slug(c.get("name") or "") for c in existing}
+    added = False
+    for raw in (sb.get("characters") or sb.get("cast") or []):
+        if isinstance(raw, dict):
+            name = str(raw.get("name") or "").strip()
+            look = str(raw.get("look") or raw.get("description") or raw.get("appearance") or "").strip()
+        else:
+            name, look = str(raw or "").strip(), ""
+        slug = cast.slug(name)
+        if name and slug and slug not in have:
+            existing.append({"name": name, "look": look})
+            have.add(slug)
+            added = True
+    if added:
+        cast.save(cid, existing)
+
+
+def _flow_ext_pause(vid: int, ch: dict, sb: dict, stage_name: str, missing: list[int], total: int, log) -> None:
+    """Stop cleanly at status='gate' so the owner draws/approves each prompt manually in Chrome Extension on Google Flow."""
+    v = db.get_video(vid) or {}
+    meta = dict(v.get("meta") or {})
+    meta["flow_wait"] = {
+        "stage": stage_name,
+        "missing": [int(i) for i in missing],
+        "total": int(total),
+        "done": max(0, int(total) - len(missing)),
+        "since": int(time.time()),
+    }
+    label = "clip" if stage_name == "clips" else "ảnh cảnh"
+    step_txt = f"Chờ vẽ thủ công trên Google Flow ({len(missing)}/{total} {label} qua Chrome Extension)"
+    db.update_video(vid, stage=stage_name, step=step_txt, meta=meta)
+    try:
+        from . import studio_api
+
+        studio_api.set_active_push(
+            cid=ch["id"],
+            vid=vid,
+            tab="clips" if stage_name == "clips" else "scenes",
+            scene_index=int(missing[0]) if missing else 0,
+            auto_inject=False,
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    log(f"Google Flow (Extension thủ công): còn {len(missing)}/{total} {label} cần bạn duyệt & tạo trên Flow. "
+        f"Bấm 'Vẽ trên Flow (Extension)' trong app để nạp từng cảnh, xong bấm 'Đủ ảnh/clip — Dựng tiếp'.")
+    raise gates.GateStop(step_txt)
+
+
 def make_thumb_bg(ch: dict, sb: dict, bg: Path, img_backend: str | None = None, log=print) -> None:
     """The thumbnail picture, drawn from the cast's portraits when the channel keeps faces."""
     cfg = ch["config"]
@@ -2312,6 +2363,28 @@ def make_thumb_bg(ch: dict, sb: dict, bg: Path, img_backend: str | None = None, 
     want = list(sb.get("thumbnail_cast") or [])
     if cfg.get("thumb_face") and cfg["thumb_face"] not in want:   # the channel's face on every thumbnail
         want.insert(0, cfg["thumb_face"])
+    if flowdraw.manual_ext(cfg):
+        # Manual Chrome Extension mode: NEVER invoke Playwright. Reuse the best Flow-drawn scene image (or dark fallback).
+        from PIL import Image, ImageDraw, ImageOps
+
+        imgs_dir = bg.parent / "images"
+        pick = None
+        if imgs_dir.is_dir():
+            for cand in sorted(imgs_dir.glob("scene_*.png")):
+                pick = cand
+                break
+        if pick and pick.exists():
+            with Image.open(pick) as im:
+                ImageOps.fit(im.convert("RGB"), (tw, th), method=Image.Resampling.LANCZOS).save(bg, "PNG")
+        else:
+            canvas = Image.new("RGB", (tw, th), (15, 21, 34))
+            dr = ImageDraw.Draw(canvas)
+            for y in range(th):
+                t = y / max(1, th - 1)
+                dr.line([(0, y), (tw, y)], fill=(int(15 + 20 * t), int(21 + 26 * t), int(34 + 44 * t)))
+            canvas.save(bg, "PNG")
+        log("Thumbnail dùng ảnh nền từ bộ ảnh Google Flow đã duyệt (bạn có thể đổi ảnh nền trực tiếp ở tab Duyệt & Đăng).")
+        return
     if flowdraw.on(cfg) and ch.get("id"):
         # a Flow channel's film is drawn from its character sheets on Flow: the thumbnail too, so its faces are the
         # film's own (the ComfyUI portraits below drew strangers for Rơm Vàng; Antigravity review 2026-12-17)
@@ -3835,32 +3908,54 @@ def run_pipeline(vid: int) -> None:
             prep = _sets_prep(ch, sb, log, vid)
         if prep is not None and not _sets_take(prep, sb, vid, log):
             use_sets = False
-    if use_sets and flowdraw.on(cfg):
-        # the Flow way (owner, 2026-12-13): the characters' and places' pictures drawn on Flow by the Playwright tool,
-        # the owner approves them, and the clips are made on Flow from them - no scene pictures here, no Claude
+    if flowdraw.manual_ext(cfg):
+        # Manual Chrome Extension Flow workflow (owner, 2026-12-18):
+        # 1. Render 0-credit explainer graphic stills automatically first so they don't wait on Google Flow.
+        if cfg.get("explainer_graphics"):
+            from .pipeline import motion
+
+            for i, sc in enumerate(scenes):
+                if sc.get("graphic") and not scene_files(vid, i)[1].exists():
+                    motion.render_still_preview(sc["graphic"], scene_files(vid, i)[1], w, h, cfg.get("language") or "en", log)
+        # 2. Register any new storyboard characters into channel cast for the Extension's "Nhân vật" tab.
+        _sync_sb_cast_for_ext(ch["id"], sb)
+        # 3. Stop cleanly at status='gate' until all scene images are uploaded via Extension (or confirmed done).
+        missing_imgs = [i for i in range(n) if not scene_files(vid, i)[1].exists()]
+        v_meta = dict((db.get_video(vid) or {}).get("meta") or {})
+        if missing_imgs and not v_meta.get("flow_images_done"):
+            _flow_ext_pause(vid, ch, sb, "images", missing_imgs, n, log)
+        if (v_meta.get("flow_wait") or {}).get("stage") == "images":
+            v_meta.pop("flow_wait", None)
+            db.update_video(vid, meta=v_meta)
+        steps.done(vid, "images")
+        db.update_video(vid, progress=0.65)
+    elif use_sets and flowdraw.on(cfg):
+        # Legacy Playwright Flow path (only when flow_auto_playwright=True)
         _sets_gates(vid, ch, sb, log, False)
         steps.done(vid, "images")
         log("Ảnh mẫu nhân vật và địa điểm đã duyệt. Bước tiếp theo: clip trên Flow (báo số credit và chờ bạn đồng ý trước).")
         raise gates.GateStop("Ảnh mẫu đã duyệt: chờ làm clip trên Flow.")
-    if use_sets:
+    if not flowdraw.manual_ext(cfg) and use_sets:
         _board_gate(vid, ch, sb, log)   # the owner reads the storyboard before anything is drawn
         _sets_gates(vid, ch, sb, log, qa)
     # FLUX 3 Klein draws the blocked scenes from its own layout boxes (sets.scene_boxes): on the rented 4090 it gave the
     # right number of people, where and how big the director put them, where words alone added people (Tập 4 trial,
     # 2026-12-07). Other models keep the references and words (scene_refs)
     boxes = use_sets and str(config.get("image_workflow") or "").startswith("flux3_klein")
-    if use_sets:
-        # every scene's 3D layout in one Blender run (blockout.py); the 3D way (rig) builds its own, people posed in it
-        if boxes and config.get("blockout_refs") and not rig3d:
-            try:
-                k = blockout.prepare(sb, *images.size_for(cfg.get("format") or "16:9"))
-                if k:
-                    log(f"Dựng bối cảnh 3D (Blender) cho {k} cảnh: mỗi cảnh vẽ theo đúng góc máy của nó.")
-            except Exception as e:  # noqa: BLE001 - drawn from the plate and the boxes as before
-                log(f"Chưa dựng được bối cảnh 3D ({str(e)[:120]}); vẽ theo ảnh nền và khung như cũ.")
-        stale_pictures(vid, ch, cfg, sb, boxes, log, recheck=(lambda i, f: script.check_image_scored(
-            f, _seen_as(sb, scenes[i]), script.period_note(sb, _asks(sb, scenes[i])))[0]) if qa else None)
-    faces = _portraits(ch, sb, scenes, img_backend, log) if not use_sets and any(not scene_files(vid, i)[1].exists() for i in range(n)) else {}
+    faces = {}
+    if not flowdraw.manual_ext(cfg):
+        if use_sets:
+            # every scene's 3D layout in one Blender run (blockout.py); the 3D way (rig) builds its own, people posed in it
+            if boxes and config.get("blockout_refs") and not rig3d:
+                try:
+                    k = blockout.prepare(sb, *images.size_for(cfg.get("format") or "16:9"))
+                    if k:
+                        log(f"Dựng bối cảnh 3D (Blender) cho {k} cảnh: mỗi cảnh vẽ theo đúng góc máy của nó.")
+                except Exception as e:  # noqa: BLE001 - drawn from the plate and the boxes as before
+                    log(f"Chưa dựng được bối cảnh 3D ({str(e)[:120]}); vẽ theo ảnh nền và khung như cũ.")
+            stale_pictures(vid, ch, cfg, sb, boxes, log, recheck=(lambda i, f: script.check_image_scored(
+                f, _seen_as(sb, scenes[i]), script.period_note(sb, _asks(sb, scenes[i])))[0]) if qa else None)
+        faces = _portraits(ch, sb, scenes, img_backend, log) if not use_sets and any(not scene_files(vid, i)[1].exists() for i in range(n)) else {}
     # Reference portraits (the costly model) only for close shots of recurring characters, a few per video;
     # storyboards from before shot planning keep the old rule (every scene with a known face).
     planned = any(sc.get("shot") for sc in scenes)
@@ -3869,7 +3964,7 @@ def run_pipeline(vid: int) -> None:
     face_shots = ("close", "medium") if local_faces else ("close",)
     # on this machine (free): a full-length picture of each character for the wider shots, and a picture of each place
     # the story comes back to; every scene there is drawn from them (switch: "scene_refs" in the channel's settings)
-    sheets = not use_sets and local_faces and cfg.get("scene_refs") is not False and any(not scene_files(vid, i)[1].exists() for i in range(n))
+    sheets = (not flowdraw.manual_ext(cfg)) and (not use_sets) and local_faces and cfg.get("scene_refs") is not False and any(not scene_files(vid, i)[1].exists() for i in range(n))
     if sheets and img_backend != "comfyui":
         from .setup import comfy
 
@@ -4031,7 +4126,7 @@ def run_pipeline(vid: int) -> None:
         for i, sc in enumerate(scenes):
             if sc.get("graphic") and not scene_files(vid, i)[1].exists():
                 motion.render_still_preview(sc["graphic"], scene_files(vid, i)[1], w, h, cfg.get("language") or "en", log)
-    todo = [i for i in range(n) if not scene_files(vid, i)[1].exists()]
+    todo = [] if flowdraw.manual_ext(cfg) else [i for i in range(n) if not scene_files(vid, i)[1].exists()]
     if qa and todo and cfg.get("brief_review", True) is not False:
         # every picture's words read against the story before any is drawn (preflight.py): a fault found here is a
         # picture not drawn twice (the owner, Tập 4: 7 $ of a rented GPU spent on pictures drawn again and again)
@@ -4044,28 +4139,29 @@ def run_pipeline(vid: int) -> None:
         path = scene_files(vid, i)[1]
         path.with_suffix(".review").write_text(str(path.stat().st_mtime_ns), encoding="ascii")
 
-    qa = draw_pipelined(
-        todo, lambda i: scene_files(vid, i)[1], lambda i: brief(i, scenes[i]), paint,
-        (lambda i, f: script.check_image_scored(f, _seen_as(sb, scenes[i]), script.period_note(sb, _asks(sb, scenes[i])))) if qa else None,   # (with what was learned so far)
-        1 + (int(config.get("image_qa_retries") or 0) if qa else 0), log,
-        lambda k: db.update_video(vid, progress=0.30 + 0.35 * min(1.0, (n - len(todo) + k) / n), step=f"Vẽ ảnh: xong {min(n, n - len(todo) + k)}/{n} cảnh"), lambda: _check(vid), repair=repair,
-        # on a rented card (paid by the hour) four pictures are checked at a time, so it waits less for the AI
-        ahead=int(config.get("image_qa_parallel") or (4 if config.rented() else 2)),
-        budget=max(1800.0, len(todo) * float(config.get("image_sec_per_scene") or 110)),
-        over=lambda left: db.notify(vid, "warn", f"Vẽ ảnh chậm hơn dự tính: {left} cảnh còn lại không vẽ lại nữa để video kịp xong."),
-        rejected=learner.add if learner else None, kept=hold_image,
-        # a fault is mended in the picture itself only by a local model that reads pictures (see repair): otherwise the log
-        # said "sửa chỗ sai" while the picture was in fact drawn again from nothing
-        can_repair=lambda: cfg.get("face_provider") == "comfyui" and images.comfy_takes_refs(), ledger=ledger if qa else None,
-        zoom=(lambda i, best_, _p: zoom_in(scenes[i], best_, lambda f, v: script.check_image_scored(
-            f, _seen_as(sb, v), script.period_note(sb, _asks(sb, scenes[i]))), (w, h))) if qa and config.get("zoom_redraws") is not False else None)
-    for i in range(n):  # anything a failure left without a picture (should not happen): drawn the plain way
-        if not scene_files(vid, i)[1].exists():
-            _check(vid)
-            draw(i, scenes[i], scene_files(vid, i)[1])
+    if not flowdraw.manual_ext(cfg):
+        qa = draw_pipelined(
+            todo, lambda i: scene_files(vid, i)[1], lambda i: brief(i, scenes[i]), paint,
+            (lambda i, f: script.check_image_scored(f, _seen_as(sb, scenes[i]), script.period_note(sb, _asks(sb, scenes[i])))) if qa else None,   # (with what was learned so far)
+            1 + (int(config.get("image_qa_retries") or 0) if qa else 0), log,
+            lambda k: db.update_video(vid, progress=0.30 + 0.35 * min(1.0, (n - len(todo) + k) / n), step=f"Vẽ ảnh: xong {min(n, n - len(todo) + k)}/{n} cảnh"), lambda: _check(vid), repair=repair,
+            # on a rented card (paid by the hour) four pictures are checked at a time, so it waits less for the AI
+            ahead=int(config.get("image_qa_parallel") or (4 if config.rented() else 2)),
+            budget=max(1800.0, len(todo) * float(config.get("image_sec_per_scene") or 110)),
+            over=lambda left: db.notify(vid, "warn", f"Vẽ ảnh chậm hơn dự tính: {left} cảnh còn lại không vẽ lại nữa để video kịp xong."),
+            rejected=learner.add if learner else None, kept=hold_image,
+            # a fault is mended in the picture itself only by a local model that reads pictures (see repair): otherwise the log
+            # said "sửa chỗ sai" while the picture was in fact drawn again from nothing
+            can_repair=lambda: cfg.get("face_provider") == "comfyui" and images.comfy_takes_refs(), ledger=ledger if qa else None,
+            zoom=(lambda i, best_, _p: zoom_in(scenes[i], best_, lambda f, v: script.check_image_scored(
+                f, _seen_as(sb, v), script.period_note(sb, _asks(sb, scenes[i]))), (w, h))) if qa and config.get("zoom_redraws") is not False else None)
+        for i in range(n):  # anything a failure left without a picture (should not happen): drawn the plain way
+            if not scene_files(vid, i)[1].exists():
+                _check(vid)
+                draw(i, scenes[i], scene_files(vid, i)[1])
     # the second camera position of the tensest scenes (the edit's rhythm): drawn the same way, checked the same way,
     # for the scenes long enough to hold two pictures; one that cannot be drawn leaves its scene with one picture
-    alt = [] if rig3d else alt_scenes(vid, scenes)
+    alt = [] if (rig3d or flowdraw.manual_ext(cfg)) else alt_scenes(vid, scenes)
     for i in alt:
         alt_file(vid, i).unlink(missing_ok=True)   # one drawn for other words
     if alt and img_backend != "placeholder":
@@ -4100,7 +4196,7 @@ def run_pipeline(vid: int) -> None:
 
     # 3a. Continuity pass: every picture at once, which a one-image check cannot judge (the same boy thin in
     # one scene and plump in the next, the wrong headcount). Redraw the worst few once.
-    if qa and img_backend != "placeholder" and not sb.get("continuity_checked") and n > 3 and not rig3d:
+    if qa and img_backend != "placeholder" and not flowdraw.manual_ext(cfg) and not sb.get("continuity_checked") and n > 3 and not rig3d:
         try:
             sheets = images.contact_sheets([scene_files(vid, i)[1] for i in range(n)], proj / "sheets")
             redo = script.critique_sheets(sheets, scenes, sb.get("cast") or [], limit=int(config.get("continuity_redraws") or 0), period=script.period_note(sb))
@@ -4120,7 +4216,7 @@ def run_pipeline(vid: int) -> None:
 
     if pictures_only(db.get_video(vid)):   # drawn on the lent machines and stopped here: the rest waits for the owner
         _pictures_stop(vid)
-    if gates.on(cfg):   # the owner's third stop: the pictures (the voices are not reviewed)
+    if gates.on(cfg) and not flowdraw.manual_ext(cfg):   # the owner's third stop: the pictures (the voices are not reviewed)
         _pictures_gate(vid, ch, sb, log, idle=_idle_work(vid, ch, sb, log))
     if defer_voice:   # what the waits left of the voices
         read_voices(late=True)
@@ -4158,6 +4254,13 @@ def run_pipeline(vid: int) -> None:
         else:
             wanted = wanted[:cap]
     todo_clips = [i for i in wanted if not clip_file(vid, i).exists()]
+    if todo_clips and flowdraw.manual_ext(cfg):
+        v_meta = dict((db.get_video(vid) or {}).get("meta") or {})
+        if not v_meta.get("flow_clips_done"):
+            _flow_ext_pause(vid, ch, sb, "clips", todo_clips, len(wanted), log)
+        if (v_meta.get("flow_wait") or {}).get("stage") == "clips":
+            v_meta.pop("flow_wait", None)
+            db.update_video(vid, meta=v_meta)
     if rig3d and todo_clips:   # the step panel's parts: moving and speaking clips, counted
         rig.clip_plan(proj / "rig", sb, wanted, lambda i: clip_file(vid, i).exists())
     if todo_clips and img_backend == "comfyui":  # AI clips (Wan) only run on local ComfyUI
@@ -4743,7 +4846,7 @@ def _thumbnail(vid: int, ch: dict, cfg: dict, sb: dict, proj: Path, img_backend:
     thumb = proj / "thumbnail.jpg"
     # a long video: three thumbnails of different kinds, judged at phone size; the best one is used and the other two
     # wait on the portal for a Test & Compare (the single-thumbnail way below when that cannot be done)
-    if not thumb.exists() and cfg["format"] != "short" and cfg.get("marketing", True) and script.has_key() and img_backend != "placeholder":
+    if not thumb.exists() and not flowdraw.manual_ext(cfg) and cfg["format"] != "short" and cfg.get("marketing", True) and script.has_key() and img_backend != "placeholder":
         try:
             recent = [x["meta"].get("thumb_kind") for x in db.list_videos(ch["id"]) if x["id"] != vid and x["meta"].get("thumb_kind")][-3:]
             if make_thumbnail_set(ch, sb, proj, img_backend, log, recent):

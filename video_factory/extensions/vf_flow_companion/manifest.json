@@ -6,6 +6,8 @@
   "permissions": ["sidePanel", "activeTab", "scripting", "storage"],
   "host_permissions": [
     "https://labs.google/*",
+    "https://*.googleusercontent.com/*",
+    "https://*.googleapis.com/*",
     "http://127.0.0.1/*",
     "http://localhost/*"
   ],

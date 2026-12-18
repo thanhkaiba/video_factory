@@ -1,5 +1,5 @@
 /* Video Detail Workspace: Review & Publish | Script | Scenes & Google Flow | Logs */
-import { $, $$, S, STATUS_META, STAGE_LABELS, ACTIVE_STATUSES, api, runAction, loadAll, refreshLive, esc, ago, channelById, myChannels, langName, toast } from "../api.js";
+import { $, $$, S, STATUS_META, STAGE_LABELS, ACTIVE_STATUSES, api, runAction, loadAll, refreshLive, esc, ago, channelById, myChannels, langName, toast, pushToFlowExtension } from "../api.js";
 
 const V_TABS = [
   ["review", "Duyệt & Đăng"],
@@ -23,11 +23,13 @@ export async function renderVideoView(root, vid, tab, nav) {
   const [stLbl, stCls] = STATUS_META[v.status] || [v.status, ""];
   const isRun = ACTIVE_STATUSES.has(v.status);
   const pct = Math.max(0, Math.min(100, Math.round((v.progress || 0) * 100)));
-  const defaultTab = v.status === "script_review" ? "script" : "review";
+  const flowWait = v.meta?.flow_wait || null;
+  const defaultTab = v.status === "script_review" ? "script" : flowWait ? "scenes" : "review";
   const activeTab = V_TABS.some(([k]) => k === tab) ? tab : defaultTab;
   const flowUrl = ch?.config?.flow_url || "https://labs.google/fx/tools/flow";
 
   const quickBtn = (() => {
+    if (flowWait) return '<button class="btn primary" id="v-open-flow-ext">⚡ Vẽ trên Flow (Extension)</button>';
     if (v.status === "script_review") return '<button class="btn primary" data-act="approve_script">✓ Duyệt kịch bản & Chạy tiếp</button>';
     if (v.status === "refs") return '<button class="btn primary" data-act="refs_done">✓ Xác nhận ảnh mẫu</button>';
     if (v.status === "music") return '<button class="btn primary" data-act="music_ok">✓ Duyệt nhạc & Dựng tiếp</button>';
@@ -49,12 +51,25 @@ export async function renderVideoView(root, vid, tab, nav) {
       </div>
       <div class="row" style="gap:6px">
         ${quickBtn}
-        <a class="btn small" href="${esc(flowUrl)}" target="_blank" rel="noopener" title="Mở Google Flow dùng kèm Chrome Extension">⚡ Google Flow ↗</a>
+        ${!flowWait ? `<button class="btn small" id="v-open-flow-ext" title="Đẩy video này sang Google Flow + Chrome Extension">⚡ Đẩy sang Flow ↗</button>` : ""}
         <a class="btn small" href="/timeline/${v.id}" target="_blank" rel="noopener">🎞 Timeline ↗</a>
         <button class="btn small" id="v-clone-open">🌐 Nhân bản</button>
         ${!isRun ? '<button class="btn small danger" id="v-del" title="Xoá video">Xoá</button>' : ""}
       </div>
     </div>
+
+    ${flowWait ? `<div class="card" style="margin-bottom:14px;border-color:rgba(99,102,241,.55);background:linear-gradient(90deg,rgba(99,102,241,.14),rgba(56,189,248,.06))">
+      <div class="between">
+        <div>
+          <div style="font-weight:700;margin-bottom:4px">🎨 Đang chờ bạn vẽ thủ công trên Google Flow qua Chrome Extension</div>
+          <div class="muted">Bước <b>${flowWait.stage === "clips" ? "Clip Video" : "Ảnh cảnh"}</b> · Đã xong <b>${flowWait.done ?? 0}/${flowWait.total ?? 0}</b> · Còn thiếu <b>${(flowWait.missing || []).length}</b> mục. Extension sẽ tự nạp prompt + ảnh mẫu vào Flow và lấy kết quả bạn duyệt đẩy ngược về đây.</div>
+        </div>
+        <div class="row" style="gap:8px">
+          <button class="btn primary" id="v-flow-push-next">⚡ Mở Flow & Nạp mục tiếp theo</button>
+          <button class="btn ok" id="v-flow-continue">✓ Đủ ${flowWait.stage === "clips" ? "clip" : "ảnh"} — Dựng tiếp</button>
+        </div>
+      </div>
+    </div>` : ""}
 
     ${isRun ? `<div class="card" style="margin-bottom:14px;padding:12px 16px">
       <div class="between" style="margin-bottom:6px">
@@ -76,6 +91,27 @@ export async function renderVideoView(root, vid, tab, nav) {
   `;
 
   $("#v-ch-back", root).onclick = () => nav(`#/c/${v.channel_id}/videos`);
+  const openFlowExt = () => pushToFlowExtension({
+    cid: v.channel_id,
+    vid: v.id,
+    tab: flowWait?.stage === "clips" ? "clips" : "scenes",
+    scene_index: Array.isArray(flowWait?.missing) && flowWait.missing.length ? flowWait.missing[0] : 0,
+    auto_inject: true,
+    flowUrl,
+  });
+  $("#v-open-flow-ext", root)?.addEventListener("click", openFlowExt);
+  $("#v-flow-push-next", root)?.addEventListener("click", openFlowExt);
+  $("#v-flow-continue", root)?.addEventListener("click", async () => {
+    const stage = flowWait?.stage || "images";
+    const left = (flowWait?.missing || []).length;
+    let force = false;
+    if (left > 0) {
+      if (!confirm(`Vẫn còn ${left} mục chưa có file từ Flow. Bạn có chắc muốn bỏ qua các mục thiếu để dựng tiếp luôn không?`)) return;
+      force = true;
+    }
+    const r = await runAction(() => api(`/api/ext/videos/${v.id}/continue`, "POST", { stage, force }), "Đã cho Xưởng dựng tiếp video!");
+    if (r) { await refreshLive(); renderVideoView(root, v.id, "review", nav); }
+  });
   $$("#v-tabs .tab-btn", root).forEach((b) => {
     b.onclick = () => nav(`#/v/${v.id}/${b.dataset.tab}`);
   });
@@ -404,7 +440,10 @@ async function renderScenesTab(host, v, ch, flowUrl) {
 
               <div class="between">
                 <span class="tiny">${it.cast?.length ? "Nhân vật: " + esc(it.cast.join(", ")) : ""}</span>
-                <button class="btn small primary" data-save-p="${it.index}" data-clip-id="${esc(cl?.id || "")}">Lưu prompt</button>
+                <div class="row" style="gap:6px">
+                  <button class="btn small" data-push-sc="${it.index}" title="Đẩy cảnh này sang Google Flow + Chrome Extension">⚡ Đẩy sang Flow</button>
+                  <button class="btn small primary" data-save-p="${it.index}" data-clip-id="${esc(cl?.id || "")}">Lưu prompt</button>
+                </div>
               </div>
             </div>
           </article>
@@ -414,6 +453,16 @@ async function renderScenesTab(host, v, ch, flowUrl) {
     `;
 
     $$("[data-sf]", host).forEach((b) => { b.onclick = () => { filter = b.dataset.sf; draw(); }; });
+    $$("[data-push-sc]", host).forEach((b) => {
+      b.onclick = () => pushToFlowExtension({
+        cid: v.channel_id,
+        vid: v.id,
+        tab: "scenes",
+        scene_index: Number(b.dataset.pushSc),
+        auto_inject: true,
+        flowUrl,
+      });
+    });
     $$("[data-copy-p]", host).forEach((b) => {
       b.onclick = async () => {
         const el = $(`#p-${b.dataset.copyP}`, host);

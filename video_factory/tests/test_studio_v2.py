@@ -335,6 +335,103 @@ class TestStudioV2Logic(unittest.TestCase):
         self.assertTrue(res_clip["ok"])
         self.assertTrue(self.jobs.clip_file(vid, 0).exists())
 
+        # Save cast prompt directly on channel (works even when vid == 0)
+        res_cp = self.api.ext_update_cast_prompt(cid, {"slug": slug, "prompt": "noir detective in rain, updated coat"})
+        self.assertTrue(res_cp["ok"])
+        self.assertEqual(cast.load(cid)[0]["look"], "noir detective in rain, updated coat")
+
+        # Upload thumbnail directly from Flow
+        res_th = _run_coro(self.api.ext_upload_result(
+            kind="thumbnail",
+            cid=cid,
+            vid=vid,
+            slug="",
+            view="front",
+            scene_index=-1,
+            clip_id="",
+            data_url=f"data:image/png;base64,{b64}",
+            file=None,
+        ))
+        self.assertTrue(res_th["ok"])
+        self.assertTrue((self.jobs.project_dir(vid) / "thumb_bg.png").exists())
+
+    def test_flow_manual_ext_pause_push_and_continue(self):
+        from unittest import mock
+        from app import flowdraw, gates
+
+        self.assertTrue(flowdraw.manual_ext({"image_provider": "flow"}))
+        self.assertFalse(flowdraw.manual_ext({"image_provider": "flow", "flow_auto_playwright": True}))
+        self.assertFalse(flowdraw.manual_ext({"image_provider": "comfyui"}))
+
+        cid = self.db.save_channel(None, "Flow Manual Film", {
+            "language": "en",
+            "content_type": "story",
+            "format": "long",
+            "image_provider": "flow",
+            "flow_url": "https://labs.google/fx/tools/flow/project/test",
+        })
+        vid = self.db.create_video(cid, "Noir Ep 1")
+        sb = {
+            "title": "Noir Ep 1",
+            "characters": [{"name": "Lan", "look": "young detective"}],
+            "scenes": [
+                {"narration": "Scene 1", "image_prompt": "rainy street"},
+                {"narration": "Scene 2", "image_prompt": "neon cafe"},
+            ],
+        }
+        self.jobs.save_storyboard(vid, sb)
+        ch = self.db.get_channel(cid)
+
+        # 1. Pipeline pauses cleanly at GateStop and sets active push pointer
+        with self.assertRaises(gates.GateStop):
+            self.jobs._flow_ext_pause(vid, ch, sb, "images", [0, 1], 2, lambda m: None)
+
+        v = self.db.get_video(vid)
+        self.assertEqual(v["meta"]["flow_wait"]["stage"], "images")
+        self.assertEqual(v["meta"]["flow_wait"]["missing"], [0, 1])
+
+        active = self.api.ext_get_active()
+        self.assertEqual(active["vid"], vid)
+        self.assertEqual(active["scene_index"], 0)
+
+        # 2. App explicitly pushes Scene 2 -> Extension sees new nonce + auto_inject=True
+        pushed = self.api.ext_set_active({"cid": cid, "vid": vid, "tab": "scenes", "scene_index": 1, "auto_inject": True})
+        self.assertGreater(pushed["nonce"], 0)
+        self.assertEqual(self.api.ext_get_active()["scene_index"], 1)
+
+        # 3. Uploading Scene 0 live-updates flow_wait progress (1/2)
+        b64 = base64.b64encode(_png_bytes()).decode("ascii")
+        _run_coro(self.api.ext_upload_result(
+            kind="scene", cid=cid, vid=vid, slug="", view="front",
+            scene_index=0, clip_id="", data_url=f"data:image/png;base64,{b64}", file=None,
+        ))
+        fw = self.db.get_video(vid)["meta"]["flow_wait"]
+        self.assertEqual(fw["done"], 1)
+        self.assertEqual(fw["missing"], [1])
+
+        # 4. Continue without force rejects while Scene 1 is missing
+        with self.assertRaises(Exception):
+            self.api.ext_continue_video(vid, {"stage": "images", "force": False})
+
+        # 5. Upload Scene 1 -> continue succeeds, clears flow_wait, sets flow_images_done and enqueues
+        _run_coro(self.api.ext_upload_result(
+            kind="scene", cid=cid, vid=vid, slug="", view="front",
+            scene_index=1, clip_id="", data_url=f"data:image/png;base64,{b64}", file=None,
+        ))
+        with mock.patch.object(self.jobs, "enqueue") as enq:
+            res = self.api.ext_continue_video(vid, {"stage": "images"})
+            self.assertTrue(res["ok"])
+            enq.assert_called_once_with(vid)
+        v_after = self.db.get_video(vid)
+        self.assertTrue(v_after["meta"].get("flow_images_done"))
+        self.assertNotIn("flow_wait", v_after["meta"])
+
+        # 6. Thumbnail in manual Flow mode NEVER invokes Playwright flowdraw.draw
+        bg = self.jobs.project_dir(vid) / "thumb_bg_manual.png"
+        with mock.patch.object(flowdraw, "draw", side_effect=AssertionError("Playwright must not run!")):
+            self.jobs.make_thumb_bg(ch, sb, bg, img_backend="flow", log=lambda m: None)
+        self.assertTrue(bg.exists())
+
     def test_chrome_extension_bundle_valid(self):
         ext_dir = ROOT / "extensions" / "vf_flow_companion"
         manifest = json.loads((ext_dir / "manifest.json").read_text(encoding="utf-8"))

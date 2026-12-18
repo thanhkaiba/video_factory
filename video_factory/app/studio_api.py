@@ -567,12 +567,168 @@ def ext_video_items(vid: int):
                 "refs": [{"label": f"Cảnh {i + 1}", "url": f"/api/ext/file?path={img_f}"}] if img_f.exists() else [],
             })
 
+    meta = v.get("meta") or {}
+    scenes_done = sum(1 for s in scenes_out if s["has_image"] or s["has_graphic"])
+    clips_done = sum(1 for c in clips_out if c["has_clip"])
+    cast_done = sum(1 for c in cast_items if (c.get("views") or {}).get("front", {}).get("exists"))
     return {
-        "video": {"id": vid, "channel_id": cid, "title": v.get("title") or v.get("topic") or "", "flow_url": cfg.get("flow_url") or ""},
+        "video": {
+            "id": vid,
+            "channel_id": cid,
+            "title": v.get("title") or v.get("topic") or "",
+            "status": v.get("status") or "",
+            "flow_url": cfg.get("flow_url") or "",
+            "flow_wait": meta.get("flow_wait"),
+        },
+        "summary": {
+            "scenes_done": scenes_done,
+            "scenes_total": len(scenes_out),
+            "clips_done": clips_done,
+            "clips_total": len(clips_out),
+            "cast_done": cast_done,
+            "cast_total": len(cast_items),
+            "all_images_ready": len(scenes_out) > 0 and scenes_done >= len(scenes_out),
+            "all_clips_ready": len(clips_out) == 0 or clips_done >= len(clips_out),
+        },
         "cast": cast_items,
         "scenes": scenes_out,
         "clips": clips_out,
     }
+
+
+_ACTIVE_PUSH: dict = {"nonce": 0}
+
+
+def set_active_push(
+    cid: int = 0,
+    vid: int = 0,
+    tab: str = "scenes",
+    scene_index: int = -1,
+    slug: str = "",
+    clip_id: str = "",
+    auto_inject: bool = False,
+) -> dict:
+    """Record the latest item pushed from Video Factory (or pipeline pause) so the Chrome Extension jumps right to it."""
+    global _ACTIVE_PUSH
+    _ACTIVE_PUSH = {
+        "nonce": int(time.time() * 1000),
+        "ts": int(time.time()),
+        "cid": int(cid or 0),
+        "vid": int(vid or 0),
+        "tab": tab if tab in ("cast", "scenes", "clips") else "scenes",
+        "scene_index": int(scene_index if scene_index is not None else -1),
+        "slug": str(slug or ""),
+        "clip_id": str(clip_id or ""),
+        "auto_inject": bool(auto_inject),
+    }
+    return dict(_ACTIVE_PUSH)
+
+
+@router.get("/api/ext/active")
+def ext_get_active():
+    return dict(_ACTIVE_PUSH)
+
+
+@router.post("/api/ext/active")
+def ext_set_active(body: dict):
+    return set_active_push(
+        cid=int(body.get("cid") or 0),
+        vid=int(body.get("vid") or 0),
+        tab=str(body.get("tab") or "scenes"),
+        scene_index=int(body.get("scene_index") if body.get("scene_index") is not None else -1),
+        slug=str(body.get("slug") or ""),
+        clip_id=str(body.get("clip_id") or ""),
+        auto_inject=bool(body.get("auto_inject", True)),
+    )
+
+
+@router.post("/api/ext/channels/{cid}/cast/prompt")
+def ext_update_cast_prompt(cid: int, body: dict):
+    """Save a human-edited character description directly on the channel even before any video exists."""
+    slug = str(body.get("slug") or "")
+    prompt = str(body.get("prompt") or "").strip()
+    if not prompt:
+        raise HTTPException(400, "Mô tả nhân vật không được để trống.")
+    items = cast.load(cid)
+    who = next((c for c in items if cast.slug(c["name"]) == slug), None)
+    if not who:
+        raise HTTPException(404, "Không tìm thấy nhân vật.")
+    who["look"] = prompt
+    cast.save(cid, items)
+    return {"ok": True}
+
+
+@router.post("/api/ext/videos/{vid}/continue")
+def ext_continue_video(vid: int, body: dict | None = None):
+    """Owner finished drawing/approving Flow images or clips via Chrome Extension -> resume video pipeline."""
+    v = db.get_video(vid)
+    if not v:
+        raise HTTPException(404, "Không tìm thấy video.")
+    meta = dict(v.get("meta") or {})
+    fw = meta.get("flow_wait") or {}
+    stage = str((body or {}).get("stage") or fw.get("stage") or "images")
+    force = bool((body or {}).get("force"))
+    sb = jobs.load_storyboard(vid) or {}
+    scenes = sb.get("scenes") or []
+
+    if stage == "images":
+        missing = [i for i in range(len(scenes)) if not jobs.scene_files(vid, i)[1].exists()]
+        if missing and not force:
+            nums = ", ".join(str(i + 1) for i in missing[:8]) + ("…" if len(missing) > 8 else "")
+            raise HTTPException(400, f"Còn {len(missing)} cảnh chưa có ảnh (Cảnh {nums}). Hãy lưu đủ ảnh hoặc xác nhận bỏ qua cảnh thiếu.")
+        if missing and force:
+            # Fill skipped scenes with nearest existing scene image (or dark frame) so FFmpeg render never fails
+            existing = [jobs.scene_files(vid, i)[1] for i in range(len(scenes)) if jobs.scene_files(vid, i)[1].exists()]
+            if existing:
+                for i in missing:
+                    _, dst = jobs.scene_files(vid, i)
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    dst.write_bytes(existing[0].read_bytes())
+        meta["flow_images_done"] = True
+        if (meta.get("flow_wait") or {}).get("stage") == "images":
+            meta.pop("flow_wait", None)
+        db.update_video(vid, meta=meta, error="")
+        db.log(vid, "Đã xác nhận đủ ảnh Google Flow từ Chrome Extension → tiếp tục dựng video.")
+        jobs.enqueue(vid)
+        return {"ok": True, "stage": "images", "resumed": True}
+
+    if stage == "clips":
+        meta["flow_clips_done"] = True
+        if (meta.get("flow_wait") or {}).get("stage") == "clips":
+            meta.pop("flow_wait", None)
+        db.update_video(vid, meta=meta, error="")
+        db.log(vid, "Đã xác nhận xong clip Google Flow từ Chrome Extension → tiếp tục dựng video.")
+        jobs.enqueue(vid)
+        return {"ok": True, "stage": "clips", "resumed": True}
+
+    raise HTTPException(400, "stage phải là images hoặc clips.")
+
+
+def _refresh_flow_wait(vid: int) -> None:
+    """Keep meta.flow_wait progress count in sync whenever an image or clip is uploaded from Extension."""
+    v = db.get_video(vid)
+    if not v:
+        return
+    meta = dict(v.get("meta") or {})
+    fw = meta.get("flow_wait")
+    if not isinstance(fw, dict):
+        return
+    sb = jobs.load_storyboard(vid) or {}
+    n = len(sb.get("scenes") or [])
+    if fw.get("stage") == "images" and n:
+        missing = [i for i in range(n) if not jobs.scene_files(vid, i)[1].exists()]
+        fw = {**fw, "missing": missing, "total": n, "done": n - len(missing)}
+        meta["flow_wait"] = fw
+        step_txt = (f"Đã đủ {n}/{n} ảnh Google Flow — bấm 'Dựng tiếp' để xuất video"
+                    if not missing else f"Chờ vẽ thủ công trên Google Flow ({len(missing)}/{n} ảnh cảnh qua Chrome Extension)")
+        db.update_video(vid, step=step_txt, meta=meta)
+    elif fw.get("stage") == "clips":
+        prev = list(fw.get("missing") or [])
+        missing = [i for i in prev if not jobs.clip_file(vid, int(i)).exists()]
+        total = int(fw.get("total") or len(prev))
+        fw = {**fw, "missing": missing, "done": max(0, total - len(missing))}
+        meta["flow_wait"] = fw
+        db.update_video(vid, meta=meta)
 
 
 @router.post("/api/ext/videos/{vid}/prompt")
@@ -663,6 +819,7 @@ async def ext_upload_result(
             jobs.keep_version(target, "ext-flow")
         target.write_bytes(raw)
         db.log(vid, f"Chrome Extension đã lưu ảnh cảnh {scene_index + 1} từ Google Flow.")
+        _refresh_flow_wait(vid)
         return {"ok": True, "saved": str(target), "url": f"/thumb/{vid}/images/{target.name}?w=640"}
 
     if kind == "clip":
@@ -680,6 +837,18 @@ async def ext_upload_result(
             jobs.keep_version(target, "ext-flow")
         target.write_bytes(raw)
         db.log(vid, f"Chrome Extension đã lưu clip {target.name} từ Google Flow.")
+        _refresh_flow_wait(vid)
         return {"ok": True, "saved": str(target)}
 
-    raise HTTPException(400, "kind phải là cast | scene | clip.")
+    if kind == "thumbnail":
+        if not db.get_video(vid):
+            raise HTTPException(404, "Không tìm thấy video.")
+        proj = jobs.project_dir(vid)
+        target = proj / "thumb_bg.png"
+        if target.exists():
+            jobs.keep_version(target, "ext-flow")
+        target.write_bytes(raw)
+        db.log(vid, "Chrome Extension đã lưu ảnh nền thumbnail từ Google Flow.")
+        return {"ok": True, "saved": str(target)}
+
+    raise HTTPException(400, "kind phải là cast | scene | clip | thumbnail.")

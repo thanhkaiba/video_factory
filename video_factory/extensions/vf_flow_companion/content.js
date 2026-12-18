@@ -1,8 +1,34 @@
 /* Content script injected into Google Flow (https://labs.google/*).
- * Human-in-the-loop helper: fills prompt box, attaches reference images via DataTransfer,
- * and scans visible generated images/videos so the owner can save approved results to Video Factory.
+ * Human-in-the-loop helper:
+ *  - Receives deep-links (#vf_vid=...) from Video Factory Web App
+ *  - Fills prompt box + attaches up to 3 reference images via DataTransfer (NEVER auto-clicks Generate)
+ *  - Scans generated output images/videos on Flow so the owner picks the approved output & pushes it straight back to Video Factory
  */
 (() => {
+  function reportDeepLink() {
+    const hash = (location.hash || "").replace(/^#/, "");
+    if (!hash.includes("vf_")) return;
+    const qs = new URLSearchParams(hash);
+    const cid = Number(qs.get("vf_cid") || 0);
+    const vid = Number(qs.get("vf_vid") || 0);
+    if (!cid && !vid) return;
+    chrome.runtime.sendMessage({
+      type: "VF_DEEP_LINK",
+      payload: {
+        cid,
+        vid,
+        tab: qs.get("vf_tab") || "scenes",
+        scene_index: qs.has("vf_idx") ? Number(qs.get("vf_idx")) : -1,
+        slug: qs.get("vf_slug") || "",
+        clip_id: qs.get("vf_clip") || "",
+        nonce: Number(qs.get("vf_t") || Date.now()),
+        auto_inject: true,
+      },
+    }).catch(() => {});
+  }
+  window.addEventListener("hashchange", reportDeepLink);
+  setTimeout(reportDeepLink, 500);
+
   function findPromptInput() {
     const selectors = [
       'textarea[placeholder*="prompt" i]',
@@ -66,35 +92,62 @@
   function scanMedia() {
     const imgs = [];
     const seen = new Set();
-    document.querySelectorAll("img").forEach((img) => {
+    document.querySelectorAll("img").forEach((img, order) => {
       const r = img.getBoundingClientRect();
       const src = img.currentSrc || img.src || "";
       if (!src || seen.has(src)) return;
-      if (r.width >= 160 && r.height >= 120 && (img.naturalWidth >= 320 || src.startsWith("blob:") || src.startsWith("data:"))) {
+      if (r.width >= 150 && r.height >= 100 && (img.naturalWidth >= 320 || src.startsWith("blob:") || src.startsWith("data:"))) {
         seen.add(src);
-        imgs.push({ kind: "image", src, w: img.naturalWidth || Math.round(r.width), h: img.naturalHeight || Math.round(r.height) });
+        imgs.push({
+          kind: "image",
+          src,
+          w: img.naturalWidth || Math.round(r.width),
+          h: img.naturalHeight || Math.round(r.height),
+          area: (img.naturalWidth || r.width) * (img.naturalHeight || r.height),
+          order,
+        });
       }
     });
+    // Prefer newest generated items on Flow (usually rendered lower or first in grid; sort newest/largest first)
+    imgs.sort((a, b) => (b.order - a.order) || (b.area - a.area));
+
     const vids = [];
-    document.querySelectorAll("video").forEach((v) => {
+    document.querySelectorAll("video").forEach((v, order) => {
       const src = v.currentSrc || v.src || v.querySelector("source")?.src || "";
       if (src && !seen.has(src)) {
         seen.add(src);
-        vids.push({ kind: "video", src, poster: v.poster || "", duration: Math.round(v.duration || 0) });
+        vids.push({ kind: "video", src, poster: v.poster || "", duration: Math.round(v.duration || 0), order });
       }
     });
-    return { images: imgs.slice(0, 12), videos: vids.slice(0, 8) };
+    vids.sort((a, b) => b.order - a.order);
+    return { images: imgs.slice(0, 16), videos: vids.slice(0, 10) };
   }
 
   async function captureBlobToDataUrl(url) {
-    const res = await fetch(url);
-    const blob = await res.blob();
-    return await new Promise((resolve, reject) => {
-      const fr = new FileReader();
-      fr.onload = () => resolve({ ok: true, dataUrl: fr.result, mime: blob.type });
-      fr.onerror = () => reject(new Error("Không đọc được file từ trình duyệt."));
-      fr.readAsDataURL(blob);
-    });
+    try {
+      const res = await fetch(url, { credentials: "include" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      return await new Promise((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve({ ok: true, dataUrl: fr.result, mime: blob.type });
+        fr.onerror = () => reject(new Error("Không đọc được file từ trình duyệt."));
+        fr.readAsDataURL(blob);
+      });
+    } catch (err) {
+      // Fallback: try drawing same-origin/CORS-clean <img> to canvas; otherwise let background.js fetch with host_permissions
+      const img = [...document.querySelectorAll("img")].find((i) => (i.currentSrc || i.src) === url);
+      if (img && img.naturalWidth > 0) {
+        try {
+          const c = document.createElement("canvas");
+          c.width = img.naturalWidth;
+          c.height = img.naturalHeight;
+          c.getContext("2d").drawImage(img, 0, 0);
+          return { ok: true, dataUrl: c.toDataURL("image/png"), mime: "image/png" };
+        } catch {}
+      }
+      return { ok: false, needBgFetch: true, error: String(err) };
+    }
   }
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
