@@ -2189,7 +2189,7 @@ def rhythm_pass(ch: dict, sb: dict, log=print) -> None:
     cfg = ch.get("config") or {}
     lang = languages.get(cfg.get("language") or "en")["name"]
     n = len(scenes)
-    max_alt, max_call, max_route = max(2, n // 9), max(3, n // 7), (3 if sb.get("period_look") else 0)
+    max_alt, max_call, max_route = max(2, n // 9), max(3, n // 7), (4 if cfg.get("explainer_graphics") else 3 if sb.get("period_look") else 0)
     listing = "\n".join(
         f"[{i}] ({sc.get('shot') or '-'} @ {sc.get('place') or '-'}{', has a date label' if sc.get('mark') else ''}) {(sc.get('narration') or '')[:200]}\n"
         f"     picture: {(sc.get('image_prompt') or '')[:230]}" for i, sc in enumerate(scenes))
@@ -2251,7 +2251,8 @@ def rhythm_pass(ch: dict, sb: dict, log=print) -> None:
         except (KeyError, TypeError, ValueError):
             continue
         span = max(abs(a[0] - b[0]), abs(a[1] - b[1]))
-        if not (0 <= i < n and routes < max_route and 0.15 <= span <= 25 and all(-80 <= p[0] <= 80 and -180 <= p[1] <= 180 for p in (a, b))):
+        max_span = 165 if cfg.get("explainer_graphics") else 25
+        if not (0 <= i < n and routes < max_route and 0.15 <= span <= max_span and all(-80 <= p[0] <= 80 and -180 <= p[1] <= 180 for p in (a, b))):
             continue
         if scenes[i].get("mark") or scenes[i].get("route") or i == 0:
             continue
@@ -2261,6 +2262,373 @@ def rhythm_pass(ch: dict, sb: dict, log=print) -> None:
     cut = vary_sounds(scenes)
     log(f"Nhịp dựng: {peaks} cảnh cao trào, {alts} cảnh có góc máy thứ hai, {calls} thẻ số liệu, {routes} bản đồ hành trình"
         + (f", bỏ {cut} tiếng động lặp." if cut else "."))
+
+
+EXPLAINER_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "graphics": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "i": {"type": "integer"},
+                    "kind": {"type": "string", "enum": ["map_route_full", "chart_bar", "flow_chain", "split_compare"]},
+                    "title": {"type": "string"},
+                    "subtitle": {"type": "string"},
+                    "source": {"type": "string"},
+                    "stops": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {"type": "string"}, "lat": {"type": "number"}, "lon": {"type": "number"}, "hot": {"type": "boolean"},
+                            },
+                            "required": ["name", "lat", "lon", "hot"],
+                            "additionalProperties": False,
+                        },
+                    },
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "label": {"type": "string"}, "value": {"type": "number"}, "display": {"type": "string"}, "highlight": {"type": "boolean"},
+                            },
+                            "required": ["label", "value", "display", "highlight"],
+                            "additionalProperties": False,
+                        },
+                    },
+                    "steps": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "stage": {"type": "string"}, "detail": {"type": "string"}, "metric": {"type": "string"}, "hot": {"type": "boolean"},
+                            },
+                            "required": ["stage", "detail", "metric", "hot"],
+                            "additionalProperties": False,
+                        },
+                    },
+                    "left": {
+                        "type": "object",
+                        "properties": {
+                            "heading": {"type": "string"}, "metric": {"type": "string"},
+                            "points": {"type": "array", "items": {"type": "string"}}, "tone": {"type": "string"},
+                        },
+                        "required": ["heading", "metric", "points", "tone"],
+                        "additionalProperties": False,
+                    },
+                    "right": {
+                        "type": "object",
+                        "properties": {
+                            "heading": {"type": "string"}, "metric": {"type": "string"},
+                            "points": {"type": "array", "items": {"type": "string"}}, "tone": {"type": "string"},
+                        },
+                        "required": ["heading", "metric", "points", "tone"],
+                        "additionalProperties": False,
+                    },
+                },
+                "required": ["i", "kind", "title", "subtitle", "source", "stops", "items", "steps", "left", "right"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["graphics"],
+    "additionalProperties": False,
+}
+
+
+def _clean_graphic(g: dict) -> dict | None:
+    """Validate and normalize one full-frame explainer graphic spec so the renderer never draws broken data."""
+    kind = str((g or {}).get("kind") or "")
+    title = " ".join(str(g.get("title") or "").split())[:60]
+    subtitle = " ".join(str(g.get("subtitle") or "").split())[:80]
+    source = " ".join(str(g.get("source") or "").split())[:72]
+    if not title or kind not in ("map_route_full", "chart_bar", "flow_chain", "split_compare"):
+        return None
+    base = {"kind": kind, "title": title, "subtitle": subtitle, "source": source}
+    if kind == "map_route_full":
+        stops = []
+        for s in (g.get("stops") or [])[:5]:
+            if not isinstance(s, dict):
+                continue
+            try:
+                lat, lon = float(s["lat"]), float(s["lon"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            name = " ".join(str(s.get("name") or "").split())[:30]
+            if name and -80 <= lat <= 80 and -180 <= lon <= 180:
+                stops.append({"name": name, "lat": round(lat, 3), "lon": round(lon, 3), "hot": bool(s.get("hot"))})
+        if len(stops) < 2:
+            return None
+        return {**base, "stops": stops}
+    if kind == "chart_bar":
+        items = []
+        for it in (g.get("items") or [])[:6]:
+            if not isinstance(it, dict):
+                continue
+            try:
+                val = float(it["value"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            lbl = " ".join(str(it.get("label") or "").split())[:26]
+            disp = " ".join(str(it.get("display") or "").split())[:20] or f"{val:g}"
+            if lbl and val > 0:
+                items.append({"label": lbl, "value": val, "display": disp, "highlight": bool(it.get("highlight"))})
+        if len(items) < 2:
+            return None
+        return {**base, "items": items}
+    if kind == "flow_chain":
+        steps = []
+        for st in (g.get("steps") or [])[:5]:
+            if not isinstance(st, dict):
+                continue
+            stage = " ".join(str(st.get("stage") or "").split())[:28]
+            detail = " ".join(str(st.get("detail") or "").split())[:68]
+            metric = " ".join(str(st.get("metric") or "").split())[:20]
+            if stage:
+                steps.append({"stage": stage, "detail": detail, "metric": metric, "hot": bool(st.get("hot"))})
+        if len(steps) < 3:
+            return None
+        return {**base, "steps": steps}
+    if kind == "split_compare":
+        def side(d) -> dict | None:
+            if not isinstance(d, dict):
+                return None
+            h = " ".join(str(d.get("heading") or "").split())[:32]
+            m = " ".join(str(d.get("metric") or "").split())[:24]
+            pts = [" ".join(str(p).split())[:58] for p in (d.get("points") or [])[:4] if str(p).strip()]
+            tone = "warn" if str(d.get("tone") or "") == "warn" else "cool"
+            return {"heading": h, "metric": m, "points": pts, "tone": tone} if (h and (m or pts)) else None
+        left, right = side(g.get("left")), side(g.get("right"))
+        if not (left and right):
+            return None
+        return {**base, "left": left, "right": right}
+    return None
+
+
+@llm.acting("director")
+def explainer_pass(ch: dict, sb: dict, research_text: str = "", log=print) -> int:
+    """Plan full-frame Wendover/RealLifeLore-style data & map visuals (map_route_full, chart_bar, flow_chain,
+    split_compare) for roughly half the scenes of an explainer channel, grounded in the verified research brief."""
+    scenes = sb.get("scenes") or []
+    if len(scenes) < 4:
+        return 0
+    cfg = ch.get("config") or {}
+    lang_info = languages.get(cfg.get("language") or "en")
+    lang_name = lang_info["name"]
+    n = len(scenes)
+    target = max(3, min(int(n * 0.55), 36))
+    listing = "\n".join(
+        f"[{i}]{' (chapter start: ' + sc['chapter'] + ')' if i > 0 and sc.get('chapter') != scenes[i - 1].get('chapter') else ''} "
+        f"{(sc.get('narration') or '')[:240]}" for i, sc in enumerate(scenes)
+    )
+    out = _ask(
+        f"You are the data-graphics director of a high-retention {lang_name} YouTube channel in the style of Wendover "
+        "Productions / RealLifeLore (maps, global supply chains, economics, logistics, infrastructure). "
+        f"Choose about {target} scenes (roughly 45-55% of the video, alternating with atmospheric documentary photos so "
+        "the video stays visually dynamic; skip scene 0 and chapter-opening scenes) to replace the background picture "
+        "with a FULL-SCREEN animated graphic.\n"
+        "Four visual types:\n"
+        "- `map_route_full`: shipping lanes, chokepoints, cables, pipelines, trade routes across 2-5 REAL places in order "
+        "(real decimal `lat`, `lon`; set `hot=true` on the bottleneck/chokepoint). Leave `items`/`steps` empty and `left`/`right` empty.\n"
+        "- `chart_bar`: 3-6 ranked bars comparing market shares, volumes, costs, distances or capacities mentioned in that scene "
+        "(positive numeric `value`, concise `display` string like '90%' or '$14B', `highlight=true` on the key entry). "
+        "NEVER invent numbers that contradict the narration or research brief.\n"
+        "- `flow_chain`: 3-5 linked supply-chain or causal stages (`stage`, short `detail`, key `metric`, `hot=true` on the single point of failure).\n"
+        "- `split_compare`: side-by-side comparison (`left` vs `right`: `heading`, big KPI `metric`, 2-4 crisp `points`, `tone`: 'cool' or 'warn').\n"
+        f"Rules: write EVERY visible label, title, subtitle and point in natural, crisp {lang_name} (short scannable phrases, never long sentences). "
+        "Include a short `source` line (e.g. 'Source: METI / World Bank 2025') whenever the brief gives a source, else ''. "
+        "Vary the four types across the video; never put two identical types back-to-back when another type fits.",
+        f"TITLE: {sb.get('title', '')}\n\n"
+        + (f"VERIFIED RESEARCH BRIEF (ground every number and source in this):\n{research_text[:6000]}\n\n" if research_text else "")
+        + f"SCENES:\n{listing}",
+        EXPLAINER_SCHEMA, max_tokens=20000,
+    )
+    for sc in scenes:
+        sc.pop("graphic", None)
+    placed = 0
+    seen_idx: set[int] = set()
+    for g in out.get("graphics") or []:
+        if not isinstance(g, dict):
+            continue
+        try:
+            idx = int(g.get("i", -1))
+        except (TypeError, ValueError):
+            continue
+        if idx <= 0 or idx >= n or idx in seen_idx or placed >= target + 4:
+            continue
+        if idx > 0 and scenes[idx].get("chapter") and scenes[idx].get("chapter") != scenes[idx - 1].get("chapter"):
+            continue
+        clean = _clean_graphic(g)
+        if not clean:
+            continue
+        scenes[idx]["graphic"] = clean
+        scenes[idx].pop("route", None)
+        scenes[idx].pop("callout", None)
+        seen_idx.add(idx)
+        placed += 1
+    log(f"Đồ hoạ dữ liệu toàn màn hình: {placed}/{n} cảnh (bản đồ, biểu đồ, chuỗi cung ứng, so sánh).")
+    return placed
+
+
+LOCALIZE_META_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string"},
+        "title_options": {"type": "array", "items": {"type": "string"}},
+        "description": {"type": "string"},
+        "tags": {"type": "array", "items": {"type": "string"}},
+        "hashtags": {"type": "array", "items": {"type": "string"}},
+        "thumbnail_lines": {"type": "array", "items": {"type": "string"}},
+        "thumbnail_highlight": {"type": "string"},
+        "hook_text": {"type": "string"},
+    },
+    "required": ["title", "title_options", "description", "tags", "hashtags", "thumbnail_lines", "thumbnail_highlight", "hook_text"],
+    "additionalProperties": False,
+}
+
+LOCALIZE_SCENES_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "scenes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "i": {"type": "integer"},
+                    "chapter": {"type": "string"},
+                    "narration": {"type": "string"},
+                    "spoken": {"type": "string"},
+                    "callout": {"type": "string"},
+                    "graphic_texts": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["i", "chapter", "narration", "spoken", "callout", "graphic_texts"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["scenes"],
+    "additionalProperties": False,
+}
+
+
+def _extract_graphic_texts(g: dict | None) -> list[str]:
+    """Pull all localizable text strings from a `graphic` spec in deterministic order (coordinates & numeric values stay untouched)."""
+    if not isinstance(g, dict):
+        return []
+    out = [str(g.get("title") or ""), str(g.get("subtitle") or ""), str(g.get("source") or "")]
+    kind = g.get("kind")
+    if kind == "map_route_full":
+        out += [str(s.get("name") or "") for s in g.get("stops") or []]
+    elif kind == "chart_bar":
+        for it in g.get("items") or []:
+            out += [str(it.get("label") or ""), str(it.get("display") or "")]
+    elif kind == "flow_chain":
+        for st in g.get("steps") or []:
+            out += [str(st.get("stage") or ""), str(st.get("detail") or ""), str(st.get("metric") or "")]
+    elif kind == "split_compare":
+        for side_k in ("left", "right"):
+            sd = g.get(side_k) or {}
+            out += [str(sd.get("heading") or ""), str(sd.get("metric") or "")] + [str(p) for p in sd.get("points") or []]
+    return out
+
+
+def _apply_graphic_texts(g: dict | None, texts: list[str]) -> dict | None:
+    """Write localized strings back into a copy of `g` if counts match; numbers and coordinates remain exact."""
+    if not isinstance(g, dict):
+        return None
+    expected = _extract_graphic_texts(g)
+    if not texts or len(texts) != len(expected):
+        return json.loads(json.dumps(g))
+    res = json.loads(json.dumps(g))
+    it = iter(str(x).strip() for x in texts)
+    res["title"], res["subtitle"], res["source"] = next(it), next(it), next(it)
+    kind = res.get("kind")
+    if kind == "map_route_full":
+        for s in res.get("stops") or []:
+            s["name"] = next(it) or s["name"]
+    elif kind == "chart_bar":
+        for item in res.get("items") or []:
+            item["label"] = next(it) or item["label"]
+            item["display"] = next(it) or item["display"]
+    elif kind == "flow_chain":
+        for st in res.get("steps") or []:
+            st["stage"] = next(it) or st["stage"]
+            st["detail"] = next(it) or st["detail"]
+            st["metric"] = next(it) or st["metric"]
+    elif kind == "split_compare":
+        for side_k in ("left", "right"):
+            sd = res.get(side_k) or {}
+            sd["heading"] = next(it) or sd.get("heading", "")
+            sd["metric"] = next(it) or sd.get("metric", "")
+            sd["points"] = [next(it) or p for p in sd.get("points") or []]
+    return res
+
+
+def localize_storyboard(sb: dict, target_ch: dict, log=print) -> dict:
+    """Adapt an existing researched explainer storyboard to another market/language (e.g. ja -> de / fr) while
+    keeping verified facts, numbers, map coordinates, chart values, and visual architecture intact."""
+    cfg = target_ch["config"]
+    lang = languages.get(cfg.get("language") or "en")
+    out_sb = json.loads(json.dumps(sb))
+    out_sb.pop("thumb_set", None)
+    out_sb.pop("thumb_design", None)
+    out_sb.pop("continuity_checked", None)
+    meta_src = {k: sb.get(k) for k in ("title", "description", "tags", "hashtags", "thumbnail_lines", "thumbnail_highlight", "hook_text")}
+    log(f"Bản địa hoá tiêu đề & metadata sang {lang['label']} ({target_ch['name']})...")
+    m = _ask(
+        f"You are the native {lang['name']} packaging editor for the YouTube channel \"{target_ch['name']}\" "
+        f"(market: {lang.get('market') or lang['name']}). Adapt this video's metadata into crisp, idiomatic, native "
+        f"{lang['name']} — never a literal word-for-word translation. Match local documentary norms (calm, analytical, "
+        "intellectually intriguing, zero cheap clickbait). Keep every factual number exact. "
+        "`thumbnail_lines`: 1-2 punchy lines (3-5 words or 6-12 CJK characters) that complement the title without repeating it; "
+        "`thumbnail_highlight`: one word/phrase inside `thumbnail_lines`.",
+        json.dumps(meta_src, ensure_ascii=False, indent=1),
+        LOCALIZE_META_SCHEMA, max_tokens=4000,
+    )
+    for k in ("title", "title_options", "description", "tags", "hashtags", "thumbnail_lines", "thumbnail_highlight", "hook_text"):
+        if m.get(k) not in (None, "", []):
+            out_sb[k] = m[k]
+    scenes = out_sb.get("scenes") or []
+    batch = 18
+    for start in range(0, len(scenes), batch):
+        chunk = scenes[start:start + batch]
+        payload = [
+            {"i": start + k, "chapter": sc.get("chapter") or "", "narration": sc.get("narration") or "",
+             "callout": sc.get("callout") or "", "graphic_texts": _extract_graphic_texts(sc.get("graphic"))}
+            for k, sc in enumerate(chunk)
+        ]
+        log(f"Bản địa hoá kịch bản & nhãn đồ hoạ sang {lang['label']}: cảnh {start + 1}-{start + len(chunk)}/{len(scenes)}...")
+        got = _ask(
+            f"You are a native {lang['name']} documentary scriptwriter adapting an economics/supply-chain explainer for "
+            f"\"{target_ch['name']}\" ({lang.get('market') or lang['name']}). For EVERY scene in the input:\n"
+            f"1. `chapter`: natural {lang['name']} chapter heading ('' if input is '').\n"
+            f"2. `narration`: natural, idiomatic {lang['name']} narration of similar pacing/length, keeping EVERY fact, "
+            "company name, place and number 100% accurate.\n"
+            f"3. `spoken`: {lang['spoken_rule']}\n"
+            f"4. `callout`: concise {lang['name']} on-screen fact ('' if input is '').\n"
+            f"5. `graphic_texts`: translate EVERY string in the input `graphic_texts` list into crisp {lang['name']} "
+            "(keeping the EXACT SAME array length and order; preserve numbers, units, and source institution names).",
+            json.dumps(payload, ensure_ascii=False, indent=1),
+            LOCALIZE_SCENES_SCHEMA, max_tokens=16000,
+        )
+        by = {int(x["i"]): x for x in got.get("scenes") or [] if isinstance(x, dict) and "i" in x}
+        for k, sc in enumerate(chunk):
+            r = by.get(start + k)
+            if not r:
+                continue
+            if r.get("chapter"):
+                sc["chapter"] = chapter_name(r["chapter"])
+            if str(r.get("narration") or "").strip():
+                sc["narration"] = str(r["narration"]).strip()
+            sc["spoken"] = str(r.get("spoken") or sc["narration"]).strip()
+            if sc.get("callout"):
+                sc["callout"] = str(r.get("callout") or "").strip()[:36]
+            if sc.get("graphic") and isinstance(r.get("graphic_texts"), list):
+                sc["graphic"] = _apply_graphic_texts(sc["graphic"], r["graphic_texts"])
+    return out_sb
 
 
 

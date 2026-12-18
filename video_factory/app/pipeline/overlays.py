@@ -162,3 +162,84 @@ def route_tile(a: tuple[float, float], b: tuple[float, float], width: int, heigh
         return None   # across the map's edge: no map rather than a wrong one
     tile = w.crop((int(x0), int(y0), int(x0 + bw), int(y0 + bh))).resize((width, height), Image.LANCZOS)
     return tile, ((ax - x0) / bw, (ay - y0) / bh), ((bx - x0) / bw, (by - y0) / bh)
+
+
+def _dark_grade(tile):
+    """Turn Natural Earth relief into a high-contrast dark geopolitical slate map so glowing routes pop."""
+    from PIL import Image, ImageEnhance
+
+    im = ImageEnhance.Color(tile.convert("RGB")).enhance(0.28)
+    im = ImageEnhance.Contrast(im).enhance(1.35)
+    im = ImageEnhance.Brightness(im).enhance(0.42)
+    tint = Image.new("RGB", im.size, (14, 28, 48))
+    return Image.blend(im, tint, 0.36)
+
+
+def _grid_fallback(width: int, height: int, x0: float, y0: float, bw: float, bh: float, ppd: float):
+    """Clean dark tactical lat/lon graticule when Natural Earth basemap is unavailable offline."""
+    from PIL import Image, ImageDraw
+
+    im = Image.new("RGB", (width, height), (11, 19, 32))
+    d = ImageDraw.Draw(im)
+    step_deg = 10.0 if (bw / ppd) > 35 else 5.0
+    lon0, lon1 = x0 / ppd - 180.0, (x0 + bw) / ppd - 180.0
+    lat1, lat0 = 90.0 - y0 / ppd, 90.0 - (y0 + bh) / ppd
+    lon = int(lon0 // step_deg) * step_deg
+    while lon <= lon1:
+        px = int(((lon + 180.0) * ppd - x0) / bw * width)
+        if 0 <= px < width:
+            d.line([(px, 0), (px, height)], fill=(24, 42, 66), width=1)
+        lon += step_deg
+    lat = int(lat0 // step_deg) * step_deg
+    while lat <= lat1:
+        py = int(((90.0 - lat) * ppd - y0) / bh * height)
+        if 0 <= py < height:
+            d.line([(0, py), (width, py)], fill=(24, 42, 66), width=1)
+        lat += step_deg
+    return im
+
+
+def multi_route_tile(points: list[tuple[float, float]], width: int, height: int, dark: bool = True, log=print):
+    """Full-frame map cropped around 2..6 (lat, lon) stops, with normalized (x, y) positions for each stop.
+    Supports wide trans-continental supply-chain routes (East Asia -> Malacca -> Suez -> Europe) and falls
+    back cleanly to a dark tactical coordinate grid when the basemap has not been downloaded yet."""
+    from PIL import Image
+
+    pts = [(float(lat), float(lon)) for lat, lon in points if -82 <= float(lat) <= 82 and -180 <= float(lon) <= 180]
+    if len(pts) < 2:
+        return None
+    f = basemap(log)
+    w_img = None
+    if f:
+        if _world["im"] is None:
+            Image.MAX_IMAGE_PIXELS = None
+            _world["im"] = Image.open(f).convert("RGB")
+        w_img = _world["im"]
+        W, H = w_img.size
+    else:
+        W, H = 10800, 5400
+    ppd = W / 360.0
+    xs = [(lon + 180.0) * ppd for _, lon in pts]
+    ys = [(90.0 - lat) * ppd for lat, _ in pts]
+    min_x, max_x, min_y, max_y = min(xs), max(xs), min(ys), max(ys)
+    ratio = width / max(1, height)
+    # Keep all stops inside the middle 62% with generous breathing room for labels and headline
+    bw = max((max_x - min_x) / 0.62, (max_y - min_y) / 0.56 * ratio, 5.0 * ppd * ratio)
+    bh = bw / ratio
+    if bw > W:
+        bw = float(W)
+        bh = bw / ratio
+    if bh > H:
+        bh = float(H)
+        bw = bh * ratio
+    cx, cy = (min_x + max_x) / 2, (min_y + max_y) / 2
+    x0 = min(max(0.0, cx - bw / 2), max(0.0, W - bw))
+    y0 = min(max(0.0, cy - bh / 2), max(0.0, H - bh))
+    if w_img is not None:
+        tile = w_img.crop((int(x0), int(y0), int(x0 + bw), int(y0 + bh))).resize((width, height), Image.LANCZOS)
+        if dark:
+            tile = _dark_grade(tile)
+    else:
+        tile = _grid_fallback(width, height, x0, y0, bw, bh, ppd)
+    norm = [(max(0.06, min(0.94, (x - x0) / bw)), max(0.14, min(0.88, (y - y0) / bh))) for x, y in zip(xs, ys)]
+    return tile, norm

@@ -2647,6 +2647,22 @@ def video_keep_here(vid: int):
     return {"ok": True}
 
 
+@app.post("/api/videos/{vid}/clone")
+def video_clone(vid: int, body: dict):
+    """Clone an explainer video into another language channel (e.g. ja -> de / fr): localizes narration, metadata,
+    and graphic labels while reusing verified coordinates, numbers, and non-graphic background pictures."""
+    _video(vid)
+    target_cid = int((body or {}).get("channel_id") or 0)
+    if not target_cid:
+        _fail(ValueError("Cần chọn channel_id của kênh đích để nhân bản."))
+    enqueue = bool((body or {}).get("enqueue", True))
+    try:
+        new_vid = jobs.clone_video_to_channel(vid, target_cid, enqueue=enqueue)
+    except Exception as e:  # noqa: BLE001
+        _fail(e)
+    return {"ok": True, "video_id": new_vid}
+
+
 @app.get("/api/videos/{vid}/clips")
 def video_clips(vid: int):
     """The AI clips made so far (the page shows each one as it is done, to be flagged while the step still runs):

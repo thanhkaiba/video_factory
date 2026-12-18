@@ -29,7 +29,9 @@ from .. import config
 HF_VERSION = "0.10.8"
 GSAP_VERSION = "3.15.1"
 FPS = 30
-FRAMES = {"hook": 102, "chapter": 126, "name": 114, "mark": 168, "fact": 96, "route": 174}   # 3.4 s, 4.2 s, 3.8 s, 5.6 s, 3.2 s, 5.8 s
+FRAMES = {"hook": 102, "chapter": 126, "name": 114, "mark": 168, "fact": 96, "route": 174,
+          "map_route_full": 225, "chart_bar": 195, "flow_chain": 210, "split_compare": 195}
+FULL_KINDS = ("map_route_full", "chart_bar", "flow_chain", "split_compare")
 
 
 def root() -> Path:
@@ -94,7 +96,9 @@ def _even(x: float) -> int:
 # and the tweens of one card (`q(sel)` finds inside that card, `t` is when it starts). Sizes are in `u`: a pixel of
 # a 1080 p picture, whatever the frame.
 BOX = {"hook": (0.0, 0.04, 1.0, 0.30), "chapter": (0.03, 0.28, 0.68, 0.44), "name": (0.035, 0.555, 0.5, 0.17), "mark": (0.0, 0.0, 1.0, 0.40),
-       "fact": (0.035, 0.60, 0.62, 0.20), "route": (0.50, 0.07, 0.465, 0.56)}
+       "fact": (0.035, 0.60, 0.62, 0.20), "route": (0.50, 0.07, 0.465, 0.56),
+       "map_route_full": (0.0, 0.0, 1.0, 1.0), "chart_bar": (0.0, 0.0, 1.0, 1.0),
+       "flow_chain": (0.0, 0.0, 1.0, 1.0), "split_compare": (0.0, 0.0, 1.0, 1.0)}
 ROUTE_MAP = (0.9, 0.82)   # the map inside the route card's box (shares of the box): the tile is cut to this shape
 
 CSS = {
@@ -152,6 +156,78 @@ CSS = {
   border-radius: 50%; background: #e63946; border: calc(var(--u) * 4) solid #fff; box-shadow: 0 calc(var(--u) * 3) calc(var(--u) * 8) rgba(0,0,0,.6); }
 .ring { position: absolute; left: 50%; top: 50%; width: calc(var(--u) * 28); height: calc(var(--u) * 28); margin: calc(var(--u) * -14) 0 0 calc(var(--u) * -14);
   border-radius: 50%; border: calc(var(--u) * 4) solid #ffd23f; opacity: 0; }""",
+    "map_route_full": """
+.stage { position: absolute; inset: 0; background: #09111e; overflow: hidden; }
+.mbg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform-origin: 50% 50%; }
+.mvig { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 52%, rgba(9,17,30,.08) 38%, rgba(5,10,18,.82) 100%); }
+.mhdr { position: absolute; left: 4.5%; top: 4.5%; max-width: 68%; display: flex; align-items: stretch; }
+.mbar { width: calc(var(--u) * 10); background: #e63946; transform-origin: 50% 0; }
+.mtitlebox { padding: calc(var(--u) * 14) calc(var(--u) * 26); background: rgba(7,12,22,.86); border: 1px solid rgba(255,255,255,.12); }
+.mtitle { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 46); line-height: 1.15; color: #fff; }
+.msub { font-size: calc(var(--u) * 25); color: #ffd23f; margin-top: calc(var(--u) * 6); font-weight: 700; }
+.msvg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.mseg-glow { fill: none; stroke: rgba(255,210,63,.5); stroke-width: 1.5; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; }
+.mseg { fill: none; stroke: #ff4d5a; stroke-width: 0.72; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; }
+.mstop { position: absolute; width: calc(var(--u) * 24); height: calc(var(--u) * 24); margin: calc(var(--u) * -12) 0 0 calc(var(--u) * -12);
+  border-radius: 50%; background: #ffd23f; border: calc(var(--u) * 4) solid #fff; box-shadow: 0 0 calc(var(--u) * 18) rgba(255,210,63,.85); transform: scale(0); }
+.mstop.hot { background: #e63946; box-shadow: 0 0 calc(var(--u) * 22) rgba(230,57,70,.95); }
+.mring { position: absolute; width: calc(var(--u) * 28); height: calc(var(--u) * 28); margin: calc(var(--u) * -14) 0 0 calc(var(--u) * -14);
+  border-radius: 50%; border: calc(var(--u) * 4) solid #ff4d5a; opacity: 0; }
+.mlbl { position: absolute; padding: calc(var(--u) * 6) calc(var(--u) * 16); background: rgba(7,12,22,.9); border: 1px solid rgba(255,255,255,.22);
+  border-radius: calc(var(--u) * 8); font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 26); white-space: nowrap; opacity: 0; transform: translate(-50%, 0); }
+.mlbl.hot { border-color: #ff4d5a; color: #ffd23f; }
+.msrc { position: absolute; right: 3.5%; bottom: 3%; font-size: calc(var(--u) * 20); color: rgba(215,225,240,.72); background: rgba(7,12,22,.72); padding: calc(var(--u) * 5) calc(var(--u) * 14); border-radius: calc(var(--u) * 6); }""",
+    "chart_bar": """
+.stage { position: absolute; inset: 0; background: radial-gradient(circle at 18% 18%, #142238 0%, #09101c 75%);
+  background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px), radial-gradient(circle at 18% 18%, #142238 0%, #09101c 75%);
+  background-size: calc(var(--u) * 72) calc(var(--u) * 72), calc(var(--u) * 72) calc(var(--u) * 72), 100% 100%; }
+.chdr { position: absolute; left: 6%; right: 6%; top: 7%; }
+.ctitle { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 56); line-height: 1.15; color: #fff; opacity: 0; }
+.csub { font-size: calc(var(--u) * 28); color: #ffd23f; margin-top: calc(var(--u) * 10); font-weight: 700; opacity: 0; }
+.crule { height: calc(var(--u) * 5); width: calc(var(--u) * 220); background: linear-gradient(90deg, #e63946, #ffd23f); margin-top: calc(var(--u) * 18); transform-origin: 0 50%; }
+.crows { position: absolute; left: 6%; right: 6%; top: 30%; bottom: 13%; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--u) * 26); }
+.crow { display: grid; grid-template-columns: 28% 54% 18%; align-items: center; gap: calc(var(--u) * 18); opacity: 0; }
+.clbl { font-family: VFHead, sans-serif; font-weight: 800; font-size: calc(var(--u) * 32); text-align: right; color: #e8eef7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctrack { height: calc(var(--u) * 50); background: rgba(255,255,255,.08); border-radius: calc(var(--u) * 10); overflow: hidden; position: relative; }
+.cfill { height: 100%; border-radius: calc(var(--u) * 10); background: linear-gradient(90deg, #2b6cb0, #4fd1c5); transform-origin: 0 50%; }
+.cfill.hot { background: linear-gradient(90deg, #e63946, #ffd23f); box-shadow: 0 0 calc(var(--u) * 24) rgba(255,210,63,.45); }
+.cval { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 36); color: #fff; }
+.cval.hot { color: #ffd23f; }
+.msrc { position: absolute; right: 5%; bottom: 4%; font-size: calc(var(--u) * 21); color: rgba(205,218,236,.7); }""",
+    "flow_chain": """
+.stage { position: absolute; inset: 0; background: radial-gradient(circle at 50% 25%, #16243b 0%, #080f1a 78%); }
+.fhdr { position: absolute; left: 5%; right: 5%; top: 7%; text-align: center; }
+.ftitle { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 54); color: #fff; opacity: 0; }
+.fsub { font-size: calc(var(--u) * 27); color: #ffd23f; margin-top: calc(var(--u) * 10); font-weight: 700; opacity: 0; }
+.ftrack { position: absolute; left: 4.5%; right: 4.5%; top: 31%; bottom: 16%; display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * 14); }
+.fnode { flex: 1; height: 74%; padding: calc(var(--u) * 26) calc(var(--u) * 22); border-radius: calc(var(--u) * 20);
+  background: rgba(16,28,46,.92); border: calc(var(--u) * 3) solid rgba(110,160,220,.38); box-shadow: 0 calc(var(--u) * 14) calc(var(--u) * 34) rgba(0,0,0,.45);
+  display: flex; flex-direction: column; justify-content: space-between; opacity: 0; }
+.fnode.hot { background: rgba(46,16,24,.94); border-color: #ff4d5a; box-shadow: 0 0 calc(var(--u) * 34) rgba(230,57,70,.42); }
+.fnum { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 24); color: #4fd1c5; letter-spacing: .12em; }
+.fnode.hot .fnum { color: #ffd23f; }
+.fstage { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 34); line-height: 1.2; color: #fff; margin-top: calc(var(--u) * 10); }
+.fdet { font-size: calc(var(--u) * 24); line-height: 1.38; color: #cdd9ea; margin-top: calc(var(--u) * 12); }
+.fmet { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 38); color: #ffd23f; margin-top: calc(var(--u) * 16); }
+.farr { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 44); color: #ffd23f; flex: 0 0 auto; opacity: 0; }
+.msrc { position: absolute; right: 5%; bottom: 4%; font-size: calc(var(--u) * 21); color: rgba(205,218,236,.7); }""",
+    "split_compare": """
+.stage { position: absolute; inset: 0; background: #09101c; }
+.shdr { position: absolute; left: 5%; right: 5%; top: 6.5%; text-align: center; }
+.stitle { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 52); color: #fff; opacity: 0; }
+.scols { position: absolute; left: 5%; right: 5%; top: 22%; bottom: 13%; display: grid; grid-template-columns: 1fr calc(var(--u) * 6) 1fr; gap: calc(var(--u) * 34); align-items: stretch; }
+.sdiv { background: linear-gradient(180deg, transparent, #ffd23f, transparent); transform-origin: 50% 0; }
+.scard { padding: calc(var(--u) * 38) calc(var(--u) * 36); border-radius: calc(var(--u) * 22); background: rgba(18,32,52,.9);
+  border: calc(var(--u) * 3) solid rgba(79,209,197,.45); display: flex; flex-direction: column; justify-content: flex-start; opacity: 0; }
+.scard.warn { background: rgba(44,16,24,.9); border-color: rgba(255,77,90,.75); }
+.shead { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 38); color: #4fd1c5; }
+.scard.warn .shead { color: #ff6b78; }
+.smet { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 74); line-height: 1.08; color: #fff; margin: calc(var(--u) * 22) 0 calc(var(--u) * 26); }
+.scard.warn .smet { color: #ffd23f; }
+.spts { display: flex; flex-direction: column; gap: calc(var(--u) * 18); }
+.spt { font-size: calc(var(--u) * 29); line-height: 1.32; color: #e2ebf7; padding-left: calc(var(--u) * 22); border-left: calc(var(--u) * 5) solid #4fd1c5; opacity: 0; }
+.scard.warn .spt { border-left-color: #ff4d5a; }
+.msrc { position: absolute; right: 5%; bottom: 4%; font-size: calc(var(--u) * 21); color: rgba(205,218,236,.7); }""",
 }
 
 
@@ -186,6 +262,74 @@ def _markup(kind: str, k: int, v: dict) -> str:
                 f'<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path class="rglow" pathLength="100" d="{path}"/><path class="rline" pathLength="100" d="{path}"/></svg>'
                 f'<div class="rdot from" style="left:{ax * 100:.2f}%; top:{ay * 100:.2f}%"></div><div class="rdot to" style="left:{bx * 100:.2f}%; top:{by * 100:.2f}%"></div>'
                 + name(v.get("from"), ax, ay, "from") + name(v.get("to"), bx, by, "to") + "</div>")
+    if kind == "map_route_full":
+        stops = [s for s in v.get("stops") or [] if isinstance(s, dict)]
+        paths = []
+        for s1, s2 in zip(stops, stops[1:]):
+            ax, ay = float(s1.get("x", 0.3)), float(s1.get("y", 0.5))
+            bx, by = float(s2.get("x", 0.7)), float(s2.get("y", 0.5))
+            mx, my, dx, dy = (ax + bx) / 2, (ay + by) / 2, bx - ax, by - ay
+            cx, cy = mx - dy * 0.18, my + dx * 0.18
+            d_attr = f"M {ax * 100:.2f} {ay * 100:.2f} Q {cx * 100:.2f} {cy * 100:.2f} {bx * 100:.2f} {by * 100:.2f}"
+            paths.append(f'<path class="mseg-glow" pathLength="100" d="{d_attr}"/><path class="mseg" pathLength="100" d="{d_attr}"/>')
+        dots, rings, lbls = [], [], []
+        for idx, st in enumerate(stops):
+            sx, sy = float(st.get("x", 0.5)), float(st.get("y", 0.5))
+            hot = " hot" if st.get("hot") else ""
+            dots.append(f'<div class="mstop{hot}" style="left:{sx * 100:.2f}%; top:{sy * 100:.2f}%"></div>')
+            if st.get("hot"):
+                rings.append(f'<div class="mring" style="left:{sx * 100:.2f}%; top:{sy * 100:.2f}%"></div>')
+            below = sy < 0.52 or (idx % 2 == 1 and sy < 0.78)
+            lx = min(0.88, max(0.12, sx))
+            lbls.append(f'<div class="mlbl{hot}" style="left:{lx * 100:.2f}%; top:calc({sy * 100:.2f}% {"+" if below else "-"} var(--u) * {24 if below else 66})">{_esc(st.get("name", ""))}</div>')
+        hdr = (f'<div class="mhdr"><div class="mbar"></div><div class="mtitlebox"><div class="mtitle">{_esc(v.get("title", ""))}</div>'
+               + (f'<div class="msub">{_esc(v.get("subtitle", ""))}</div>' if v.get("subtitle") else "") + "</div></div>") if v.get("title") else ""
+        src = f'<div class="msrc">{_esc(v.get("source", ""))}</div>' if v.get("source") else ""
+        return (f'<div class="stage"><img class="mbg" src="{_esc(v.get("tile", ""))}" alt=""><div class="mvig"></div>'
+                f'<svg class="msvg" viewBox="0 0 100 100" preserveAspectRatio="none">{"".join(paths)}</svg>'
+                f'{"".join(rings)}{"".join(dots)}{"".join(lbls)}{hdr}{src}</div>')
+    if kind == "chart_bar":
+        items = [it for it in (v.get("items") or [])[:6] if isinstance(it, dict)]
+        mx = max((float(it.get("value") or 0) for it in items), default=1.0) or 1.0
+        rows = []
+        for it in items:
+            pct = max(4.0, min(100.0, float(it.get("value") or 0) / mx * 100.0))
+            hot = " hot" if it.get("highlight") else ""
+            rows.append(
+                f'<div class="crow"><div class="clbl">{_esc(it.get("label", ""))}</div>'
+                f'<div class="ctrack"><div class="cfill{hot}" style="width:{pct:.1f}%"></div></div>'
+                f'<div class="cval{hot}">{_esc(it.get("display") or it.get("value") or "")}</div></div>'
+            )
+        src = f'<div class="msrc">{_esc(v.get("source", ""))}</div>' if v.get("source") else ""
+        return (f'<div class="stage"><div class="chdr"><div class="ctitle">{_esc(v.get("title", ""))}</div>'
+                + (f'<div class="csub">{_esc(v.get("subtitle", ""))}</div>' if v.get("subtitle") else "")
+                + f'<div class="crule"></div></div><div class="crows">{"".join(rows)}</div>{src}</div>')
+    if kind == "flow_chain":
+        steps = [st for st in (v.get("steps") or [])[:5] if isinstance(st, dict)]
+        parts = []
+        for idx, st in enumerate(steps):
+            hot = " hot" if st.get("hot") else ""
+            parts.append(
+                f'<div class="fnode{hot}"><div><div class="fnum">STEP {idx + 1:02d}</div>'
+                f'<div class="fstage">{_esc(st.get("stage", ""))}</div>'
+                f'<div class="fdet">{_esc(st.get("detail", ""))}</div></div>'
+                + (f'<div class="fmet">{_esc(st.get("metric", ""))}</div>' if st.get("metric") else "") + "</div>"
+            )
+            if idx + 1 < len(steps):
+                parts.append('<div class="farr">→</div>')
+        src = f'<div class="msrc">{_esc(v.get("source", ""))}</div>' if v.get("source") else ""
+        return (f'<div class="stage"><div class="fhdr"><div class="ftitle">{_esc(v.get("title", ""))}</div>'
+                + (f'<div class="fsub">{_esc(v.get("subtitle", ""))}</div>' if v.get("subtitle") else "")
+                + f'</div><div class="ftrack">{"".join(parts)}</div>{src}</div>')
+    if kind == "split_compare":
+        def col(side: dict, warn: bool) -> str:
+            pts = "".join(f'<div class="spt">{_esc(p)}</div>' for p in (side.get("points") or [])[:4])
+            return (f'<div class="scard{" warn" if warn else ""}"><div class="shead">{_esc(side.get("heading", ""))}</div>'
+                    f'<div class="smet">{_esc(side.get("metric", ""))}</div><div class="spts">{pts}</div></div>')
+        left, right = v.get("left") or {}, v.get("right") or {}
+        src = f'<div class="msrc">{_esc(v.get("source", ""))}</div>' if v.get("source") else ""
+        return (f'<div class="stage"><div class="shdr"><div class="stitle">{_esc(v.get("title", ""))}</div></div>'
+                f'<div class="scols">{col(left, str(left.get("tone")) == "warn")}<div class="sdiv"></div>{col(right, str(right.get("tone") or "warn") == "warn")}</div>{src}</div>')
     when, where = v.get("when") or "", v.get("where") or ""
     label = (f'<div class="label"><div class="lbar"></div><div class="lbox">{f"<div class=when>{_esc(when)}</div>" if when else ""}'
              f'{f"<div class=where>{_esc(where)}</div>" if where else ""}</div></div>') if (when or where) else ""
@@ -251,6 +395,32 @@ if (q(".map").length) {
   for (const [c, at] of [[".r1", 2.5], [".r2", 3.1], [".r1", 3.7]]) tl.fromTo(q(c), { scale: 1, opacity: 0.9 }, { scale: 4.2, opacity: 0, duration: 1.0, ease: "power1.out", immediateRender: false }, t + at);
   tl.to(q(".map"), { opacity: 0, scale: 0.92, duration: 0.45, ease: "power2.in" }, t + 5.05);
 }""",
+    "map_route_full": """
+tl.fromTo(q(".mbg"), { scale: 1.12 }, { scale: 1.0, duration: 7.4, ease: "power1.out" }, t);
+tl.fromTo(q(".mbar"), { scaleY: 0 }, { scaleY: 1, duration: 0.4, ease: "power3.out" }, t + 0.1);
+tl.fromTo(q(".mtitlebox"), { opacity: 0, x: -30 }, { opacity: 1, x: 0, duration: 0.55, ease: "power3.out" }, t + 0.25);
+tl.to(q(".mstop"), { scale: 1, duration: 0.42, ease: "back.out(2.4)", stagger: 0.55 }, t + 0.65);
+tl.to(q(".mlbl"), { opacity: 1, y: 0, duration: 0.4, stagger: 0.55 }, t + 0.8);
+tl.to(q(".mseg-glow, .mseg"), { strokeDashoffset: 0, duration: 1.6, ease: "power2.inOut", stagger: 0.55 }, t + 0.95);
+if (q(".mring").length) {
+  for (const at of [2.2, 3.6, 5.0]) tl.fromTo(q(".mring"), { scale: 1, opacity: 0.95 }, { scale: 4.0, opacity: 0, duration: 1.1, ease: "power1.out", immediateRender: false }, t + at);
+}""",
+    "chart_bar": """
+tl.fromTo(q(".ctitle"), { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, t + 0.1);
+tl.fromTo(q(".csub"), { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.45, ease: "power2.out" }, t + 0.3);
+tl.fromTo(q(".crule"), { scaleX: 0 }, { scaleX: 1, duration: 0.6, ease: "power3.inOut" }, t + 0.35);
+tl.to(q(".crow"), { opacity: 1, duration: 0.35, stagger: 0.24 }, t + 0.55);
+tl.fromTo(q(".cfill"), { scaleX: 0 }, { scaleX: 1, duration: 1.15, ease: "power3.out", stagger: 0.24 }, t + 0.7);""",
+    "flow_chain": """
+tl.fromTo(q(".ftitle"), { opacity: 0, y: 22 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, t + 0.1);
+tl.fromTo(q(".fsub"), { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.45, ease: "power2.out" }, t + 0.28);
+tl.fromTo(q(".fnode"), { opacity: 0, y: 36, scale: 0.94 }, { opacity: 1, y: 0, scale: 1, duration: 0.55, ease: "back.out(1.4)", stagger: 0.45 }, t + 0.5);
+tl.fromTo(q(".farr"), { opacity: 0, x: -16 }, { opacity: 1, x: 0, duration: 0.35, ease: "power2.out", stagger: 0.45 }, t + 0.85);""",
+    "split_compare": """
+tl.fromTo(q(".stitle"), { opacity: 0, y: 22 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, t + 0.1);
+tl.fromTo(q(".sdiv"), { scaleY: 0 }, { scaleY: 1, duration: 0.65, ease: "power3.inOut" }, t + 0.3);
+tl.fromTo(q(".scard"), { opacity: 0, y: 28 }, { opacity: 1, y: 0, duration: 0.55, ease: "power3.out", stagger: 0.35 }, t + 0.45);
+tl.fromTo(q(".spt"), { opacity: 0, x: -20 }, { opacity: 1, x: 0, duration: 0.4, ease: "power2.out", stagger: 0.18 }, t + 1.0);""",
 }
 
 
@@ -258,7 +428,7 @@ def _page(kind: str, fw: int, fh: int, cards: list[dict]) -> tuple[str, tuple[in
     """One composition: every card of this kind, one after the other, in a transparent box of the frame. Returns the
     HTML and where the box goes in the video frame (x, y, w, h)."""
     bx, by, bw, bh = BOX[kind]
-    x, y, w, h = _even(bx * fw), _even(by * fh), _even(bw * fw), _even(bh * fh)
+    x, y, w, h = int(round(bx * fw / 2)) * 2, int(round(by * fh / 2)) * 2, _even(bw * fw), _even(bh * fh)
     u = min(fw, fh) / 1080
     secs = FRAMES[kind] / FPS
     total = secs * len(cards)
@@ -384,3 +554,276 @@ def self_test(log=print) -> None:
     if not got:
         raise RuntimeError("Đã cài nhưng chưa dựng được đoạn thử.")
     log("Đồ hoạ chuyển động (HyperFrames): chạy được.")
+
+
+# ---------------------------------------------------------------- full-frame explainer scenes (map / chart / supply chain / split)
+def _pil_font(lang: str, px: int, heavy: bool = False):
+    from PIL import ImageFont
+
+    from . import fonts
+
+    p, _ = fonts.pick(lang, heavy=heavy)
+    if p and Path(p).exists():
+        try:
+            return ImageFont.truetype(str(p), max(10, int(px)))
+        except OSError:
+            pass
+    return ImageFont.load_default()
+
+
+def _wrap_text(draw, text: str, font, max_w: float, max_lines: int = 3) -> list[str]:
+    """Word/character wrap that works for both space-separated languages (de/fr/en/vi) and CJK (ja/zh)."""
+    text = " ".join(str(text or "").split())
+    if not text:
+        return []
+    if draw.textlength(text, font=font) <= max_w:
+        return [text]
+    use_chars = " " not in text or sum(1 for c in text if ord(c) > 0x2E80) > len(text) * 0.35
+    tokens = list(text) if use_chars else text.split(" ")
+    joiner = "" if use_chars else " "
+    lines, cur = [], ""
+    for tok in tokens:
+        cand = f"{cur}{joiner}{tok}" if cur else tok
+        if cur and draw.textlength(cand, font=font) > max_w:
+            lines.append(cur)
+            if len(lines) >= max_lines:
+                return lines
+            cur = tok
+        else:
+            cur = cand
+    if cur and len(lines) < max_lines:
+        lines.append(cur)
+    return lines
+
+
+def _prepare_full_spec(spec: dict, width: int, height: int, tile_out: Path | None, log=print) -> tuple[str, dict, Path | None]:
+    """Normalize a scene's `graphic` spec into (kind, vars_dict, tile_path)."""
+    kind = str((spec or {}).get("kind") or "")
+    if kind not in FULL_KINDS:
+        return "", {}, None
+    v = dict(spec)
+    tile_path = None
+    if kind == "map_route_full":
+        from . import overlays
+
+        raw_stops = [s for s in (v.get("stops") or []) if isinstance(s, dict)]
+        pts = []
+        valid = []
+        for s in raw_stops:
+            try:
+                lat, lon = float(s["lat"]), float(s["lon"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if -82 <= lat <= 82 and -180 <= lon <= 180:
+                pts.append((lat, lon))
+                valid.append(s)
+        got = overlays.multi_route_tile(pts, width, height, dark=True, log=log) if len(pts) >= 2 else None
+        if not got:
+            return "", {}, None
+        tile_img, norm = got
+        if tile_out is not None:
+            tile_out.parent.mkdir(parents=True, exist_ok=True)
+            tile_img.save(tile_out)
+            tile_path = tile_out
+        v["stops"] = [{"name": str(s.get("name") or "")[:32], "x": nx, "y": ny, "hot": bool(s.get("hot"))}
+                      for s, (nx, ny) in zip(valid, norm)]
+        v["_tile_im"] = tile_img
+    return kind, v, tile_path
+
+
+def render_still_preview(spec: dict, out_png: Path, width: int = 1280, height: int = 720, lang: str = "ja", log=print) -> Path | None:
+    """Render a crisp editorial 16:9 infographic PNG for a `graphic` spec (for review UI and non-HyperFrames fallback)."""
+    from PIL import Image, ImageDraw
+
+    kind, v, _ = _prepare_full_spec(spec, width, height, None, log=log)
+    if not kind:
+        return None
+    u = min(width, height) / 1080.0
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    if kind == "map_route_full":
+        im = v.pop("_tile_im").convert("RGBA")
+        d = ImageDraw.Draw(im)
+        stops = v.get("stops") or []
+        for s1, s2 in zip(stops, stops[1:]):
+            ax, ay = s1["x"] * width, s1["y"] * height
+            bx, by = s2["x"] * width, s2["y"] * height
+            mx, my, dx, dy = (ax + bx) / 2, (ay + by) / 2, bx - ax, by - ay
+            cx, cy = mx - dy * 0.18, my + dx * 0.18
+            pts = [((1 - t) ** 2 * ax + 2 * (1 - t) * t * cx + t ** 2 * bx,
+                    (1 - t) ** 2 * ay + 2 * (1 - t) * t * cy + t ** 2 * by) for t in [k / 36 for k in range(37)]]
+            d.line(pts, fill=(255, 210, 63, 140), width=max(4, int(11 * u)))
+            d.line(pts, fill=(255, 77, 90, 255), width=max(3, int(6 * u)))
+        f_lbl = _pil_font(lang, 26 * u, heavy=True)
+        for idx, st in enumerate(stops):
+            sx, sy = int(st["x"] * width), int(st["y"] * height)
+            r = max(7, int(12 * u))
+            if st.get("hot"):
+                d.ellipse((sx - r * 2, sy - r * 2, sx + r * 2, sy + r * 2), outline=(255, 77, 90, 200), width=max(2, int(4 * u)))
+            fill = (230, 57, 70, 255) if st.get("hot") else (255, 210, 63, 255)
+            d.ellipse((sx - r, sy - r, sx + r, sy + r), fill=fill, outline=(255, 255, 255, 255), width=max(2, int(3 * u)))
+            nm = st.get("name") or ""
+            if nm:
+                tw = d.textlength(nm, font=f_lbl)
+                pad = int(10 * u)
+                below = st["y"] < 0.52 or (idx % 2 == 1 and st["y"] < 0.78)
+                ly = sy + int(22 * u) if below else sy - int(58 * u)
+                lx = int(min(width - tw - pad * 2 - 12, max(12, sx - tw / 2 - pad)))
+                d.rounded_rectangle((lx, ly, lx + tw + pad * 2, ly + int(38 * u)), radius=int(8 * u),
+                                    fill=(7, 12, 22, 225), outline=(255, 77, 90, 255) if st.get("hot") else (255, 255, 255, 100), width=2)
+                d.text((lx + pad, ly + int(5 * u)), nm, font=f_lbl, fill=(255, 210, 63, 255) if st.get("hot") else (255, 255, 255, 255))
+        if v.get("title"):
+            f_t, f_s = _pil_font(lang, 42 * u, heavy=True), _pil_font(lang, 24 * u, heavy=False)
+            tlines = _wrap_text(d, v["title"], f_t, width * 0.62, 2)
+            box_w = min(int(width * 0.68), max(int(max(d.textlength(ln, font=f_t) for ln in tlines) + 56 * u), int(width * 0.32)))
+            box_h = int((len(tlines) * 50 + (34 if v.get("subtitle") else 0) + 28) * u)
+            x0, y0 = int(width * 0.045), int(height * 0.045)
+            d.rectangle((x0, y0, x0 + box_w, y0 + box_h), fill=(7, 12, 22, 224))
+            d.rectangle((x0, y0, x0 + int(10 * u), y0 + box_h), fill=(230, 57, 70, 255))
+            cy = y0 + int(14 * u)
+            for ln in tlines:
+                d.text((x0 + int(24 * u), cy), ln, font=f_t, fill=(255, 255, 255, 255))
+                cy += int(50 * u)
+            if v.get("subtitle"):
+                d.text((x0 + int(24 * u), cy), str(v["subtitle"])[:60], font=f_s, fill=(255, 210, 63, 255))
+    else:
+        im = Image.new("RGBA", (width, height), (9, 16, 28, 255))
+        d = ImageDraw.Draw(im)
+        step = max(24, int(72 * u))
+        for gx in range(0, width, step):
+            d.line([(gx, 0), (gx, height)], fill=(255, 255, 255, 11), width=1)
+        for gy in range(0, height, step):
+            d.line([(0, gy), (width, gy)], fill=(255, 255, 255, 11), width=1)
+        f_title, f_sub = _pil_font(lang, 50 * u, heavy=True), _pil_font(lang, 26 * u, heavy=False)
+        if kind == "chart_bar":
+            d.text((int(width * 0.06), int(height * 0.07)), str(v.get("title") or "")[:55], font=f_title, fill=(255, 255, 255, 255))
+            if v.get("subtitle"):
+                d.text((int(width * 0.06), int(height * 0.145)), str(v["subtitle"])[:70], font=f_sub, fill=(255, 210, 63, 255))
+            d.rectangle((int(width * 0.06), int(height * 0.20), int(width * 0.06 + 200 * u), int(height * 0.20 + 5 * u)), fill=(230, 57, 70, 255))
+            items = [it for it in (v.get("items") or [])[:6] if isinstance(it, dict)]
+            mx = max((float(it.get("value") or 0) for it in items), default=1.0) or 1.0
+            f_lbl, f_val = _pil_font(lang, 30 * u, heavy=True), _pil_font(lang, 34 * u, heavy=True)
+            row_h = int((height * 0.58) / max(1, len(items)))
+            bar_x, bar_w = int(width * 0.34), int(width * 0.46)
+            for idx, it in enumerate(items):
+                ry = int(height * 0.28 + idx * row_h)
+                bh = min(int(48 * u), max(int(26 * u), int(row_h * 0.56)))
+                lbl = str(it.get("label") or "")[:24]
+                lw = d.textlength(lbl, font=f_lbl)
+                d.text((bar_x - lw - int(22 * u), ry + int(6 * u)), lbl, font=f_lbl, fill=(232, 238, 247, 255))
+                d.rounded_rectangle((bar_x, ry, bar_x + bar_w, ry + bh), radius=int(10 * u), fill=(255, 255, 255, 22))
+                fw = max(int(24 * u), int(bar_w * min(1.0, float(it.get("value") or 0) / mx)))
+                col = (255, 210, 63, 255) if it.get("highlight") else (79, 209, 197, 255)
+                d.rounded_rectangle((bar_x, ry, bar_x + fw, ry + bh), radius=int(10 * u), fill=col)
+                val_s = str(it.get("display") or it.get("value") or "")[:18]
+                d.text((bar_x + bar_w + int(22 * u), ry + int(4 * u)), val_s, font=f_val, fill=col if it.get("highlight") else (255, 255, 255, 255))
+        elif kind == "flow_chain":
+            t_txt = str(v.get("title") or "")[:55]
+            d.text(((width - d.textlength(t_txt, font=f_title)) / 2, int(height * 0.07)), t_txt, font=f_title, fill=(255, 255, 255, 255))
+            if v.get("subtitle"):
+                s_txt = str(v["subtitle"])[:70]
+                d.text(((width - d.textlength(s_txt, font=f_sub)) / 2, int(height * 0.145)), s_txt, font=f_sub, fill=(255, 210, 63, 255))
+            steps = [st for st in (v.get("steps") or [])[:5] if isinstance(st, dict)]
+            n = max(1, len(steps))
+            margin, gap = int(width * 0.045), int(38 * u)
+            card_w = int((width - 2 * margin - gap * (n - 1)) / n)
+            cy0, cy1 = int(height * 0.30), int(height * 0.80)
+            f_num, f_st, f_det, f_met = _pil_font(lang, 22 * u, True), _pil_font(lang, 30 * u, True), _pil_font(lang, 22 * u, False), _pil_font(lang, 34 * u, True)
+            for idx, st in enumerate(steps):
+                cx0 = margin + idx * (card_w + gap)
+                hot = bool(st.get("hot"))
+                d.rounded_rectangle((cx0, cy0, cx0 + card_w, cy1), radius=int(18 * u),
+                                    fill=(46, 16, 24, 240) if hot else (16, 28, 46, 235),
+                                    outline=(255, 77, 90, 255) if hot else (110, 160, 220, 120), width=max(2, int(3 * u)))
+                pad = int(20 * u)
+                d.text((cx0 + pad, cy0 + pad), f"STEP {idx + 1:02d}", font=f_num, fill=(255, 210, 63, 255) if hot else (79, 209, 197, 255))
+                yy = cy0 + int(58 * u)
+                for ln in _wrap_text(d, st.get("stage") or "", f_st, card_w - 2 * pad, 2):
+                    d.text((cx0 + pad, yy), ln, font=f_st, fill=(255, 255, 255, 255))
+                    yy += int(38 * u)
+                yy += int(12 * u)
+                for ln in _wrap_text(d, st.get("detail") or "", f_det, card_w - 2 * pad, 4):
+                    d.text((cx0 + pad, yy), ln, font=f_det, fill=(205, 217, 234, 255))
+                    yy += int(30 * u)
+                if st.get("metric"):
+                    d.text((cx0 + pad, cy1 - int(62 * u)), str(st["metric"])[:18], font=f_met, fill=(255, 210, 63, 255))
+                if idx + 1 < n:
+                    ax0, ay = cx0 + card_w + int(6 * u), (cy0 + cy1) // 2
+                    d.line([(ax0, ay), (ax0 + gap - int(14 * u), ay)], fill=(255, 210, 63, 255), width=max(3, int(5 * u)))
+                    tip = ax0 + gap - int(10 * u)
+                    d.polygon([(tip, ay), (tip - int(12 * u), ay - int(8 * u)), (tip - int(12 * u), ay + int(8 * u))], fill=(255, 210, 63, 255))
+        elif kind == "split_compare":
+            t_txt = str(v.get("title") or "")[:55]
+            d.text(((width - d.textlength(t_txt, font=f_title)) / 2, int(height * 0.065)), t_txt, font=f_title, fill=(255, 255, 255, 255))
+            d.rectangle((width // 2 - int(3 * u), int(height * 0.22), width // 2 + int(3 * u), int(height * 0.86)), fill=(255, 210, 63, 220))
+            f_h, f_m, f_p = _pil_font(lang, 34 * u, True), _pil_font(lang, 64 * u, True), _pil_font(lang, 26 * u, False)
+            for side, x0, x1, default_warn in ((v.get("left") or {}, int(width * 0.05), width // 2 - int(28 * u), False),
+                                               (v.get("right") or {}, width // 2 + int(28 * u), int(width * 0.95), True)):
+                warn = (str(side.get("tone")) == "warn") if side.get("tone") else default_warn
+                accent = (255, 77, 90, 255) if warn else (79, 209, 197, 255)
+                d.rounded_rectangle((x0, int(height * 0.22), x1, int(height * 0.86)), radius=int(20 * u),
+                                    fill=(44, 16, 24, 235) if warn else (18, 32, 52, 235), outline=accent, width=max(2, int(3 * u)))
+                px = x0 + int(34 * u)
+                d.text((px, int(height * 0.26)), str(side.get("heading") or "")[:30], font=f_h, fill=accent)
+                d.text((px, int(height * 0.34)), str(side.get("metric") or "")[:20], font=f_m, fill=(255, 210, 63, 255) if warn else (255, 255, 255, 255))
+                py = int(height * 0.48)
+                for pt in (side.get("points") or [])[:4]:
+                    lines = _wrap_text(d, str(pt), f_p, (x1 - x0) - int(90 * u), 2)
+                    if lines:
+                        d.rectangle((px, py + int(4 * u), px + int(5 * u), py + int(len(lines) * 34 * u)), fill=accent)
+                        for ln in lines:
+                            d.text((px + int(18 * u), py), ln, font=f_p, fill=(226, 235, 247, 255))
+                            py += int(34 * u)
+                        py += int(14 * u)
+    if v.get("source"):
+        f_src = _pil_font(lang, 20 * u, False)
+        src_s = str(v["source"])[:70]
+        sw = d.textlength(src_s, font=f_src)
+        d.text((width - sw - int(width * 0.04), height - int(height * 0.055)), src_s, font=f_src, fill=(205, 218, 236, 185))
+    im.convert("RGB").save(out_png, "PNG")
+    return out_png
+
+
+def render_full_scene(spec: dict, work: Path, width: int, height: int, fps: int, frames: int, lang: str, out_mp4: Path, log=print) -> bool:
+    """Render a full-screen 16:9 explainer clip (map_route_full | chart_bar | flow_chain | split_compare) into `out_mp4`.
+    Uses HyperFrames + GSAP when installed, else crisp Pillow editorial graphics with smooth FFmpeg zoom."""
+    from . import render as _render
+
+    work.mkdir(parents=True, exist_ok=True)
+    tile_out = work / "tile.png"
+    kind, v, tile_path = _prepare_full_spec(spec, width, height, tile_out, log=log)
+    if not kind:
+        return False
+    v.pop("_tile_im", None)
+    if ready():
+        try:
+            card = {**v, **({"tile": "assets/tile_0.png"} if tile_path else {})}
+            html, _ = _page(kind, width, height, [card])
+            html += f"<!-- {json.dumps(spec, ensure_ascii=False, sort_keys=True)} {lang} -->"
+            proj = work / kind
+            n_anim = FRAMES[kind]
+            fdir = None
+            try:
+                if (proj / "index.html").read_text(encoding="utf-8") == html and len(list((proj / "frames").glob("frame_*.png"))) >= n_anim:
+                    fdir = proj / "frames"
+            except OSError:
+                pass
+            if not fdir:
+                proj = _project(work, kind, lang)
+                if tile_path and tile_path.exists():
+                    shutil.copyfile(tile_path, proj / "assets" / "tile_0.png")
+                (proj / "index.html").write_text(html, encoding="utf-8")
+                fdir = _run(proj, n_anim, log)
+            if fdir:
+                extra_s = max(0.0, frames / max(1, fps) - n_anim / FPS)
+                vf = f"fps={fps},scale={width}:{height}:flags=lanczos" + (f",tpad=stop_mode=clone:stop_duration={extra_s + 0.5:.3f}" if extra_s > 0 else "") + ",format=yuv420p"
+                _render.run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-framerate", str(FPS),
+                             "-i", str(fdir / "frame_%04d.png"), "-vf", vf, "-frames:v", str(frames),
+                             *_render._venc(16), "-an", str(out_mp4)])
+                return out_mp4.exists() and out_mp4.stat().st_size > 0
+        except Exception as e:  # noqa: BLE001 - fall back to Pillow + FFmpeg zoom below
+            log(f"Đồ hoạ động {kind} lỗi ({str(e)[:120]}): dùng bản đồ hoạ tĩnh nét + zoom mượt.")
+    still = work / "preview.png"
+    if not render_still_preview(spec, still, width, height, lang, log=log):
+        return False
+    _render.scene_clip(still, out_mp4, frames, "zoom_in", width, height, fps, zoom=0.05)
+    return out_mp4.exists() and out_mp4.stat().st_size > 0

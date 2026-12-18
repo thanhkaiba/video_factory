@@ -504,7 +504,7 @@ FINISH_SAY = {"fit": "cắt gọn độ dài", "facts": "kiểm chứng với t�
               "direct": "đạo diễn chọn hình ảnh", "reframe": "khuôn lại hình", "period": "chỉnh hình theo thời đại",
               "visref": "tra cứu hình ảnh thời đó", "shots": "duyệt kế hoạch góc máy", "market": "viết tiêu đề và ảnh bìa",
               "hook": "kiểm câu mở đầu", "marks": "đánh dấu thời gian, địa điểm", "rhythm": "lên nhịp dựng",
-              "recheck": "soát lại ảnh cũ", "sets": "đạo diễn chọn bộ ảnh mẫu"}
+              "explainer": "dựng bản đồ & biểu đồ dữ liệu", "recheck": "soát lại ảnh cũ", "sets": "đạo diễn chọn bộ ảnh mẫu"}
 
 
 def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: str) -> None:
@@ -596,6 +596,7 @@ def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: st
     # the edit's rhythm, planned from the whole story: how tense each scene is, a second camera position at the peaks,
     # the facts worth reading on screen, the journeys worth a map (long videos; a channel setting)
     step("rhythm", cfg.get("edit_rhythm", True) is not False and cfg.get("format") != "short", lambda: script.rhythm_pass(ch, sb, log), "Bỏ qua bước lên nhịp dựng")
+    step("explainer", bool(cfg.get("explainer_graphics")) and cfg.get("format") != "short", lambda: script.explainer_pass(ch, sb, research_text, log), "Bỏ qua bước lên đồ hoạ bản đồ & dữ liệu")
     step("recheck", True, lambda: _recheck_pictures(vid, sb, log), "Bỏ qua bước soát lại ảnh cũ")   # a history channel: when and where, on screen
     # the owner's review stops (gates.py): the director's looks, places, objects and shot choices are made here with the
     # script, never on a rented machine waiting for them (the owner, 2026-12-06)
@@ -3553,7 +3554,7 @@ def run_pipeline(vid: int) -> None:
         ch, cfg = _with_length(ch, sb)
         if len(sb.get("parts") or []) > 1:
             ch = _start_serial(ch, vid, v, sb, research_text, log)
-        sb["_todo"] = ["fit", "review", "facts", "distinct", "direct", "visref", "shots", "market", "hook", "marks", "rhythm", "sets"]  # steps still owed to this draft; each is ticked off when done
+        sb["_todo"] = ["fit", "review", "facts", "distinct", "direct", "visref", "shots", "market", "hook", "marks", "rhythm", "explainer", "sets"]  # steps still owed to this draft; each is ticked off when done
         save_storyboard(vid, sb)  # keep the draft whatever happens next
         _finish_script(ch, sb, vid, v, log, research_text)
         log(f"Kịch bản xong: {len(sb['scenes'])} cảnh.")
@@ -3577,7 +3578,7 @@ def run_pipeline(vid: int) -> None:
             log(f"Viết lại theo góp ý thất bại: {e}")
             db.notify(vid, "error", f"AI chưa viết lại được: {sb['title']}")
             return
-        sb["_todo"] = ["review", "fit", "facts", "distinct", "direct", "visref", "shots", "market", "hook", "marks", "rhythm"]
+        sb["_todo"] = ["review", "fit", "facts", "distinct", "direct", "visref", "shots", "market", "hook", "marks", "rhythm", "explainer"]
         save_storyboard(vid, sb)
         meta = {k: val for k, val in db.get_video(vid)["meta"].items() if k not in ("feedback", "description", "tags")}
         meta["feedback_log"] = [*meta.get("feedback_log", []), fb][-10:]
@@ -4024,6 +4025,12 @@ def run_pipeline(vid: int) -> None:
                    lambda i: scene_files(vid, i)[1], lambda i: scene_files(vid, i)[0],
                    lambda sc_, said, anyone: _full_prompt(cfg, said, sb, place_look=sets.place_look(sb, sc_), people=anyone),
                    log, check_cancel=lambda: _check(vid), save=lambda: save_storyboard(vid, sb))
+    if cfg.get("explainer_graphics"):
+        from .pipeline import motion
+
+        for i, sc in enumerate(scenes):
+            if sc.get("graphic") and not scene_files(vid, i)[1].exists():
+                motion.render_still_preview(sc["graphic"], scene_files(vid, i)[1], w, h, cfg.get("language") or "en", log)
     todo = [i for i in range(n) if not scene_files(vid, i)[1].exists()]
     if qa and todo and cfg.get("brief_review", True) is not False:
         # every picture's words read against the story before any is drawn (preflight.py): a fault found here is a
@@ -4103,6 +4110,8 @@ def run_pipeline(vid: int) -> None:
             log(f"Bỏ qua kiểm tra liền mạch: {e}")
             redo = []
         for i, problem in redo:
+            if scenes[i].get("graphic"):
+                continue
             _check(vid)
             log(f"Liền mạch: vẽ lại cảnh {i + 1} ({problem})")
             draw(i, scenes[i], scene_files(vid, i)[1], note=f"Important: {problem}")
@@ -4490,6 +4499,7 @@ def run_pipeline(vid: int) -> None:
             dur = math.ceil((lead + a + gap + pause + (0.8 if i == n - 1 else 0)) * fps) / fps
             timeline.append({"mark": sc.get("mark") if cfg.get("history_marks") else None, "image": img, "audio": audio, "narration": "" if sc.get("silent") else sc["narration"], "motion": paced_motion(sc) if rhythm else sc.get("motion", "zoom_in"),
                              **({"tension": sc.get("tension"), "route": sc.get("route"), "image_b": alt_file(vid, i) if alt_ready(vid, i, sc) else None} if rhythm and sc.get("tension") else {}),
+                             **({"graphic": sc["graphic"]} if cfg.get("explainer_graphics") and sc.get("graphic") else {}),
                              "clip": clip_file(vid, i) if (i in wanted or sc.get("footage")) and clip_file(vid, i).exists() else None, "audio_dur": a, "voice_start": lead, "beat": beat, "dur": dur, "start": t})
             t += dur
         hook = sb.get("hook_text")
@@ -6585,6 +6595,50 @@ def _ahead_loop() -> None:
         except Exception:  # noqa: BLE001 - never let it stop
             traceback.print_exc()
         time.sleep(30)
+
+
+def clone_video_to_channel(src_vid: int, target_cid: int, enqueue: bool = True, log=print) -> int:
+    """Clone an existing researched explainer video into another language channel (e.g. ja -> de / fr):
+    adapts title, metadata, narration, spoken text and graphic labels via script.localize_storyboard(),
+    reuses non-graphic background photos, and creates a new video ready for localized voice + graphics + render."""
+    src_v = db.get_video(src_vid)
+    if not src_v:
+        raise ValueError(f"Không tìm thấy video #{src_vid}.")
+    target_ch = db.get_channel(target_cid)
+    if not target_ch:
+        raise ValueError(f"Không tìm thấy kênh #{target_cid}.")
+    sb = load_storyboard(src_vid)
+    if not sb or not sb.get("scenes"):
+        raise ValueError(f"Video #{src_vid} chưa có kịch bản (storyboard.json).")
+    with llm.channel(target_ch["config"]):
+        loc_sb = script.localize_storyboard(sb, target_ch, log=log)
+    new_vid = db.create_video(target_cid, loc_sb.get("title") or src_v.get("topic") or "", notes=f"Nhân bản từ video #{src_vid}")
+    dst_proj = project_dir(new_vid)
+    src_proj = project_dir(src_vid)
+    # Carry over verified research brief and reusable background pictures (graphic scenes will render fresh localized graphics)
+    if (src_proj / "research.txt").exists():
+        shutil.copyfile(src_proj / "research.txt", dst_proj / "research.txt")
+    (dst_proj / "images").mkdir(parents=True, exist_ok=True)
+    for i, sc in enumerate(loc_sb.get("scenes") or []):
+        if sc.get("graphic"):
+            continue
+        src_img = scene_files(src_vid, i)[1]
+        if src_img.exists():
+            shutil.copyfile(src_img, scene_files(new_vid, i)[1])
+    save_storyboard(new_vid, loc_sb)
+    meta = {
+        "cloned_from": src_vid,
+        "description": loc_sb.get("description") or "",
+        "tags": loc_sb.get("tags") or [],
+        "hashtags": loc_sb.get("hashtags") or [],
+        "title_options": loc_sb.get("title_options") or [],
+        "scenes": len(loc_sb.get("scenes") or []),
+    }
+    db.update_video(new_vid, title=str(loc_sb.get("title") or "")[:100], status="queued" if enqueue else "script_review", meta=meta)
+    db.log(new_vid, f"Đã nhân bản kịch bản từ video #{src_vid} sang kênh {target_ch['name']} ({target_ch['config'].get('language')}).")
+    if enqueue:
+        _wake.set()
+    return new_vid
 
 
 def start() -> None:
