@@ -203,6 +203,24 @@ LOAD_VRAM_FREE = 2.5   # GB of graphics memory left (protects 12 GB 5070 / 16 GB
 LOAD_TEMP = 85         # °C of the card
 LOAD_CPU = 95          # % of the processor
 _helper_load_at: dict = {}   # url -> (at, why)
+# url -> when this machine last drew there. ComfyUI keeps the model it loaded for us in the card (FLUX Klein int8 leaves
+# ~2 GB free on the 12 GB 5070, 2026-12-18), so its graphics memory says nothing about other programs while we use it.
+_drew_at: dict = {}
+OUR_VRAM_S = 600
+
+
+def _ours_loaded(url: str) -> bool:
+    """The model filling that ComfyUI's card was loaded for this machine: it drew for us lately (this run), or the last
+    picture its ComfyUI drew was ours (after this app restarted) within the hour."""
+    if time.time() - _drew_at.get(url, 0) <= OUR_VRAM_S:
+        return True
+    try:
+        last = next(iter((http.get_json(url + "/history?max_items=1", timeout=5) or {}).values()), None)
+        extra = last["prompt"][3] if last and len(last.get("prompt") or []) > 3 and isinstance(last["prompt"][3], dict) else {}
+        mine = str(extra.get("client_id") or "").startswith(f"vfhelp|{_me()}|")
+        return mine and time.time() - float(extra.get("create_time") or 0) / 1000 <= 6 * OUR_VRAM_S
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _helper_load(url: str) -> str:
@@ -216,7 +234,7 @@ def _helper_load(url: str) -> str:
         sy, dev = st.get("system") or {}, (st.get("devices") or [{}])[0]
         if sy.get("ram_total") and 1 - float(sy.get("ram_free") or 0) / float(sy["ram_total"]) >= LOAD_RAM:
             why.append(f"RAM {round(100 * (1 - float(sy['ram_free']) / float(sy['ram_total'])))}%")
-        if dev.get("vram_total") and float(dev.get("vram_free") or 0) / 1024 ** 3 < LOAD_VRAM_FREE:
+        if dev.get("vram_total") and float(dev.get("vram_free") or 0) / 1024 ** 3 < LOAD_VRAM_FREE and not _ours_loaded(url):
             why.append(f"VRAM còn {float(dev.get('vram_free') or 0) / 1024 ** 3:.1f} GB")
     except Exception:  # noqa: BLE001 - not answering is judged by _helper_free
         pass
@@ -274,7 +292,11 @@ PEER_WAIT = 1800   # a picture for the peers waits this long for one to be free,
 @contextmanager
 def drawing_on(prefer_helper: bool = False):
     """Lease a ComfyUI for one picture: this machine's, or a free helper's (first, with prefer_helper). Waits while
-    every one is drawing. Inside, every ComfyUI call of this thread goes to the leased one."""
+    every one is drawing. Inside, every ComfyUI call of this thread goes to the leased one. A channel whose pictures
+    are drawn on Google Flow (config flow_images) leases none."""
+    if config.get("flow_images"):
+        yield None
+        return
     own = config.get("comfy_url").rstrip("/")
     peer_only, since = bool(config.get("peer_only")), time.time()
     with _lease_lock:
@@ -290,9 +312,13 @@ def drawing_on(prefer_helper: bool = False):
             _lease_lock.wait(timeout=2)
     prev = getattr(_tls, "base", None)
     _tls.base = pick if pick != own else None
+    if pick != own:
+        _drew_at[pick] = time.time()
     try:
         yield pick
     finally:
+        if pick != own:
+            _drew_at[pick] = time.time()
         _tls.base = prev
         with _lease_lock:
             _leased.discard(pick)

@@ -56,7 +56,8 @@ def review(ch: dict, sb: dict, todo: list[int], log=print) -> dict:
     cid = ch["id"]
     lessons = learn.brief_lessons(cid)
     scenes = sb.get("scenes") or []
-    due = [i for i in todo if 0 <= i < len(scenes) and scenes[i].get("brief_ok") != _mark(scenes[i], lessons)]
+    # (a spec scene's words are compiled from the director's spec, checked by code: scenespec.lint, never reworded)
+    due = [i for i in todo if 0 <= i < len(scenes) and not scenes[i].get("spec") and scenes[i].get("brief_ok") != _mark(scenes[i], lessons)]
     if not due:
         return {"read": 0, "mended": []}
     who = cast.load(cid)
@@ -101,6 +102,9 @@ def review(ch: dict, sb: dict, todo: list[int], log=print) -> dict:
                 if not s.get("ok") and words and words != sets.words(sc) and keeps_people(sets.words(sc), words, names):
                     sc.setdefault("words_before_review", sets.words(sc))
                     set_words(sc, words)
+                    fitted, _ = sets.fit_to_words(cid, sb, sc)   # the blocking follows the mended words (#129)
+                    sc.clear()
+                    sc.update(fitted)
                     sc["brief_review"] = str(s.get("problem") or "")[:300]
                     mended.append((i, sc["brief_review"]))
                 sc["brief_ok"] = _mark(sc, lessons)

@@ -291,6 +291,8 @@ def channel_overrides(cfg: dict, step: str = "") -> dict:
             out["help_clips"] = True
     if cfg.get("gpu_provider") in ("vast", "runpod"):
         out["gpu_provider"] = cfg["gpu_provider"]
+    if cfg.get("image_provider") == "flow":   # pictures drawn on Google Flow (app/flowdraw.py): no ComfyUI is leased for them
+        out["flow_images"] = True
     if cfg.get("image_qa") in ("on", "off"):   # the AI's look at each picture and clip, for this channel ("": the machine's)
         out["image_qa"] = cfg["image_qa"] == "on"
     if cfg.get("clip_quality") in CLIP_QUALITY:   # "mid": Wan 2.2 at 720p, its first steps without the speed LoRA

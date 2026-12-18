@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -140,3 +141,62 @@ def draw(cid: int, cfg: dict, prompt: str, w: int, h: int, out: Path, refs: list
     im.save(out, "PNG")
     got.unlink(missing_ok=True)
     log(f"Flow vẽ xong {out.name}.")
+
+
+# --- a scene's picture on Flow (a picture film: no clips) ------------------------------------------------------------
+# Flow's Edit gives back a picture shaped like the one it edits (no size choice): the scene is drawn over its widest
+# reference (the place from this camera position), else over the channel's style place; the references' numbers in the
+# words follow the new order.
+LEAD = "The reference images show, in order, "
+STYLE_ONLY = "a style sample only: paint a NEW picture in exactly its hand-drawn style, line work and colours, taking nothing else from it"
+
+
+def _ratio(f: Path) -> float:
+    from PIL import Image
+
+    try:
+        with Image.open(f) as im:
+            return im.width / max(1, im.height)
+    except Exception:  # noqa: BLE001
+        return 1.0
+
+
+def scene_order(refs: list[Path], ratio: float) -> list[int]:
+    """The references' new order (old indexes) with the widest one that is about the picture's shape first; -1 first
+    when none is (the channel's style place goes there)."""
+    wide = [k for k, f in enumerate(refs) if abs(_ratio(f) - ratio) <= 0.25]
+    if not wide:
+        return [-1, *range(len(refs))]
+    return [wide[0], *[k for k in range(len(refs)) if k != wide[0]]]
+
+
+def renumber(prompt: str, order: list[int]) -> str:
+    """The lead's "(1) ...; (2) ..." (sets.scene_refs) in the new order; -1 is the style sample."""
+    at = prompt.find(LEAD)
+    if at < 0:
+        return prompt
+    body_at = at + len(LEAD)
+    end = prompt.find(". Paint ONE", body_at)
+    if end < 0:
+        return prompt
+    parts = re.split(r"; \(\d+\) ", prompt[body_at:end])
+    if not parts or not re.match(r"\(1\) ", parts[0]):
+        return prompt
+    parts[0] = parts[0][4:]
+    items = [STYLE_ONLY if k < 0 else (parts[k] if k < len(parts) else "") for k in order]
+    return prompt[:body_at] + "; ".join(f"({n + 1}) {t}" for n, t in enumerate(items)) + prompt[end:]
+
+
+def draw_scene(cid: int, cfg: dict, prompt: str, w: int, h: int, out: Path, refs: list[Path], log=lambda m: None) -> None:
+    """One scene's picture of a picture film, drawn over its place (see scene_order)."""
+    refs = [Path(r) for r in refs or [] if r and Path(r).exists()]
+    order = scene_order(refs, w / max(1, h))
+    files = [style_base(cid, cfg, False) if k < 0 else refs[k] for k in order]
+    if files and files[0] is None:
+        raise FlowDrawError("Chưa có ảnh phong cách địa điểm nào của kênh để Flow vẽ cảnh (đặt flow_style_place).")
+    if not refs:   # no reference at all: draw() takes the style place and asks for a NEW picture in its style
+        return draw(cid, cfg, prompt, w, h, out, log=log)
+    words = renumber(prompt, order) if order != list(range(len(refs))) else prompt
+    if order[0] < 0 and LEAD not in prompt:
+        words = NEW_IN_STYLE + words
+    draw(cid, cfg, words, w, h, out, refs=files, log=log)

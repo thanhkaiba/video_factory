@@ -55,5 +55,28 @@ class SceneFeelTest(unittest.TestCase):
         self.assertTrue(self.audio[1].exists())
 
 
+    def test_a_line_fixed_keeps_the_directors_sets(self):
+        # 2026-12-18: 8 lines fixed in #129 sent the director over all 270 scenes again
+        from app import sets
+
+        sb = jobs.load_storyboard(self.vid)
+        sb["sets_key"] = sets.key(sb)
+        jobs.save_storyboard(self.vid, sb)
+        self.save(1, narration="Làng yên. Gió nổi.", spoken="Làng yên. Gió nổi.")
+        sb = jobs.load_storyboard(self.vid)
+        self.assertEqual(sb["scenes"][1]["narration"], "Làng yên. Gió nổi.")
+        self.assertEqual(sb["sets_key"], sets.key(sb))
+        self.assertFalse(self.audio[1].exists())
+
+    def test_sets_not_made_yet_stay_owed(self):
+        from app import sets
+
+        sb = jobs.load_storyboard(self.vid)
+        sb["sets_key"] = "made-for-another-draft"
+        jobs.save_storyboard(self.vid, sb)
+        self.save(1, narration="Làng yên. Gió nổi.", spoken="Làng yên. Gió nổi.")
+        self.assertNotEqual(jobs.load_storyboard(self.vid)["sets_key"], sets.key(jobs.load_storyboard(self.vid)))
+
+
 if __name__ == "__main__":
     unittest.main()

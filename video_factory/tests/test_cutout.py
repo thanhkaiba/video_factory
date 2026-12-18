@@ -16,7 +16,7 @@ def sheet():
 
 
 def matte(box):
-    def cut(im):
+    def cut(im, model=None):
         a = Image.new("L", im.size, 0)
         a.paste(255, box)
         out = im.convert("RGBA")

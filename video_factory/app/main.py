@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import accounts, cast, config, costs, db, gates, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche, logbundle, voicecast, voicelib, myvoice, loginalarm, topic_director, steps
+from . import accounts, cast, config, costs, db, gates, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, sets, niche, logbundle, voicecast, voicelib, myvoice, loginalarm, topic_director, steps
 from .pipeline import book, fonts, images, script, thumbnail, tts, vietsub, youtube, facebook
 from .setup import comfy, faces, system, tasks
 
@@ -228,6 +228,9 @@ def _startup() -> None:
     jobs.start()
     selfheal.start()
     updater.start_auto()
+    from . import hotdeploy
+
+    hotdeploy.start()   # new code from source goes in by itself at a safe moment (no video drawing or uploading)
     comments.start()
     ads.start()
     myvoice.start()   # the owner's own voices (Giọng của tôi), fetched from the portal once per machine
@@ -1057,6 +1060,13 @@ class ChannelIn(BaseModel):
     config: dict
 
 
+@app.get("/api/hotdeploy")
+def hotdeploy_status():
+    from . import hotdeploy
+
+    return {**hotdeploy.status(), "busy": hotdeploy.busy()}
+
+
 @app.post("/api/channels")
 def save_channel(body: ChannelIn, request: Request):
     u = getattr(request.state, "user", None)
@@ -1882,6 +1892,9 @@ def update_scene(vid: int, idx: int, body: dict):
     sc = sb["scenes"][idx]
     audio, img = jobs.scene_files(vid, idx)
     stale_reading = False
+    # the director's sets were made for this episode: a few words changed in one scene keep them (its key is the
+    # scenes' words). 2026-12-18: 8 lines fixed in #129 sent the director over all 270 scenes again, 27 minutes
+    staged = bool(sb.get("sets_key")) and sb.get("sets_key") == sets.key(sb)
     if "narration" in body and body["narration"] != sc["narration"]:
         sc["narration"] = body["narration"]  # subtitle text only: the audio is still valid
         if "spoken" not in body:  # caller has no separate reading, so the voice follows the subtitle
@@ -1915,6 +1928,8 @@ def update_scene(vid: int, idx: int, body: dict):
         sc["pace"], reread = body["pace"], True
     if reread:
         audio.unlink(missing_ok=True)
+    if staged:
+        sb["sets_key"] = sets.key(sb)
     jobs.save_storyboard(vid, sb)
     return {"ok": True, "stale_reading": stale_reading}
 
@@ -3613,7 +3628,9 @@ def channel_yt_image(cid: int, name: str):
         raise HTTPException(404)
     f = ytprofile.folder(cid) / f"{name}.jpg"
     if not f.exists():
-        raise HTTPException(404)
+        # no picture yet: an empty answer the browser keeps a while (the <img> falls back to the initial). A 404 was
+        # asked again at every redraw of the side list, a console of red lines (owner, 2026-12-18)
+        return Response(status_code=204, headers={"Cache-Control": "max-age=600"})
     return FileResponse(f, headers={"Cache-Control": "max-age=3600"})
 
 

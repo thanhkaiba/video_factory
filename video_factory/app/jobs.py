@@ -18,7 +18,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import blockout, cast, config, costs, db, flowdraw, gates, languages, layout, learn, license, llm, outro, preflight_steps, proc, redraws, rig, sets, steps, voicedesign
+from . import blockout, cast, config, costs, db, erase_note, flowdraw, gates, languages, layout, learn, license, llm, outro, preflight_steps, proc, redraws, rig, sets, steps, voicedesign
 from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, videocheck, youtube, sfx, facebook, visref
 from .proc import media_duration, run
 
@@ -120,11 +120,59 @@ def load_storyboard(vid: int) -> dict | None:
     return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
 
 
+_sb_lock = threading.Lock()
+
+
 def save_storyboard(vid: int, sb: dict) -> None:
     path = project_dir(vid) / "storyboard.json"
     tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(sb, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(path)  # a reader (the API polls this file) never sees half of it
+    with _sb_lock:   # the voices are read beside the pictures (_voices_beside): two threads save the same storyboard
+        for k in range(20):
+            try:
+                text = json.dumps(sb, ensure_ascii=False, indent=2)
+                break
+            except RuntimeError:   # the other thread changed it while it was written out: again
+                if k == 19:
+                    raise
+                time.sleep(.05)
+        tmp.write_text(text, encoding="utf-8")
+        tmp.replace(path)  # a reader (the API polls this file) never sees half of it
+
+
+# a video's voices read in a thread of their own while its pictures are drawn: the voices go to ElevenLabs or this
+# machine's CPU, the pictures to the GPUs, and the rented cards never wait for a voice (the owner, 2026-12-18: #129's
+# 4090 and 5070 stood idle while 158 lines were read and paced)
+_voices_bg: dict[int, dict] = {}
+
+
+def _voices_beside(vid: int, cfg: dict, read, log) -> None:
+    _join_voices(vid)
+    box: dict = {}
+    llm_ctx = dict(getattr(llm._ctx, "__dict__", {}))
+
+    def go() -> None:
+        llm._ctx.__dict__.update(llm_ctx)
+        config.use_step(cfg, "voice")   # the voice step's place, in this thread only
+        try:
+            read()
+        except BaseException as e:  # noqa: BLE001 - given to the video's thread where it waits for the voices
+            box["error"] = e
+
+    box["thread"] = threading.Thread(target=go, daemon=True, name=f"voices-{vid}")
+    _voices_bg[vid] = box
+    box["thread"].start()
+    log("Giọng đọc chạy song song với bước vẽ ảnh: máy GPU không phải chờ.")
+
+
+def _join_voices(vid: int, quiet: bool = False) -> None:
+    """Wait for the voices read beside the pictures; their failure is the video's (not when it ends anyway: quiet)."""
+    box = _voices_bg.get(vid)
+    if not box:
+        return
+    box["thread"].join()
+    _voices_bg.pop(vid, None)
+    if "error" in box and not quiet:
+        raise box["error"]
 
 
 def clip_file(vid: int, i: int) -> Path:
@@ -239,8 +287,30 @@ def asks_refs(cfg: dict) -> bool:
 
 def enqueue(vid: int) -> None:
     _cancel.discard(vid)
-    db.update_video(vid, status="queued", error="", stage="", progress=0)
+    # a video with work done keeps its stage and progress: under way, it goes before the videos not begun (db.next_queued).
+    # 2026-12-18: #129 stopped at its pictures stop for a fix and run again came back as new, and a Vietsub video took its turn
+    begun = load_storyboard(vid) is not None
+    db.update_video(vid, status="queued", error="", **({} if begun else {"stage": "", "progress": 0}))
+    if _held.get("vid") == vid:
+        _held.update(vid=0, until=0.0)
     _wake.set()
+
+
+# the turn of a video the owner (or a fix) stopped while it was under way is kept for it a little: stopped to change
+# something and run again, it must not find another video in its place (#129 twice on 2026-12-18)
+HOLD_TURN_S = 180
+_held = {"vid": 0, "until": 0.0}
+
+
+def _turn_held() -> bool:
+    """True while the worker keeps its turn for a video stopped a moment ago (not yet run again)."""
+    if not _held["vid"] or _held["until"] <= time.time():
+        return False
+    v = db.get_video(_held["vid"]) or {}
+    if v.get("status") != "cancelled":   # run again (it takes its turn now) or deleted
+        _held.update(vid=0, until=0.0)
+        return False
+    return True
 
 
 def cancel(vid: int) -> None:
@@ -330,7 +400,7 @@ def _no_bodies(text: str) -> str:
 
 
 def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None, place_look: str = "", era: bool = True, people: bool = True,
-                 named: bool = False) -> str:
+                 named: bool = False, body: bool = True, compiled: bool = False, hour: str | None = None) -> str:
     """The channel's art style FIRST, then the picture, the owner's reference look and the period look.
 
     The style leads because image models weigh the start of a prompt most and cut a long one off at the
@@ -348,15 +418,19 @@ def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None, place_look: str
     # bodies said right after the scene, in positive words (a negative prompt does nothing at CFG 1): the owner's most
     # common rejection is a face, a hand or a leg drawn wrong
     # (`named`: the words name the people of a staged scene by name only - "Thảo stands", no "woman" in them)
-    body = BODY_WORDS if people and (named or _PEOPLE.search(images.positive(prompt or ""))) else ""   # "No people." names nobody
+    # (`body` False: a face close-up or a hands view - "two arms, two hands, two legs" put a floating hand into a
+    # head-and-shoulders picture of Knut, #129 scene 248)
+    body = BODY_WORDS if body and people and (named or _PEOPLE.search(images.positive(prompt or ""))) else ""   # "No people." names nobody
     # the style's light and words said after the scene come from data/rules/prompt.json, read live (rules.py): a night
     # room drawn as bright day by the style's "natural light" is mended there, mid-run, without a restart
     from . import rules
 
-    parts = [rules.style_for(cfg.get("style_prompt") or "", prompt), prompt, body, rules.after_scene(prompt),
+    # (`hour`: a spec scene's own hour - the night rules go by it, not by a "candle" somewhere in the words)
+    parts = [rules.style_for(cfg.get("style_prompt") or "", prompt, hour), prompt, body, rules.after_scene(prompt, hour),
              sb.get("ref_style"), taught, place_look or (sb.get("period_look") if era else "")]
     if not people:   # a place or an object alone: nothing that names a body (see _no_bodies)
-        parts = [_no_bodies(str(p)) if p else p for p in parts]
+        # (`compiled`: a spec's words, checked and positive - its "tower foot" and "clock face" are things and stay)
+        parts = [p if compiled and k == 1 else _no_bodies(str(p)) if p else p for k, p in enumerate(parts)]
         # and its stillness said in words that name no one: Tập 4 scene 121 (the back garden, the pen, the ducks, no
         # cast) got two girls standing among the greens
         parts.insert(2, "The place is deserted and still, empty and quiet, only the animals and things named here in it")
@@ -375,13 +449,19 @@ def set_brief(ch: dict, cfg: dict, sb: dict, sc: dict, size: tuple[int, int], bo
 def _set_brief(ch: dict, cfg: dict, sb: dict, sc: dict, size: tuple[int, int], boxes: bool, note: str = "") -> tuple[str, list]:
     """One scene's whole prompt and its reference pictures [(what, file)] when the episode is drawn from approved sets.
     Module-level so the rehearsal on this PC (dryrun.py) builds exactly what the drawing gets."""
+    # a scene the director wrote a spec for (scenespec.py): one truth, compiled by code - no boxes, no blocking words
+    if sc.get("spec"):
+        from . import scenespec
+
+        return scenespec.brief(ch, cfg, sb, sc, _full_prompt, note)
     # a picture with nobody in it (an object, a place): no words about bodies at all, the style's included
-    anyone = bool(sc.get("cast")) or bool(_PEOPLE.search(images.positive(sc.get("image_prompt") or "")))
+    anyone = bool(sc.get("cast")) or bool(_PEOPLE.search(images.positive(sets.words(sc))))
     # the place as the story has left it (a pulled-down pen not named), none for an insert; an insert's words without
     # the people around it (sets.drawn_words)
     here = sets.place_look(sb, sc)
-    own = sets.only_what_is_close(sc["image_prompt"], [c["name"] for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name")
-                                                        and c["name"] != (sc.get("staged") or {}).get("on")]) if sets.close_only(sc) else sc["image_prompt"]
+    # (without the clauses of what is NOT there: at CFG 1 the model draws what "no" names - #129's "no cap" drew a cap.
+    # The picture check still reads them: sets.drawn_words)
+    own = sets.without_negatives(images.positive(sets.drawn_words(sc, sb)))
     prompt = _full_prompt(cfg, own + (f" {note}" if note else ""), sb, place_look=here, people=anyone)
     if boxes:   # FLUX 3 Klein: the director's blocking as the model's own layout boxes, each person with their face
         got, head, table = sets.scene_boxes(ch, sb, sc, size)
@@ -389,6 +469,7 @@ def _set_brief(ch: dict, cfg: dict, sb: dict, sc: dict, size: tuple[int, int], b
             # the words written from that same blocking (sets.reword): one truth for the model
             said = sets.drawn_words(sc, sb)
             named = bool(sc.get("layout")) and said != sc["image_prompt"]
+            said = sets.without_negatives(images.positive(said))
             prompt = _full_prompt(cfg, said + (f" {note}" if note else ""), sb, place_look=here, people=anyone, named=named)
             return f"{head} {prompt} {table}", got
     got, lead = sets.scene_refs(ch, sb, sc, size)
@@ -1345,6 +1426,13 @@ def _sets_prep(ch: dict, sb: dict, log, vid: int | None = None) -> dict:
     def keep(step: str | None = None) -> None:
         if step:
             done.append(step)
+        if vid is not None and vid in _cancel and not step:   # cancelled: stop at this staged part (it is kept below)
+            if ck:
+                tmp = ck.with_suffix(".tmp")
+                tmp.write_text(json.dumps({"key": key_, "work": work, "done": done, **{k_: box[k_] for k_ in ("looks", "library") if k_ in box}},
+                                          ensure_ascii=False), encoding="utf-8")
+                tmp.replace(ck)
+            raise Cancelled()
         if ck:
             tmp = ck.with_suffix(".tmp")
             tmp.write_text(json.dumps({"key": key_, "work": work, "done": done, **{k_: box[k_] for k_ in ("looks", "library") if k_ in box}},
@@ -1394,6 +1482,8 @@ def _sets_prep(ch: dict, sb: dict, log, vid: int | None = None) -> dict:
                 ck.unlink(missing_ok=True)
         except llm.QuotaError as e:
             box["quota"] = e
+        except Cancelled as e:
+            box["cancelled"] = e
         except Exception as e:  # noqa: BLE001
             box["error"] = e
 
@@ -1468,7 +1558,13 @@ def _sets_ready(ch: dict, sb: dict, vid: int, log) -> bool:
 
 
 def _sets_take(box: dict, sb: dict, vid: int, log) -> bool:
-    box["thread"].join()
+    while box["thread"].is_alive():   # a cancel is heard while the director works (2026-12-18: #129 ran on 10 minutes)
+        box["thread"].join(2)
+        if vid in _cancel:
+            box["thread"].join(30)   # it stops at its next staged part, its work kept for the next run
+            raise Cancelled()
+    if "cancelled" in box:
+        raise box["cancelled"]
     if "quota" in box:
         raise box["quota"]
     if "error" in box:
@@ -1749,6 +1845,7 @@ def _previz_gate(vid: int, ch: dict, sb: dict, log) -> None:
 def _pictures_gate(vid: int, ch: dict, sb: dict, log, idle=None) -> None:
     """The owner's third stop: every scene's picture (the voices are not reviewed: the owner, 2026-12-06 - they are read
     while the owner looks, `idle`). A note on a picture draws it again from a description rewritten with it."""
+    _join_voices(vid)   # the stop shows each scene's voice with its picture
     scenes = sb["scenes"]
     items = []
     for i, sc in enumerate(scenes):
@@ -1769,8 +1866,12 @@ def _pictures_gate(vid: int, ch: dict, sb: dict, log, idle=None) -> None:
                 if kind != "voice" and k_ in taught:
                     teach.add(int(i_))
         for i, t in pics.items():
-            scenes[i]["owner_fix"] = {"image": t, **({"learn": True} if i in teach else {})}
             keep_version(scene_files(vid, i)[1], "chu-kenh-bao-sua")   # the "before" of the review pages' before/after
+            # a note that only takes something out: erased from this picture, the rest of it kept (app/erase_note.py)
+            if i not in teach and erase_note.apply(scene_files(vid, i)[1], t, log) is None:
+                clip_file(vid, i).unlink(missing_ok=True)
+                continue
+            scenes[i]["owner_fix"] = {"image": t, **({"learn": True} if i in teach else {})}
             scene_files(vid, i)[1].unlink(missing_ok=True)
             alt_file(vid, i).unlink(missing_ok=True)
             clip_file(vid, i).unlink(missing_ok=True)
@@ -1989,6 +2090,10 @@ def people_words(sc: dict, looks: dict[str, str]) -> str:
     blind (Tập 4 scene 14 passed with Huệ in pink and the tiniest old woman of the village bigger than her son)."""
     as_ = sc.get("cast_as") or {}
     names = [f["who"] for f in sc.get("layout") or [] if f.get("who") and f["who"] != "extra"] or list(sc.get("cast") or [])
+    if sc.get("spec"):   # the spec's people, not the old blocking's (#129 scene 236: four boxed for a talk of two)
+        from . import scenespec
+
+        names = scenespec.seen(sc["spec"])
     rows = []
     for who in dict.fromkeys(names):
         look = looks.get(as_.get(who, who)) or looks.get(who) or ""
@@ -2008,6 +2113,10 @@ def faces_seen(sb: dict, sc: dict) -> list[tuple[str, str]]:
     for the gaunt weathered face of her picture, and the check, never shown that picture, let it through."""
     faces, as_ = sb.get("_faces") or {}, sc.get("cast_as") or {}
     out = []
+    if sc.get("spec"):
+        from . import scenespec
+
+        return [(n, faces[n]) for n in scenespec.seen(sc["spec"], faces_only=True) if n in faces][:2]
     for f in layout.people(sc.get("layout")):
         name = as_.get(f["who"], f["who"])
         if f["who"] != "extra" and f.get("facing") != "back" and name in faces and name not in dict(out):
@@ -2089,6 +2198,10 @@ def stale_pictures(vid: int, ch: dict, cfg: dict, sb: dict, boxes: bool, log=Non
 
 def _visible_cast(sc: dict) -> list[str]:
     from .flow_pack import _in_frame
+    if sc.get("spec") and not sc.get("zoomed"):   # the spec's people are the picture's (scenespec.py), never the old staging's
+        from . import scenespec
+
+        return scenespec.seen(sc["spec"])
     if sc.get("zoomed"):
         return [sc["zoomed"]]
     if sc.get("shot") in ("hands", "object") or (sc.get("staged") or {}).get("frame") == "insert":
@@ -2097,6 +2210,8 @@ def _visible_cast(sc: dict) -> list[str]:
 
 
 def _cast_note(sc: dict) -> str:
+    if sc.get("spec"):   # its compiled words and references already say who, each once
+        return ""
     names = _visible_cast(sc)
     if not names:
         return ""
@@ -2110,6 +2225,8 @@ def _seen_as(sb: dict, sc: dict) -> dict:
     """The scene as its picture check reads it: with its place's look, which is drawn into the picture too (the check
     saw the prompt alone, and a thing the place's look asked for came out as a fault no one wanted)."""
     here = sets.place_look(sb, sc)   # as it is drawn: what is pulled down by now left out, none for an insert
+    if (sc.get("spec") or {}).get("frame") in ("close", "hands", "object"):
+        here = ""   # (a spec's face, hands or thing alone is drawn without the place's look: scenespec.brief)
     # the moment around it: the check judged each picture alone and missed a scene's place in the story (the owner,
     # Tập 4: "review the story's context")
     all_ = sb.get("scenes") or []
@@ -3194,7 +3311,8 @@ def zoom_views(sc: dict, size: tuple[int, int]) -> list[tuple[str, tuple[int, in
     figs = {f["who"]: f for f in layout.people(sc.get("layout")) if f["who"] != "extra"}
     st = sc.get("staged") or {}
     order = [x for x in dict.fromkeys([*(sc.get("speakers") or []), st.get("on") or "", *(sc.get("cast") or [])]) if x in figs]
-    if (sc.get("shot") or "") in ("hands", "object") or not order:
+    # (a spec scene has no boxes that say where its people are: the old blocking's would cut the wrong part)
+    if (sc.get("shot") or "") in ("hands", "object") or not order or sc.get("spec"):
         return []
     out = []
     for who in order[:2]:
@@ -3237,6 +3355,55 @@ def zoom_in(sc: dict, best: Path, check, size: tuple[int, int]) -> Path | None:
             return out
         out.unlink(missing_ok=True)
     return None
+
+
+def scale_check(scenes: list[dict], todo: list[int], look, log):
+    """The picture check with the people's faces counted and measured first (facesize.py, code only): check(i, file) ->
+    (ok, problem, score) for draw_pipelined, or None when no scene of `todo` shows people or this machine cannot measure.
+    A person too many, or people of one depth at different sizes, rejects a scene's picture once (score 2: drawn anew,
+    not mended in place); found again on the redraw it is kept in `.left` {scene: fault} for the owner and the picture
+    goes on to `look` (the AI check, None: accepted)."""
+    from . import facesize
+
+    mine = {i for i in todo if scenes[i].get("spec") and facesize.judged(scenes[i]["spec"])}
+    try:
+        ready = bool(mine) and facesize.available()
+    except Exception:  # noqa: BLE001 - not measured: the pictures are checked as before
+        ready = False
+    if not ready:
+        if mine:
+            log(f"Chưa đếm/đo được người trong ảnh bằng code ({len(mine)} cảnh): máy này thiếu onnxruntime hoặc chưa tải được bộ dò mặt.")
+        return None
+    seen: set[int] = set()
+
+    def check(i: int, f: Path):
+        bad = ""
+        if i in mine:
+            try:
+                bad = facesize.fault(scenes[i]["spec"], f)
+            except Exception:  # noqa: BLE001 - a picture that cannot be measured is not rejected for it
+                bad = ""
+        if bad and i not in seen:
+            seen.add(i)
+            return False, bad, 2
+        if bad:
+            check.left[i] = bad
+        else:
+            check.left.pop(i, None)
+        return look(i, f) if look is not None else (True, "", 7)
+
+    check.left = {}
+    return check
+
+
+def flow_batch(scenes: list[dict], todo: list[int], most: int = 30) -> list[int]:
+    """The scenes of the next batch drawn on Flow: the rest of the first chapter not drawn yet (at most `most`; a
+    storyboard with no chapters: `most` in a row)."""
+    if not todo:
+        return []
+    ch0 = scenes[todo[0]].get("chapter")
+    out = [i for i in todo if ch0 is not None and scenes[i].get("chapter") == ch0] or todo
+    return out[:most]
 
 
 def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log, progress, check_cancel, ahead: int = 2, repair=None,
@@ -3442,6 +3609,13 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
 
 
 def run_pipeline(vid: int) -> None:
+    try:
+        return _run_pipeline(vid)
+    finally:
+        _join_voices(vid, quiet=True)   # a run that stops or fails does not leave its voices thread writing
+
+
+def _run_pipeline(vid: int) -> None:
     v = db.get_video(vid)
     ch = db.get_channel(v["channel_id"])
     if not ch:
@@ -3609,6 +3783,9 @@ def run_pipeline(vid: int) -> None:
         if sources:
             desc += "\n\nGiọng đọc dựa trên dữ liệu mở: " + "; ".join(f"{d} ({lic.upper()}) {u}" for d, lic, u in sources)
         desc += f"\n\n{tags_line}" if tags_line else ""
+        # the meta as it is NOW, not as this run read it: the owner's auto mode, switched on while the script was being
+        # written (video 129, 2026-12-17), was wiped by the copy read at the start
+        v["meta"] = {**v["meta"], **((db.get_video(vid) or {}).get("meta") or {})}
         v["meta"] = {**v["meta"], "description": v["meta"].get("description") or desc, "tags": v["meta"].get("tags") or sb.get("tags", []),
                      **({"pillar": str(sb["pillar"])[:200]} if sb.get("pillar") else {})}   # the director's choice: the video's playlist
         title = v["title"] or sb["title"]
@@ -3620,7 +3797,10 @@ def run_pipeline(vid: int) -> None:
     if not scenes:
         raise RuntimeError("Kịch bản không còn cảnh nào.")
     needs_review = cfg.get("content_type") in script.STORY_KINDS and (sb.get("review") or {}).get("passed") is False
-    if (needs_review or cfg.get("script_review") or v["meta"].get("review_script")) and not v["meta"].get("script_approved"):
+    if (needs_review or cfg.get("script_review") or v["meta"].get("review_script")) and not v["meta"].get("script_approved") \
+            and gates.video_auto(db.get_video(vid)):   # the owner's auto mode: this stop passes too, like every other
+        log("Kịch bản: video đang tự chạy, không dừng chờ duyệt.")
+    elif (needs_review or cfg.get("script_review") or v["meta"].get("review_script")) and not v["meta"].get("script_approved"):
         db.update_video(vid, status="script_review", stage="", progress=0.1)
         log("Kịch bản đang chờ bạn duyệt.")
         db.notify(vid, "review", f"Kịch bản chờ duyệt: {sb['title']}")
@@ -3720,10 +3900,14 @@ def run_pipeline(vid: int) -> None:
     if stepwise:   # the scenes the owner marked on a step's scene page while the video waited: made again first
         _take_marks(vid, sb, log)
     defer_voice = gates.on(cfg) and not _ahead_only() and _sets_wanted(ch, cfg, sb, vid, n)         and (cfg.get("image_provider") or config.get("image_backend")) == "comfyui"
+    # pictures still to draw: the voices are read beside them (_voices_beside), not before them
+    beside = (not _ahead_only() and not rig.on(cfg) and not flowdraw.on(cfg)   # (3D cut-outs speak their lines: voices first)
+              and any(not scene_files(vid, i)[1].exists() for i in range(n))
+              and any(not scene_files(vid, i)[0].exists() for i in range(n)))
     if stepwise:   # the voices are a step of their own: read now, on the machine the owner chose for them
         defer_voice = False
         steps.before(vid, "voice", cfg, log)
-        read_voices()
+        _voices_beside(vid, cfg, lambda: read_voices(late=True), log) if beside else read_voices()
     elif pictures_only(db.get_video(vid)):
         defer_voice = False
         log("Chỉ vẽ ảnh: giọng đọc để sau, không thuê GPU.")
@@ -3731,7 +3915,7 @@ def run_pipeline(vid: int) -> None:
         log("Giọng đọc làm trong lúc chờ bạn duyệt (máy GPU rảnh lúc đó); phần còn lại đọc sau bước duyệt ảnh.")
     else:
         defer_voice = False
-        read_voices()
+        _voices_beside(vid, cfg, lambda: read_voices(late=True), log) if beside else read_voices()
 
     if _ahead_only():   # the pictures need the GPU: this video waits for it, first in line
         return _ahead_stop(vid, log, "kịch bản và giọng đọc")
@@ -3834,7 +4018,8 @@ def run_pipeline(vid: int) -> None:
             prep = _sets_prep(ch, sb, log, vid)
         if prep is not None and not _sets_take(prep, sb, vid, log):
             use_sets = False
-    if use_sets and flowdraw.on(cfg):
+    flow_stills = flowdraw.on(cfg) and int(cfg.get("ai_clips") or 0) <= 0
+    if use_sets and flowdraw.on(cfg) and not flow_stills:
         # the Flow way (owner, 2026-12-13): the characters' and places' pictures drawn on Flow by the Playwright tool,
         # the owner approves them, and the clips are made on Flow from them - no scene pictures here, no Claude
         _sets_gates(vid, ch, sb, log, False)
@@ -3847,8 +4032,29 @@ def run_pipeline(vid: int) -> None:
     # FLUX 3 Klein draws the blocked scenes from its own layout boxes (sets.scene_boxes): on the rented 4090 it gave the
     # right number of people, where and how big the director put them, where words alone added people (Tập 4 trial,
     # 2026-12-07). Other models keep the references and words (scene_refs)
-    boxes = use_sets and str(config.get("image_workflow") or "").startswith("flux3_klein")
+    # `layout_boxes: false` (a channel's setting): no blocking boxes - the people's sizes from the floor plan's distances
+    # fought the words (#129 scene 227: Antje 8 m and Jonas 3.6 m away, "side by side" in the words, both drawn tiny;
+    # owner 2026-12-18: "bỏ ngay"); drawn from the words, the faces and the place
+    boxes = use_sets and not flowdraw.on(cfg) and str(config.get("image_workflow") or "").startswith("flux3_klein") \
+        and cfg.get("layout_boxes", True) is not False
     if use_sets:
+        # `scene_specs` (a channel's setting): the director writes each scene still to draw as one spec (scenespec.py),
+        # checked and compiled by code - the staging's boxes and the reworded words are no longer what is drawn (#129)
+        if cfg.get("scene_specs"):
+            from . import scenespec
+
+            _check(vid)
+            todo_ = [i for i, s in enumerate(sb["scenes"]) if not s.get("spec") and not scene_files(vid, i)[1].exists()]
+            if todo_:
+                db.update_video(vid, step="Ảnh: đạo diễn viết bản mô tả từng cảnh")
+                try:
+                    scenespec.write(ch, sb, todo_, log=log)
+                except llm.QuotaError:
+                    save_storyboard(vid, sb)   # (the batches already written are kept: not asked again after the wait)
+                    raise
+                except Exception as e:  # noqa: BLE001 - those scenes keep the old path, said
+                    log(f"Chưa viết được bản mô tả ({str(e)[:120]}).")
+                save_storyboard(vid, sb)
         # every scene's 3D layout in one Blender run (blockout.py); the 3D way (rig) builds its own, people posed in it
         if boxes and config.get("blockout_refs") and not rig3d:
             try:
@@ -3935,21 +4141,25 @@ def run_pipeline(vid: int) -> None:
         return _cast_note(sc) + prompt, refs
 
     def paint(prompt: str, refs: list, out: Path) -> None:
+        if flow_stills:   # drawn on Flow (Nano Banana's free Edit) over the scene's own place picture, its people as references
+            flowdraw.draw_scene(ch["id"], cfg, images.positive(prompt), w, h, out, refs, log=log)
+            return
         images.generate(prompt, _negative(cfg, sb), w, h, out, backend=cfg["face_provider"] if refs else img_backend, refs=refs or None)
         sc_ = briefed.get(prompt)
         # a wide or crowded scene's people drawn again one by one from their own sheets (sets.detail_people): a crowd
         # was drawn from words past the third face, and every face was tiny (Tập 4 on the rented 4090, 2026-12-07)
-        if sc_ and boxes and config.get("detail_people") and cfg.get("face_provider") == "comfyui" and images.comfy_takes_refs():
+        if sc_ and boxes and not sc_.get("spec") and config.get("detail_people") and cfg.get("face_provider") == "comfyui" and images.comfy_takes_refs():
             sets.detail_people(ch, sb, sc_, out, (w, h), log)
 
     def repair(i: int, picture: Path, fault: str, out: Path) -> bool:
         """The rejected picture again with only its fault changed (the local model that draws from references reads the
         picture itself as its reference). False when this machine's model cannot do that."""
-        if cfg.get("face_provider") != "comfyui" or not images.comfy_takes_refs():
+        if flow_stills or cfg.get("face_provider") != "comfyui" or not images.comfy_takes_refs():
             return False
         ask = ("The reference image is a nearly finished illustration with ONE fault. Paint the same picture again - the same "
                "composition, camera, people, place, light and painting style, everything where it is - and change ONLY this: "
-               f"{fault} The finished picture must show: {scenes[i]['image_prompt']}")
+               f"{sets.without_negatives(fault) or fault} The finished picture must show: "
+               f"{sets.words(scenes[i]) if scenes[i].get('spec') else scenes[i]['image_prompt']}")
         images.generate(_full_prompt(cfg, ask, sb), _negative(cfg, sb), w, h, out, backend="comfyui", refs=[picture])
         return True
 
@@ -4014,12 +4224,14 @@ def run_pipeline(vid: int) -> None:
             cutout_scene.pool(ch, sb, log)
         except Exception as e:  # noqa: BLE001 - a scene with someone nobody plays is made the usual way
             log(f"Chưa vẽ đủ dân làng phụ ({str(e)[:120]}).")
+        _join_voices(vid)
         cutout_scene.make(ch, sb, cut_todo, proj / "cutout",
                           lambda i: scene_files(vid, i)[1], lambda i: scene_files(vid, i)[0], lambda i: clip_file(vid, i),
                           cfg.get("format") or "16:9", log, check_cancel=lambda: _check(vid))
     # the 3D way (rig.py, the channel's "rig3d"): every staged scene's start frame drawn on its 3D and checked against
     # it; what it cannot do (a scene with no staging) is drawn below the usual way
     if rig3d and any(not scene_files(vid, i)[1].exists() for i in range(n)):
+        _join_voices(vid)
         rig.starts(ch, cfg, sb, [i for i in range(n) if not scene_files(vid, i)[1].exists()], proj / "rig",
                    lambda i: scene_files(vid, i)[1], lambda i: scene_files(vid, i)[0],
                    lambda sc_, said, anyone: _full_prompt(cfg, said, sb, place_look=sets.place_look(sb, sc_), people=anyone),
@@ -4037,10 +4249,25 @@ def run_pipeline(vid: int) -> None:
         path = scene_files(vid, i)[1]
         path.with_suffix(".review").write_text(str(path.stat().st_mtime_ns), encoding="ascii")
 
+    batched = flow_stills and gates.on(cfg) and not gates.auto(vid)
+    if batched:
+        # two minutes a picture on Flow: drawn one chapter at a time, the owner looks at each batch as it is done (owner,
+        # 2026-12-18: "dừng ở bước duyệt sau khi vẽ xong từng đợt ảnh"); the next run draws the next batch
+        batch = flow_batch(scenes, todo)
+        if len(batch) < len(todo):
+            log(f"Vẽ trên Flow đợt này {len(batch)} cảnh (cảnh {batch[0] + 1}-{batch[-1] + 1}), xong thì chờ bạn duyệt.")
+        todo = batch
+    # people the spec has at one depth are measured in the finished picture, by code (facesize.py: the faces' heights):
+    # one much bigger than the other is a fault like any the check finds, and the picture is drawn again - once a scene
+    # (#129: two people side by side, one of them tiny). Works with the AI check off too (a channel's image_qa "off").
+    look = (lambda i, f: script.check_image_scored(f, _seen_as(sb, scenes[i]), script.period_note(sb, _asks(sb, scenes[i])))) if qa else None   # (with what was learned so far)
+    # (not for pictures drawn on Flow: its free drawing is capped by the day, a redraw there is the owner's to ask)
+    measure = scale_check(scenes, todo, look, log) if use_sets and not flow_stills and cfg.get("scale_check", True) is not False \
+        and img_backend != "placeholder" else None
     qa = draw_pipelined(
         todo, lambda i: scene_files(vid, i)[1], lambda i: brief(i, scenes[i]), paint,
-        (lambda i, f: script.check_image_scored(f, _seen_as(sb, scenes[i]), script.period_note(sb, _asks(sb, scenes[i])))) if qa else None,   # (with what was learned so far)
-        1 + (int(config.get("image_qa_retries") or 0) if qa else 0), log,
+        measure or look,
+        max(2 if measure else 1, 1 + (int(config.get("image_qa_retries") or 0) if qa else 0)), log,
         lambda k: db.update_video(vid, progress=0.30 + 0.35 * min(1.0, (n - len(todo) + k) / n), step=f"Vẽ ảnh: xong {min(n, n - len(todo) + k)}/{n} cảnh"), lambda: _check(vid), repair=repair,
         # on a rented card (paid by the hour) four pictures are checked at a time, so it waits less for the AI
         ahead=int(config.get("image_qa_parallel") or (4 if config.rented() else 2)),
@@ -4052,13 +4279,21 @@ def run_pipeline(vid: int) -> None:
         can_repair=lambda: cfg.get("face_provider") == "comfyui" and images.comfy_takes_refs(), ledger=ledger if qa else None,
         zoom=(lambda i, best_, _p: zoom_in(scenes[i], best_, lambda f, v: script.check_image_scored(
             f, _seen_as(sb, v), script.period_note(sb, _asks(sb, scenes[i]))), (w, h))) if qa and config.get("zoom_redraws") is not False else None)
+    qa = bool(qa) and look is not None   # (the measuring alone is no AI check: the later AI looks stay off with it)
+    for i, bad in sorted((measure.left if measure else {}).items()):   # drawn again once and still so: the owner decides
+        if scene_files(vid, i)[1].exists():
+            hold_image(i)
+            log(f"Cảnh {i + 1}: vẽ lại một lần vẫn sai số người/tỉ lệ người ({bad[:140]}) - giữ ảnh, đánh dấu chờ bạn xem.")
+    if batched and any(not scene_files(vid, i)[1].exists() for i in range(n)):
+        _pictures_gate(vid, ch, sb, log)   # this batch; approved as it is: on to the next one (notes: Again redraws them)
+        return run_pipeline(vid)
     for i in range(n):  # anything a failure left without a picture (should not happen): drawn the plain way
         if not scene_files(vid, i)[1].exists():
             _check(vid)
             draw(i, scenes[i], scene_files(vid, i)[1])
     # the second camera position of the tensest scenes (the edit's rhythm): drawn the same way, checked the same way,
     # for the scenes long enough to hold two pictures; one that cannot be drawn leaves its scene with one picture
-    alt = [] if rig3d else alt_scenes(vid, scenes)
+    alt = [] if rig3d or flow_stills else alt_scenes(vid, scenes)
     for i in alt:
         alt_file(vid, i).unlink(missing_ok=True)   # one drawn for other words
     if alt and img_backend != "placeholder":
@@ -4113,6 +4348,7 @@ def run_pipeline(vid: int) -> None:
         _pictures_stop(vid)
     if gates.on(cfg):   # the owner's third stop: the pictures (the voices are not reviewed)
         _pictures_gate(vid, ch, sb, log, idle=_idle_work(vid, ch, sb, log))
+    _join_voices(vid)   # the clips, the hand-off and the render need every voice
     if defer_voice:   # what the waits left of the voices
         read_voices(late=True)
         if not gates.done(vid, "clips") and int(cfg.get("ai_clips") or 0) > 0 and any(sc.get("clip") != "still" and sc.get("video_prompt") for sc in scenes):
@@ -4185,7 +4421,10 @@ def run_pipeline(vid: int) -> None:
             if i in talk and not remote:
                 try:
                     return lipsync.make(scene_files(vid, i)[1], scene_files(vid, i)[0], scenes[i]["narration"], cfg["format"], out,
-                                        scenes[i].get("video_prompt") or "", people=scenes[i].get("layout"),
+                                        scenes[i].get("video_prompt") or "",
+                                        # (a spec scene's picture is not the old blocking's: its boxes would mask the
+                                        # wrong part of the picture - the speaker's own mouth held still)
+                                        people=None if scenes[i].get("spec") else scenes[i].get("layout"),
                                         speaker=next(iter(scenes[i].get("speakers") or []), ""))
                 except images.ImageError as e:
                     talk.discard(i)
@@ -6120,6 +6359,10 @@ def _work_once() -> None:
             return
     except Exception:  # noqa: BLE001 - the updater must never stop the queue
         traceback.print_exc()
+    if _turn_held():   # a video stopped a moment ago keeps its turn until it is run again (or the hold ends)
+        _wake.wait(timeout=3)
+        _wake.clear()
+        return
     v = db.next_queued()
     if not v:
         from . import hub
@@ -6335,6 +6578,7 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
         if vid in _cancel:
             db.update_video(vid, status="cancelled")
             db.log(vid, "Đã huỷ.")
+            _held.update(vid=vid, until=time.time() + HOLD_TURN_S)   # its turn kept a moment, for a run again
         else:  # the queue was put on hold: this video waits, with what it finished kept
             db.update_video(vid, status="queued", error="")
             db.log(vid, "Tạm dừng: video quay lại hàng đợi, phần đã làm xong được giữ lại.")

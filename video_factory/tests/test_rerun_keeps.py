@@ -27,14 +27,14 @@ class AltRejected(unittest.TestCase):
 
     def test_the_drawing_loop_reports_a_kept_faulty_picture(self):
         self.assertIn("kept=None", str(inspect.signature(jobs.draw_pipelined)))
-        src = inspect.getsource(jobs.run_pipeline)
+        src = inspect.getsource(jobs._run_pipeline)
         self.assertIn("kept=failed.add", src)
         self.assertIn('scenes[i]["alt_rejected"] = _alt_key(scenes[i])', src)
 
 
 class ClipTriesAndFlags(unittest.TestCase):
     def test_try_count_survives_a_restart(self):
-        src = inspect.getsource(jobs.run_pipeline)
+        src = inspect.getsource(jobs._run_pipeline)
         self.assertIn('min(1, int(scenes[i].get("clip_tries") or 0))', src)
         self.assertIn('scenes[i]["clip_tries"] = 1', src)
 
@@ -53,7 +53,7 @@ class ClipTriesAndFlags(unittest.TestCase):
                 jobs._clip_flags.pop(99, None)
 
     def test_time_left_is_measured_on_the_machine(self):
-        self.assertIn("Đo trên máy:", inspect.getsource(jobs.run_pipeline))
+        self.assertIn("Đo trên máy:", inspect.getsource(jobs._run_pipeline))
 
 
 class DirectorClipRules(unittest.TestCase):

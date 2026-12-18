@@ -47,7 +47,9 @@ class RegionsTest(unittest.TestCase):
         self.assertEqual([len(r["refs"]) for r in regs], [1, 1, 0])
         self.assertIn("portrait", regs[0]["refs"][0].name.lower() + "portrait")
         self.assertNotEqual(regs[0]["refs"][0], regs[1]["refs"][0])
-        self.assertIn("sitting on the ground", regs[0]["text"])
+        # no "sitting on the ground" by default: where someone sits is the director's to say (#129: a pub's floor)
+        self.assertIn(", sitting, ", regs[0]["text"])
+        self.assertNotIn("on the ground", regs[0]["text"])
         self.assertIn("stern", regs[0]["text"])
         self.assertIn("exactly 3 people", lead)
         # an unblocked scene: drawn as before
@@ -255,6 +257,16 @@ class RegionsTest(unittest.TestCase):
         self.assertNotRegex(got, r"field|background|behind")
         self.assertIn("clean confident line art", got)
         self.assertIn("realistic adult proportions", got)
+
+    def test_a_sheet_style_has_no_weather_or_street(self):
+        # channel 63, 2026-12-18: 'sea mist' and 'wet cobblestones' stood Jonas on a wet reflecting floor
+        style = ("cinematic semi-realistic digital painting, visible painterly brushwork, cool blue-teal North Sea light with "
+                 "soft sea mist, warm golden light from windows and lamps, deep soft shadows, rich texture in red brick, "
+                 "thatch, wet cobblestones and weathered wood")
+        got = sets.plain_style(style)
+        self.assertNotRegex(got, r"mist|wet|cobble|brick|lamps")
+        self.assertIn("visible painterly brushwork", got)
+        self.assertIn("deep soft shadows", got)
 
     def test_a_flashback_listener_keeps_the_flashback_look(self):
         p = lambda who: {"who": who, "x": .5, "feet": 1, "size": .9, "pose": "stand", "facing": "left"}   # noqa: E731

@@ -1594,9 +1594,18 @@ function contentMemory(ch) {
 // views came from; the countries
 const CH_METRICS = [["views", "Lượt xem", (v) => ovNum(v)], ["min", "Giờ xem", (v) => `${ovNum(Math.round(v / 6) / 10)} giờ`], ["avd", "Xem TB / lượt", (v) => `${Math.floor(v / 60)}:${String(Math.round(v % 60)).padStart(2, "0")}`], ["subs", "Người đăng ký mới", (v) => ovNum(v)]];
 const CH_SOURCES = { YT_SEARCH: "Tìm kiếm YouTube", RELATED_VIDEO: "Video đề xuất", SUBSCRIBER: "Trang chủ / kênh đăng ký", YT_CHANNEL: "Trang kênh", SHORTS: "Bảng tin Shorts", EXT_URL: "Ngoài YouTube", NO_LINK_OTHER: "Trực tiếp / không rõ", PLAYLIST: "Danh sách phát", YT_OTHER_PAGE: "Trang khác của YouTube", NOTIFICATION: "Thông báo", END_SCREEN: "Màn hình kết thúc", HASHTAGS: "Hashtag" };
+// the answer kept a while per channel: the overview redraws itself and asked YouTube Analytics again each time - a
+// channel without the Analytics right filled the console with 400s (owner, 2026-12-18)
+const CH_KEEP = {};
+async function chartsData(cid) {
+  const k = CH_KEEP[cid];
+  if (k && Date.now() - k.at < (k.err ? 600000 : 300000)) { if (k.err) throw k.err; return k.data; }
+  try { const data = await api(`/api/channels/${cid}/charts`); CH_KEEP[cid] = { at: Date.now(), data }; return data; }
+  catch (e) { CH_KEEP[cid] = { at: Date.now(), err: e }; throw e; }
+}
 async function drawCharts(ch, metric = "views", data = null) {
   const box = $("#ch-box"); if (!box) return;
-  if (!data) { try { data = await api(`/api/channels/${ch.id}/charts`); } catch (e) {
+  if (!data) { try { data = await chartsData(ch.id); } catch (e) {
     if (/Analytics/.test(e.message)) {
       box.innerHTML = `<div class="ch-need"><p>Biểu đồ lấy từ YouTube Analytics, mà lần đăng nhập YouTube trước của kênh chưa cho phép xem số liệu này.</p><p class="muted">Bấm nút dưới, đăng nhập lại đúng tài khoản Google của kênh và đồng ý cho xem số liệu YouTube Analytics. Không cần ngắt kết nối trước.</p><button class="btn primary" type="button" id="ch-reconn">Kết nối lại YouTube</button></div>`;
       $("#ch-reconn").onclick = () => connectYouTube(ch.id);

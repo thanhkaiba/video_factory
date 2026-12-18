@@ -36,6 +36,12 @@ def main() -> None:
 
         guard.main(sys.argv)
         return
+    if "--after" in sys.argv:   # started by an update put in from source (app/hotdeploy.py): the old app ends first
+        from . import hotdeploy
+
+        i = sys.argv.index("--after")
+        hotdeploy.wait_for(int(sys.argv[i + 1]))
+        del sys.argv[i:i + 2]
     from . import windowless
 
     windowless.setup()  # no console window (the packaged app): output to data/logs/app.log, no window for child programs

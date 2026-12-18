@@ -358,7 +358,7 @@ def voice_catalog(cfg: dict) -> list[dict]:
     engine = engine_for(cfg)
     hit = _catalog.get(engine)
     if hit and time.time() - hit[0] < 3600:
-        return hit[1]
+        return _for_language(hit[1], cfg)
     out: list[dict] = []
     p = _provider(engine)
     if p and p.get("driver") == "elevenlabs":
@@ -370,7 +370,8 @@ def voice_catalog(cfg: dict) -> list[dict]:
                 lab = v.get("labels") or {}
                 age = {"young": "young", "middle_aged": "adult", "middle aged": "adult", "old": "old"}.get(str(lab.get("age") or "").lower(), "")
                 out.append({"id": v["voice_id"], "name": v.get("name", ""), "gender": str(lab.get("gender") or "").lower(), "age": age,
-                            "note": ", ".join(str(lab.get(k)) for k in ("accent", "description", "use_case") if lab.get(k))[:80]})
+                            "note": ", ".join(str(lab.get(k)) for k in ("accent", "description", "use_case") if lab.get(k))[:80],
+                            "_lang": _designed_lang(lab, v.get("name", ""))})
         except Exception:  # noqa: BLE001 - fall back to the voices listed for the provider
             out = []
     if not out and p:
@@ -383,7 +384,36 @@ def voice_catalog(cfg: dict) -> list[dict]:
             g, a = _OPENAI_HINT.get(str(v["id"]), ("", "")) if engine == "openai" else ("", "")
             out.append({"id": str(v["id"]), "name": str(v.get("name") or v["id"]), "gender": g, "age": a, "note": ""})
     _catalog[engine] = (time.time(), out)
-    return out
+    return _for_language(out, cfg)
+
+
+def _designed_lang(labels: dict, name: str = "") -> str:
+    """The language a voice this app designed (voicedesign.py, labels vf=1) was made to speak: its "lang" label, or
+    for an older one, the language of the channel of the video it was made for, or (that video deleted) Vietnamese when
+    its name - the character's - is written with Vietnamese letters. "" = not one of ours / unknown."""
+    if str(labels.get("vf") or "") != "1":
+        return ""
+    if labels.get("lang"):
+        return str(labels["lang"])
+    try:
+        from ... import db
+
+        v = db.get_video(int(labels.get("video") or 0))
+        ch = db.get_channel(v["channel_id"]) if v else None
+        c = (ch or {}).get("config") or {}
+        c = c if isinstance(c, dict) else json.loads(c or "{}")
+        if ch:
+            return str(c.get("language") or "vi")
+    except Exception:  # noqa: BLE001
+        pass
+    return "vi" if re.search(r"[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]", name.split("·")[0].lower()) else ""
+
+
+def _for_language(voices: list[dict], cfg: dict) -> list[dict]:
+    """Leave out the voices designed for another language: a German channel (63, 2026-12-17) had its villagers cast
+    with voices made for Vietnamese grandmothers of Rơm Vàng ("Bà Mận · video 59")."""
+    lang = str(cfg.get("language") or "vi")
+    return [{k: x for k, x in v.items() if k != "_lang"} for v in voices if not v.get("_lang") or v["_lang"] == lang]
 
 
 def list_voices(engine: str) -> list[dict]:

@@ -71,12 +71,26 @@ def _hit(pattern: str, text: str) -> bool:
         return False
 
 
-def style_for(style: str, words: str) -> str:
+NIGHT_PROBE = "at night in the room"
+
+
+def _when(r: dict, words: str, hour: str | None) -> bool:
+    """A rule applies to these words. `hour` known ('' day, 'dusk', 'night' - a spec scene's, sets.hour_of): a rule
+    about the night (one the bare words "at night in the room" set off) goes by the hour, never by a word found
+    somewhere in the scene - a church's "candle stand" in an afternoon scene made it "a dark night scene" (#129 130)."""
+    if hour is not None and _hit(r["when"], NIGHT_PROBE):
+        # at night: the rule's own test on each sentence with the night said in it (a rule about night rooms still
+        # needs its room: a lane at night keeps its lit window)
+        return hour == "night" and any(_hit(r["when"], f"at night {s_}") for s_ in re.split(r"(?<=[.!?])\s+", words or ""))
+    return _hit(r["when"], words)
+
+
+def style_for(style: str, words: str, hour: str | None = None) -> str:
     """The channel's style for this picture: a matching swap leaves out the style's clauses it drops and adds its own."""
     if not style:
         return style
     for r in load().get("style_swaps") or []:
-        if not isinstance(r, dict) or not r.get("when") or not _hit(r["when"], words):
+        if not isinstance(r, dict) or not r.get("when") or not _when(r, words, hour):
             continue
         if r.get("drop"):
             try:
@@ -89,9 +103,9 @@ def style_for(style: str, words: str) -> str:
     return style
 
 
-def after_scene(words: str) -> str:
+def after_scene(words: str, hour: str | None = None) -> str:
     return ". ".join(str(r["add"]).strip().rstrip(".") for r in load().get("after_scene") or []
-                     if isinstance(r, dict) and r.get("add") and r.get("when") and _hit(r["when"], words))
+                     if isinstance(r, dict) and r.get("add") and r.get("when") and _when(r, words, hour))
 
 
 # ---- logic, read live: data/rules/hooks.py ----

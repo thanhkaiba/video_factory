@@ -46,7 +46,7 @@ class Order(unittest.TestCase):
         """run_pipeline calls steps.before for each step in the owner's order (the thumbnail after the render)."""
         import inspect
 
-        src = inspect.getsource(jobs.run_pipeline)
+        src = inspect.getsource(jobs._run_pipeline)
         at = [src.index(f'steps.before(vid, "{s}"') for s in ("topic", "script", "voice", "frame", "images", "clips", "sound", "render", "thumb")]
         self.assertEqual(at, sorted(at))
         self.assertLess(src.index('steps.before(vid, "render"'), src.index("render.assemble("))

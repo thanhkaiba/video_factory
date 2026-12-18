@@ -31,7 +31,7 @@ KINDS = {
 
 def briefs(ch: dict, cfg: dict, sb: dict, size: tuple[int, int]) -> list[dict]:
     """Every scene's brief as the drawing gets it: {scene, prompt, refs: [what], check: the scene as its check reads it}."""
-    boxes = str(cfg.get("image_workflow") or config.get("image_workflow") or "").startswith("flux3_klein")
+    boxes = str(cfg.get("image_workflow") or config.get("image_workflow") or "").startswith("flux3_klein") and cfg.get("layout_boxes", True) is not False
     rows = []
     for i, sc in enumerate(sb["scenes"]):
         prompt, got = jobs.set_brief(ch, cfg, sb, sc, size, boxes)

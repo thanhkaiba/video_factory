@@ -197,9 +197,14 @@ def _media_problems(cfg: dict, c: dict, out: list[dict]) -> None:
             out.append(_p(f"Chất lượng 1920 px cần card ≥ 24 GB VRAM (máy này {c['vram']:.0f} GB)", "", {"quality": "hd"}, "Hạ chất lượng kênh xuống HD"))
         if int(cfg.get("ai_clips") or 0) > 0 and not c["models"].get("wan22_i2v"):
             out.append(_p("Clip AI: thiếu model Wan 2.2", "model_wan22_i2v", {"ai_clips": 0}, "Tắt clip AI của kênh"))
+    elif img == "flow":   # Google Flow through the Playwright tool on this machine's Chrome (app/flowdraw.py): no key
+        from . import flowdraw
+
+        if not flowdraw.tool_python().exists():
+            out.append(_p("Ảnh: chưa cài công cụ Google Flow (tools/flow_web) trên máy này"))
     elif img != "placeholder":
         api(img, "Ảnh", "image_provider", "image", [("comfyui", "ComfyUI trên máy")] if c["comfy"] and c["workflows"] else [])
-    face = cfg.get("face_provider")
+    face = cfg.get("face_provider") if img != "flow" else ""   # Flow draws the faces from the characters' own pictures
     if face == "comfyui":
         if not (c["comfy"] and wf in images.REF_WORKFLOWS and wf in c["workflows"]):
             out.append(_p("Giữ mặt nhân vật: cần workflow FLUX 3 Klein và đủ model trên máy", "model_flux3", {"face_provider": ""}, "Tắt giữ mặt nhân vật"))

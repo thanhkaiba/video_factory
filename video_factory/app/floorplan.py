@@ -195,13 +195,19 @@ def infront(objs: list[dict], src: list[dict], people: list[dict], cam: tuple[fl
         o["front"] = front
 
 
+GROUND = re.compile(r"\b(?:ground|floor|earth|grass|sand|bricks|cobbles?|mat|rug|carpet)\b", re.I)
+
+
 def seats(figs: list[dict], people: list[dict], plan: dict) -> None:
-    """Who sits on a bed, a bench or a veranda: f["seat"] = what. Tập 4 scenes 59-64: the old woman sat on her bed,
+    """Who sits on what: the director's `on` first; else a bed, a bench or a veranda under them: f["seat"] = what. Tập 4 scenes 59-64: the old woman sat on her bed,
     the camera behind her looked at the door, the bed was not in the picture's boxes, and she was drawn on the floor."""
     at = {p["who"]: p for p in people}
     for f in figs:
         p = at.get(f["who"])
         if not p or f.get("pose") != "sit":
+            continue
+        if p.get("on"):   # what the director seated them on (sets: `on`): theirs to say, never guessed (#129)
+            f["seat"] = str(p["on"])
             continue
         for m in plan.get("landmarks") or []:
             # a bed, bench, veranda; or a mat spread on the ground (the owner on Tập 4 scene 12, "mọi người ngồi đất à":

@@ -166,7 +166,7 @@ def make(ch: dict, vid: int, engine: str, people: list[dict], scenes: list[dict]
         if not previews:
             log(f"ElevenLabs không trả giọng mẫu nào cho {c['name']}.")
             continue
-        label = {"vf": "1", "video": str(vid), "who": slug[:40]}
+        label = {"vf": "1", "video": str(vid), "who": slug[:40], "lang": str((ch.get("config") or {}).get("language") or "vi")}
         name = f"{c['name']} · video {vid}"[:60]
         vid_ = ""
         for _ in range(2):

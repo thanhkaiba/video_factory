@@ -111,6 +111,9 @@ def _seat_height(p: dict, plan: dict) -> float:
                 and abs(float(p["x"]) - float(m["x"])) <= float(m.get("w") or 0) / 2 + .15 \
                 and abs(float(p["y"]) - float(m["y"])) <= float(m.get("d") or 0) / 2 + .15:
             return h
+    on = str(p.get("on") or "")   # what the director seated them on (sets `on`), when no landmark lies under them
+    if on and not floorplan.GROUND.search(on):
+        return .75 if re.search(r"\bbar stool|\bhigh stool", on, re.I) else .45
     return 0.0
 
 

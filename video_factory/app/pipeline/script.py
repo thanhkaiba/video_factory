@@ -111,11 +111,11 @@ CHECK_SCHEMA = {
         "seen": {"type": "string"},
         "story_wrong": {"type": "boolean"}, "anatomy_broken": {"type": "boolean"}, "wrong_period": {"type": "boolean"},
         "writing": {"type": "boolean"}, "sides_wrong": {"type": "boolean"}, "people_wrong": {"type": "boolean"},
-        "space_wrong": {"type": "boolean"}, "logic_wrong": {"type": "boolean"},
+        "space_wrong": {"type": "boolean"}, "logic_wrong": {"type": "boolean"}, "scale_wrong": {"type": "boolean"},
         "small_flaws": {"type": "string"}, "problem": {"type": "string"}, "score": {"type": "integer"},
     },
     "required": ["seen", "story_wrong", "anatomy_broken", "wrong_period", "writing", "sides_wrong", "people_wrong",
-                 "space_wrong", "logic_wrong", "small_flaws", "problem", "score"],
+                 "space_wrong", "logic_wrong", "scale_wrong", "small_flaws", "problem", "score"],
     "additionalProperties": False,
 }
 
@@ -815,7 +815,7 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "", before: list
         "repetition, padding, sections that say nothing new; (4) flow between scenes and chapters; (5) `spoken` must "
         "say exactly what `narration` says, with numbers, symbols and foreign words written the way they are read "
         f"aloud. The channel's rule for it: {lang['spoken_rule']} (6) image prompts: each must describe one concrete "
-        "picture, in English, with no text in the image, and recurring characters described the same way each time; "
+        "picture, in English, with no text in the image (unless the story needs a few words read: then quoted exactly), and recurring characters described the same way each time; "
         "(7) honesty: the title and thumbnail text must match what the video delivers; (8) risk: medical, legal or "
         "financial advice stated as fact, hateful content, or impersonating a real person.\n\n"
         f"Target length is about {units} {lang['unit']} of narration ({int(seconds)} seconds); only flag length when it is far off.\n\n"
@@ -871,45 +871,77 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "", before: list
     }
 
 
+REVISE_BATCH = 8   # notes per call: Wattenbüll (video 129, 270 scenes, 2026-12-17) got ~40 notes back as one answer
+# so long that Claude Code returned only its last piece ("not valid JSON") and the whole review step was skipped
+
+
+def _revise_batches(issues: list[dict]) -> list[list[dict]]:
+    """The notes in groups of about REVISE_BATCH, every note on one scene in the same group (two answers editing one
+    scene would overwrite each other), the whole-script notes (scene -1) first."""
+    by: dict = {}
+    for i in issues:
+        by.setdefault(str(i.get("scene")), []).append(i)
+    keys = sorted(by, key=lambda k: (k != "-1", int(k) if re.fullmatch(r"-?\d+", k) else 10 ** 6))
+    out, cur = [], []
+    for k in keys:
+        if cur and len(cur) + len(by[k]) > REVISE_BATCH:
+            out.append(cur)
+            cur = []
+        cur += by[k]
+    return out + ([cur] if cur else [])
+
+
 def revise(ch: dict, sb: dict, issues: list[dict], small_too: bool = False) -> int:
     """The writer fixes what the reviewer found. Edits `sb` in place and returns the number of scenes changed (edited,
     cut or added). `small_too`: the low-severity notes are worked in as well (a script under the channel's minimum
-    score: the reviewer counts them, so leaving them out keeps the score where it was)."""
-    notes = "\n".join(f"- scene {i['scene']} [{i['severity']}]: {i['problem']} -> {i['fix']}" for i in issues if small_too or i["severity"] != "low")
-    out = _ask(
-        _system(ch),
-        "An editor reviewed your script and asked for the changes below. Apply them and nothing else: change as few "
-        "scenes as you can (the ones a note names, and any other only where it must change for the story to stay "
-        "consistent); every other line stays word for word. A rewrite of the whole script brings in new problems.\n\n"
-        f"EDITOR NOTES (scene -1 means the title, description, thumbnail or the whole script)\n{notes}\n\nYOUR SCRIPT\n{_script_text(sb)}\n\n"
-        "Return the title, description, thumbnail_lines and thumbnail_highlight (unchanged if no note concerns them), "
-        "and in `scenes` ONLY the scenes you touch, each with its `index` (the number in brackets of the current script) "
-        "and an `action`: \"edit\" gives that scene's full new narration, spoken and image_prompt; \"delete\" cuts that "
-        "scene out (its texts empty); \"insert\" adds a NEW scene right after that index, with its full narration, "
-        "spoken and image_prompt (to add before the first scene use index -1). Every index names a scene of the script "
-        "as it is now, before any of your changes.",
-        REVISE_SCHEMA,
-    )
-    for key in ("title", "description", "thumbnail_lines", "thumbnail_highlight"):
-        if out.get(key):
-            sb[key] = out[key]
+    score: the reviewer counts them, so leaving them out keeps the score where it was). Asked a few notes at a time,
+    every answer naming scenes by their index in the script as it was before any change, merged at the end. A group
+    whose answer fails is left out; when every group fails the last error is raised."""
+    todo = [i for i in issues if small_too or i["severity"] != "low"]
     scenes = sb["scenes"]
-    edits, cuts, adds = {}, set(), {}
-    for sc in out.get("scenes") or []:
+    edits, cuts, adds, err, ok = {}, set(), {}, None, 0
+    text = _script_text(sb)
+    for group in _revise_batches(todo):
+        notes = "\n".join(f"- scene {i['scene']} [{i['severity']}]: {i['problem']} -> {i['fix']}" for i in group)
         try:
-            idx = int(re.search(r"-?\d+", str(sc["index"])).group())   # "[12]" and "12" both name scene 12
-        except (TypeError, ValueError, KeyError, AttributeError):
+            out = _ask(
+                _system(ch),
+                "An editor reviewed your script and asked for the changes below. Apply them and nothing else: change as few "
+                "scenes as you can (the ones a note names, and any other only where it must change for the story to stay "
+                "consistent); every other line stays word for word. A rewrite of the whole script brings in new problems.\n\n"
+                f"EDITOR NOTES (scene -1 means the title, description, thumbnail or the whole script)\n{notes}\n\nYOUR SCRIPT\n{text}\n\n"
+                "Return the title, description, thumbnail_lines and thumbnail_highlight (unchanged if no note concerns them), "
+                "and in `scenes` ONLY the scenes you touch, each with its `index` (the number in brackets of the current script) "
+                "and an `action`: \"edit\" gives that scene's full new narration, spoken and image_prompt; \"delete\" cuts that "
+                "scene out (its texts empty); \"insert\" adds a NEW scene right after that index, with its full narration, "
+                "spoken and image_prompt (to add before the first scene use index -1). Every index names a scene of the script "
+                "as it is now, before any of your changes.",
+                REVISE_SCHEMA,
+            )
+        except Exception as e:  # noqa: BLE001 - this group's notes are left out, the others still go in
+            err = e
             continue
-        fields = {k: str(sc[k]) for k in ("narration", "spoken", "image_prompt") if sc.get(k)}
-        act = str(sc.get("action") or "").lower()
-        if act not in ("edit", "delete", "insert"):
-            act = "edit" if fields else "delete"   # an older answer without an action: a scene sent back empty is one to cut
-        if act == "insert" and -1 <= idx < len(scenes) and fields.get("narration"):
-            adds.setdefault(idx, []).append(fields)
-        elif act == "delete" and 0 <= idx < len(scenes):
-            cuts.add(idx)
-        elif act == "edit" and 0 <= idx < len(scenes) and fields:
-            edits[idx] = fields
+        ok += 1
+        for key in ("title", "description", "thumbnail_lines", "thumbnail_highlight"):
+            if out.get(key) and out[key] != sb.get(key) and any(str(i.get("scene")) == "-1" for i in group):
+                sb[key] = out[key]
+        for sc in out.get("scenes") or []:
+            try:
+                idx = int(re.search(r"-?\d+", str(sc["index"])).group())   # "[12]" and "12" both name scene 12
+            except (TypeError, ValueError, KeyError, AttributeError):
+                continue
+            fields = {k: str(sc[k]) for k in ("narration", "spoken", "image_prompt") if sc.get(k)}
+            act = str(sc.get("action") or "").lower()
+            if act not in ("edit", "delete", "insert"):
+                act = "edit" if fields else "delete"   # an older answer without an action: a scene sent back empty is one to cut
+            if act == "insert" and -1 <= idx < len(scenes) and fields.get("narration"):
+                adds.setdefault(idx, []).append(fields)
+            elif act == "delete" and 0 <= idx < len(scenes):
+                cuts.add(idx)
+            elif act == "edit" and 0 <= idx < len(scenes) and fields:
+                edits[idx] = fields
+    if err is not None and not ok:
+        raise err
     if len(cuts) >= len(scenes):
         cuts = set()   # never the whole script
     for idx, fields in edits.items():
@@ -1660,9 +1692,24 @@ def apply_owner_fixes(ch: dict, sb: dict, notes: dict[int, dict], log=print) -> 
     """The owner watched the video and flagged scenes ({index: {"image": note, "clip": note}}, in their words): each
     flagged scene's picture description and/or AI motion is rewritten so the fault cannot come back. The narration is
     never touched. Returns how many scenes changed."""
-    from .. import sets
+    from .. import scenespec, sets
 
     scenes = sb["scenes"]
+    # a scene drawn from the director's spec (scenespec.py): the note goes to the director, who writes the spec again so
+    # the fault cannot come back; its words are compiled from it, never rewritten here
+    spec_ = {i: str(n.get("image") or "") for i, n in notes.items() if n.get("image") is not None and 0 <= i < len(scenes)
+             and (scenes[i].get("spec") or (ch.get("config") or {}).get("scene_specs"))}
+    spec_changed = 0
+    if spec_:
+        got_ = scenespec.write(ch, sb, sorted(spec_), {i: (t or "it looked wrong: make it again") for i, t in spec_.items()}, log=log)
+        spec_changed = len(got_["done"])
+        # a scene with no spec yet whose spec could not be written keeps the old way: its words rewritten below
+        spec_ = {i: t for i, t in spec_.items() if i in got_["done"] or scenes[i].get("spec")}
+        notes = {i: ({**n, "image": None} if i in spec_ else n) for i, n in notes.items()}
+        notes = {i: n for i, n in notes.items() if n.get("image") is not None or n.get("clip") is not None}
+        if not notes:
+            log(f"Sửa theo góp ý của bạn: đạo diễn viết lại bản mô tả của {spec_changed} cảnh.")
+            return spec_changed
     rows = []
     for i, n in sorted(notes.items()):
         if 0 <= i < len(scenes):
@@ -1674,7 +1721,7 @@ def apply_owner_fixes(ch: dict, sb: dict, notes: dict[int, dict], log=print) -> 
                         + (f"  OWNER SAYS THE PICTURE IS WRONG: {n['image']}\n" if n.get("image") is not None else "")
                         + (f"  OWNER SAYS THE AI CLIP IS WRONG: {n['clip']}\n" if n.get("clip") is not None else ""))
     if not rows:
-        return 0
+        return spec_changed
     got: list[dict] = []
     # a few scenes a call: 37 at once ran past the answer's 4000 tokens and none was rewritten (Tập 4, 2026-12-08)
     # ... and a batch whose answer comes back broken is asked again alone, then left: one bad answer no longer drops
@@ -1708,12 +1755,17 @@ def apply_owner_fixes(ch: dict, sb: dict, notes: dict[int, dict], log=print) -> 
                 sc["staged_prompt"] = new_
             else:
                 sc["image_prompt"] = new_
+            # the blocking follows the new words (who is in it, their pose, the things, the shot): the drawing reads
+            # it too, and kept as it was it drew back what the note took out (#129, 2026-12-18)
+            fitted, _ = sets.fit_to_words(ch["id"], sb, sc)
+            sc.clear()
+            sc.update(fitted)
             changed += 1
         if notes[i].get("clip") is not None and sc.get("video_prompt") and str(row.get("video_prompt") or "").strip():
             sc["video_prompt"] = str(row["video_prompt"]).strip()
             changed += 1
-    log(f"Sửa theo góp ý của bạn: viết lại mô tả của {changed} phần ở {len(notes)} cảnh.")
-    return changed
+    log(f"Sửa theo góp ý của bạn: viết lại mô tả của {changed + spec_changed} phần ở {len(notes) + len(spec_)} cảnh.")
+    return changed + spec_changed
 
 
 OWNER_FIX_BATCH = 4
@@ -3273,6 +3325,13 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
         "basket, a child the size of a grown man); people or things not standing on the ground or on what holds them "
         "(floating, sinking into the floor, half inside a wall); a perspective that breaks (a floor that tilts up, a "
         "house seen from two sides at once); a building, door or path where it cannot be.\n"
+        "- `scale_wrong`: look at each thing a person holds or stands by, and at each pair of people: a thing much "
+        "bigger or much smaller than it would be next to the person holding it or standing by it (a flask or a glass "
+        "bigger than the head of the one who holds it, a cup the size of a bucket, a notebook as big as a table top); or "
+        "people at the same distance from the camera - side by side, at one table, talking to each other - drawn at very "
+        "different sizes (one head half again as big as the other's, one person a doll beside the other). NOT "
+        "scale_wrong: a person farther from the camera drawn smaller, a child beside a grown-up, the near shoulder of an "
+        "over-the-shoulder view.\n"
         "- `logic_wrong`: people and things do not work together the way they would: a tool or a load held with no "
         "hand, held by the wrong part or used the wrong way (a carrying pole across the waist instead of on the "
         "shoulder, a broom held by the bristles), someone sitting on nothing, two people speaking to each other who "
@@ -3301,7 +3360,9 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
         "the other. NOT wrong_period: a thing that existed then, however modest the home (Tập 4: gutters and glass "
         "windows on 1990s village houses were rejected wrongly), a hat or tool that is merely not quite typical, nor "
         "anything the intended image itself asks for (the story put it there).\n"
-        "- `writing`: readable or garbled writing, characters, a signature or a watermark that a viewer can see.\n"
+        "- `writing`: readable or garbled writing, characters, a signature or a watermark that a viewer can see - "
+        "except words the intended picture quotes in double quotes, which must be there and spelled exactly so (a clue "
+        "the story needs read: a notebook's \"22 Uhr - stimmt\"; owner 2026-12-18); those misspelled or garbled are writing.\n"
         "- `sides_wrong`: (only when a blocking is given) two of its people are on the opposite sides of the picture from "
         "the blocking, one of its people is missing or drawn twice (the same face and clothes in two places - Tập 4 "
         "scene 145, the old woman both in front and on the daybed behind), someone not in the blocking stands among "
@@ -3357,7 +3418,7 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
         score = 0
     if scene.get("strict_qa") and any(not isinstance(out.get(k), bool) for k in ("anatomy_broken", "story_wrong")):
         raise ScriptError("Thiếu kết quả kiểm người hoặc giải phẫu")
-    hard = [k for k in ("story_wrong", "space_wrong", "logic_wrong", "anatomy_broken", "wrong_period", "writing") if out.get(k)]
+    hard = [k for k in ("story_wrong", "space_wrong", "logic_wrong", "scale_wrong", "anatomy_broken", "wrong_period", "writing") if out.get(k)]
     if out.get("sides_wrong") and scene.get("blocking"):   # a picture that swaps the people the scenes around it keep
         hard.append("sides_wrong")
     if out.get("people_wrong") and scene.get("people"):   # the owner on Tập 4 scene 14: Huệ in pink, the tiny old woman
@@ -3378,6 +3439,13 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
     # One reviewer: a rejected picture is rejected. (Tập 4 had an advocate argue back and the check answer it - two
     # more AI calls per rejection; the owner, 2026-12-09: one reviewer, no debate. Lessons saved then are still read.)
     return False, str(out.get("problem") or out.get("small_flaws") or ", ".join(hard)), min(score, 5)
+
+
+def picture_words(scene: dict) -> str:
+    """The words a scene's picture was drawn from: a spec's compiled words (scenespec.py), else the director's own. The
+    clip checks and the continuity look read these - the old picture idea of a spec scene names people and things its
+    picture does not have."""
+    return str((scene.get("spec") or {}).get("words") or scene.get("image_prompt") or "")
 
 
 MOTION_FIT_SCHEMA = {
@@ -3414,7 +3482,7 @@ def _motion_fits(picture: Path, scene: dict, talk: bool) -> tuple[bool, str, str
         "told with only what this picture shows, " + ("how the speaker's body acts the line (one or two movements), "
         if talk else "who moves and how, ") + "and the camera steady or slowly pushing in. When it fits, both are ''.",
         f"Motion sentence: {scene.get('video_prompt', '')}\nNarration: {scene.get('narration', '')}\n"
-        f"The picture's own words: {scene.get('image_prompt', '')}",
+        f"The picture's own words: {picture_words(scene)}",
         MOTION_FIT_SCHEMA, max_tokens=1200, role="visual", images=[picture],
     )
     new = " ".join(str(out.get("video_prompt") or "").split())
@@ -3475,7 +3543,7 @@ def _check_clip(strip: Path, scene: dict, rules: list[str] | None, tests: list[d
         "`seen`: one sentence on what happens across the four frames. `problem`: when any is true, one sentence saying "
         "what goes wrong and in which frame; else ''. When you are not sure, it is not a fault - except a person who was "
         "not in the first frame: that is always a fault.",
-        f"Intended motion: {scene.get('video_prompt', '')}\nThe picture: {scene.get('image_prompt', '')}\nNarration: {scene.get('narration', '')}"
+        f"Intended motion: {scene.get('video_prompt', '')}\nThe picture: {picture_words(scene)}\nNarration: {scene.get('narration', '')}"
         + (f"\nThe channel owner rejected an earlier clip of this scene for: \"{scene['clip_fault']}\". The same fault "
            "again is a fault (put it under the field it belongs to)." if scene.get("clip_fault") else "")
         + ("\nThe channel owner rejected clips of this channel for these faults, in their words; any of them here is a fault:\n"
@@ -3513,7 +3581,7 @@ def critique_sheets(sheets: list[Path], scenes: list[dict], cast: list[dict], li
     differently from scene to scene (build, age, face, hair, clothes), the wrong headcount, a shot that breaks
     the setting. Returns up to `limit` (scene index, problem), worst first."""
     looks = "\n".join(f"- {c.get('name')}: {c.get('look')}" for c in cast) or "(no fixed characters)"
-    listing = "\n".join(f"[{i}] cast: {', '.join(sc.get('cast') or []) or 'none'} | {sc['image_prompt'][:160]}" for i, sc in enumerate(scenes))
+    listing = "\n".join(f"[{i}] cast: {', '.join(sc.get('cast') or []) or 'none'} | {picture_words(sc)[:160]}" for i, sc in enumerate(scenes))
     out = _ask(
         "You are a harsh continuity supervisor reviewing every still of a narrated video at once, laid out as numbered "
         "contact sheets (the yellow number on each tile is the scene index). Default to finding problems. Flag only "

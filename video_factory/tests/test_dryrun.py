@@ -50,7 +50,9 @@ class DryRunTest(unittest.TestCase):
         dryrun, sb, rows = rehearsal(spoil)
         kinds = {(f["scene"], f["kind"]) for f in dryrun.findings(sb, rows)}
         self.assertIn((1, "words"), kinds)
-        self.assertIn((1, "negative"), kinds)
+        # "not looking up" no longer reaches the model: the brief drops negative clauses (sets.without_negatives, #129)
+        self.assertNotIn((1, "negative"), kinds)
+        self.assertNotIn("not looking up", rows[0]["prompt"])
         self.assertIn((2, "shot"), kinds)
         self.assertIn((5, "unstaged"), kinds)
 
