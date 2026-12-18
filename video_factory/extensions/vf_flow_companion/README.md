@@ -9,7 +9,7 @@ Extension giúp bạn **tự duyệt từng prompt Nhân vật, Ảnh cảnh & C
    `extensions/vf_flow_companion`
 
 ## Cách dùng hằng ngày
-1. Mở app **Video Factory** trên máy (mặc định `http://127.0.0.1:8000`).
+1. Mở app **Video Factory** trên máy (mặc định `http://127.0.0.1:8765`, tự động dò cả cổng `8000`).
 2. Mở dự án **Google Flow** (`https://labs.google/fx/tools/flow/...`) trên Chrome.
 3. Bấm biểu tượng **Video Factory Companion** trên thanh công cụ Chrome để mở **Side Panel**.
 4. Chọn **Kênh** & **Video** → duyệt/sửa prompt → bấm **Nạp vào Flow** (tự điền prompt & nạp ảnh tham chiếu nhân vật/phong cách) → kiểm tra số credit trên Flow rồi tự bấm tạo → ưng kết quả thì bấm **Lưu từ Flow** (hoặc kéo thả file) để lưu thẳng vào thư mục dự án.

@@ -2,7 +2,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 const state = {
-  apiBase: "http://127.0.0.1:8000",
+  apiBase: "http://127.0.0.1:8765",
   channels: [],
   videos: [],
   cid: 0,
@@ -47,7 +47,22 @@ async function fetchRefDataUrl(relUrl) {
 async function connect() {
   const dot = $("#conn-dot"), lbl = $("#conn-label");
   try {
-    await api("/api/ext/ping");
+    try {
+      await api("/api/ext/ping");
+    } catch (firstErr) {
+      // Auto-fallback between Video Factory's default port 8765 and uvicorn port 8000
+      const alt = state.apiBase.includes(":8765") ? "http://127.0.0.1:8000" : state.apiBase.includes(":8000") ? "http://127.0.0.1:8765" : "";
+      if (!alt) throw firstErr;
+      const old = state.apiBase;
+      state.apiBase = alt;
+      try {
+        await api("/api/ext/ping");
+        $("#api-base").value = alt;
+      } catch {
+        state.apiBase = old;
+        throw firstErr;
+      }
+    }
     dot.className = "dot ok";
     lbl.textContent = "Đã nối Xưởng";
     const ws = await api("/api/ext/workspace");
@@ -290,7 +305,7 @@ function bindCards() {
 // Top-level controls
 $("#btn-cfg").onclick = () => { $("#cfg-bar").hidden = !$("#cfg-bar").hidden; };
 $("#btn-save-cfg").onclick = async () => {
-  state.apiBase = $("#api-base").value.trim() || "http://127.0.0.1:8000";
+  state.apiBase = $("#api-base").value.trim() || "http://127.0.0.1:8765";
   await chrome.storage.local.set({ apiBase: state.apiBase });
   $("#cfg-bar").hidden = true;
   connect();
