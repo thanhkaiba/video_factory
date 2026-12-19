@@ -245,7 +245,9 @@ def _helper_load(url: str) -> str:
         t = max((g.get("temp") or 0 for g in app.get("gpus") or []), default=0)
         if t >= LOAD_TEMP:
             why.append(f"card {round(t)}°C")
-        if float(app.get("cpu") or 0) >= LOAD_CPU:
+        # (its processor busy with our own picture is no reason to wait: the 4090 paid by the hour stood idle for
+        # "CPU 100%" while it drew for us, 2026-12-19)
+        if float(app.get("cpu") or 0) >= LOAD_CPU and not _ours_loaded(url):
             why.append(f"CPU {round(float(app['cpu']))}%")
     except Exception:  # noqa: BLE001
         pass

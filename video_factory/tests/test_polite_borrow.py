@@ -44,6 +44,12 @@ class PoliteTest(unittest.TestCase):
         images._drew_at[U] = images.time.time() - 30
         self.assertEqual(self.load(vram_free=0.6), ("", True))
 
+    def test_a_processor_busy_with_our_own_drawing_is_no_reason_to_wait(self):
+        images._drew_at[U] = images.time.time() - 30
+        self.assertEqual(self.load({"gpus": [{"temp": 60}], "cpu": 100}), ("", True))
+        images._drew_at.clear(), images._helper_load_at.clear(), images._helper_idle.clear()
+        self.assertIn("CPU", self.load({"gpus": [{"temp": 60}], "cpu": 100})[0])
+
     def test_our_drawing_long_ago_counts_no_more(self):
         images._drew_at[U] = images.time.time() - images.OUR_VRAM_S - 5
         why, free = self.load(vram_free=0.6)
