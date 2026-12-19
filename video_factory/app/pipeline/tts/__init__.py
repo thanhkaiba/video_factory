@@ -77,6 +77,19 @@ def _vv_voices(engine: str) -> list[dict]:
     return [{"id": str(st["id"]), "name": f"{sp['name']} - {st['name']}"} for sp in speakers for st in sp.get("styles", [])]
 
 
+def voicevox_credit(cfg: dict) -> str:
+    """"VOICEVOX:<character>" for a channel read by VOICEVOX (its terms ask every work to name the voice); "" otherwise."""
+    if engine_for(cfg) != "voicevox" or not cfg.get("tts_voice"):
+        return ""
+    try:
+        _vv_ensure("voicevox")
+        speakers = http.get_json(_vv_url("voicevox") + "/speakers", timeout=10)
+        name = next((sp["name"] for sp in speakers for st in sp.get("styles", []) if str(st["id"]) == str(cfg["tts_voice"])), "")
+    except Exception:  # noqa: BLE001 - the engine is off: said generally
+        name = ""
+    return f"VOICEVOX:{name}" if name else "VOICEVOX"
+
+
 def _vv_ensure(engine: str, log=lambda *_: None) -> None:
     """The engine installed by the app is started when a voice is needed."""
     from ...setup import jpvoice

@@ -4004,6 +4004,9 @@ def _run_pipeline(vid: int) -> None:
         sources = sorted({(c["dataset"], c["licence"], c["source"]) for c in voicelib.credits() if c["voice"] in mine})
         if sources:
             desc += "\n\nGiọng đọc dựa trên dữ liệu mở: " + "; ".join(f"{d} ({lic.upper()}) {u}" for d, lic, u in sources)
+        vv = tts.voicevox_credit(cfg)   # VOICEVOX's terms: every video names its voice ("VOICEVOX:青山龍星")
+        if vv and vv not in desc:
+            desc += f"\n\n{vv}"
         desc += f"\n\n{tags_line}" if tags_line else ""
         # the meta as it is NOW, not as this run read it: the owner's auto mode, switched on while the script was being
         # written (video 129, 2026-12-17), was wiped by the copy read at the start
