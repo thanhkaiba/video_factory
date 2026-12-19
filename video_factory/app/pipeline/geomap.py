@@ -59,9 +59,14 @@ def sea_leg(a: dict, b: dict) -> list[list[float]]:
     try:
         import searoute as sr
 
-        got = sr.searoute(pa, pb).geometry["coordinates"]
+        got = [[float(x), float(y)] for x, y in sr.searoute(pa, pb).geometry["coordinates"]]
         if len(got) >= 2:
-            return _unwrap([pa, *[[float(x), float(y)] for x, y in got], pb])
+            # the network's lanes begin and end at its own nodes, past the stops at times: the line cut at the lane
+            # points nearest each stop, so it never runs on beyond a stop and comes back
+            near = lambda p: min(range(len(got)), key=lambda k: (got[k][0] - p[0]) ** 2 + (got[k][1] - p[1]) ** 2)
+            a_k = near(pa)
+            b_k = a_k + min(range(len(got) - a_k), key=lambda k: (got[a_k + k][0] - pb[0]) ** 2 + (got[a_k + k][1] - pb[1]) ** 2)
+            return _unwrap([pa, *got[a_k:b_k + 1], pb])
     except Exception:  # noqa: BLE001 - a straight leg
         pass
     return _unwrap([pa, pb])
@@ -80,6 +85,11 @@ def legs_of(stops: list[dict], fan: bool | None = None) -> list[tuple[int, int]]
         fan = len(dest) >= 2
     if not fan:
         return [(i, i + 1) for i in range(len(stops) - 1)]
+    if not dest:   # no "...へ": the flow splits at the place the map is about (hot), or gathers into it when it comes first
+        hub = next((i for i, s in enumerate(stops) if s.get("hot")), 0)
+        if hub == 0:
+            return [(k, 0) for k in range(1, len(stops))]
+        return [(a, a + 1) for a in range(hub)] + [(hub, k) for k in range(hub + 1, len(stops))]
     chain = [i for i in range(len(stops)) if i not in dest] or [0]
     root = chain[-1]
     return [(a, b) for a, b in zip(chain, chain[1:])] + [(root, i) for i in range(len(stops)) if i not in chain]

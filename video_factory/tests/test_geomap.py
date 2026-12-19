@@ -15,6 +15,20 @@ class Geomap(unittest.TestCase):
         plain = [{"name": "Rotterdam"}, {"name": "Suez"}, {"name": "Singapore"}]
         self.assertEqual(geomap.legs_of(plain), [(0, 1), (1, 2)])
 
+    def test_a_fan_without_destinations_splits_at_the_hot_place_or_gathers_into_it(self):
+        st = lambda *hot: [{"name": n, "hot": n in hot} for n in ("A", "B", "C", "D")]
+        self.assertEqual(geomap.legs_of(st("B"), fan=True), [(0, 1), (1, 2), (1, 3)])
+        self.assertEqual(geomap.legs_of(st("A"), fan=True), [(1, 0), (2, 0), (3, 0)])
+
+    def test_a_lane_never_runs_past_its_stops(self):
+        class R:
+            geometry = {"coordinates": [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [5, 0]]}
+        import types
+        fake = types.SimpleNamespace(searoute=lambda a, b: R())
+        with mock.patch.dict("sys.modules", {"searoute": fake}):
+            got = geomap.sea_leg({"lon": 1.1, "lat": 0}, {"lon": 3.1, "lat": 0})
+        self.assertEqual(got, [[1.1, 0.0], [1.0, 0.0], [2.0, 0.0], [3.0, 0.0], [3.1, 0.0]])
+
     def test_the_box_holds_every_stop_and_has_the_frames_shape(self):
         b = geomap.frame_box(STOPS, [[s["lon"], s["lat"]] for s in STOPS], 1920, 1080)
         self.assertAlmostEqual((b["lon1"] - b["lon0"]) / (b["lat1"] - b["lat0"]), 1920 / 1080, places=3)
