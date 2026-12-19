@@ -2595,6 +2595,7 @@ def explainer_pass(ch: dict, sb: dict, research_text: str = "", log=print) -> in
         placed += 1
     log(f"Đồ hoạ dữ liệu toàn màn hình: {placed}/{n} cảnh (bản đồ, biểu đồ, chuỗi cung ứng, so sánh).")
     placed += real_maps(ch, sb, log)
+    placed += real_charts(ch, sb, research_text, log)
     return placed
 
 
@@ -2646,6 +2647,53 @@ def real_maps(ch: dict, sb: dict, log=print, skip=lambda i: False) -> int:
             scenes[i].pop("callout", None)
             done += 1
     log(f"Bản đồ thật thay ảnh AI vẽ bản đồ: {done}/{len(todo)} cảnh (dữ liệu Natural Earth, dựng trên máy này).")
+    return done
+
+
+# a picture whose subject is data: bars, a ring or pie of shares, a line of prices, an infographic, a chart on a page or
+# a screen (not a nautical chart or a chart table)
+CHART_PICTURE = re.compile(
+    r"\b(?:bar (?:chart|graph)s?|(?:line|pie|donut|ring|share|data) (?:chart|graph|graphic)s?|ring-shaped|infographic|"
+    r"(?:vertical|horizontal) bars?|glowing bars?|bars? (?:stand|standing|step|stepping|glow|glowing)|"
+    r"(?:chart|graph) (?:of|showing)|statistics sheet|axis)\b", re.I)
+
+
+def real_charts(ch: dict, sb: dict, research_text: str = "", log=print, skip=lambda i: False) -> int:
+    """The scenes the director wrote as an AI-drawn chart become charts built in code (chart_bar, split_compare,
+    flow_chain: exact numbers and labels, drawn on this machine). Owner, 2026-12-19: #133's chart pictures came back
+    from the rented 4090 with garbled digits and were drawn again and again, "biểu đồ tại sao không dùng tool dựng
+    bằng code mà phải vẽ". `skip(i)`: a scene whose picture is kept."""
+    scenes = sb.get("scenes") or []
+    todo = [i for i, sc in enumerate(scenes) if not sc.get("graphic") and CHART_PICTURE.search(sc.get("image_prompt") or "")
+            and not re.search(r"\b(?:navigation|nautical|sea|ocean|paper) chart|chart table", sc.get("image_prompt") or "", re.I) and not skip(i)]
+    if not todo:
+        return 0
+    lang_name = languages.get((ch.get("config") or {}).get("language") or "en")["name"]
+    system = (f"You turn scenes of a {lang_name} explainer video that were written as AI-drawn data pictures (bar charts, "
+              "share rings, price lines, statistics pages, a chart on a screen) into exact charts built in code. For each "
+              "scene whose picture is about data, return one graphic showing that data: `chart_bar` (2-6 bars: real "
+              "numeric `value`, short `display` such as '94%' or '1,224万kL', `highlight` on the key one), `split_compare` "
+              "(before vs after, this vs that: `left`/`right` with heading, big metric, 2-4 short points, tone 'cool' or "
+              "'warn') or `flow_chain` (3-5 linked stages). Every number comes from the scene's narration or the research "
+              "brief, never invented; when the picture shows shapes without numbers, take the numbers the narration says. "
+              f"Every label in natural, short {lang_name}. Return nothing for a scene whose chart is only a small part of a "
+              "wider photo or whose numbers you cannot ground. Leave the fields of the other kinds empty.")
+    listing = "\n".join(f"[{i}] narration: {(scenes[i].get('narration') or '')[:260]}\n    picture: {(scenes[i].get('image_prompt') or '')[:400]}" for i in todo)
+    out = _ask(system, f"TITLE: {sb.get('title', '')}\n\n" + (f"RESEARCH BRIEF:\n{research_text[:6000]}\n\n" if research_text else "")
+               + f"SCENES:\n{listing}", EXPLAINER_SCHEMA, max_tokens=12000) or {}
+    done = 0
+    for g in out.get("graphics") or []:
+        try:
+            i = int(g["i"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        clean = _clean_graphic(g) if i in todo and g.get("kind") in ("chart_bar", "split_compare", "flow_chain") else None
+        if clean:
+            scenes[i]["graphic"] = clean
+            scenes[i].pop("route", None)
+            scenes[i].pop("callout", None)
+            done += 1
+    log(f"Biểu đồ dựng bằng code thay ảnh AI vẽ biểu đồ: {done}/{len(todo)} cảnh (số liệu chính xác, dựng trên máy này).")
     return done
 
 
