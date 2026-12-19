@@ -4092,7 +4092,8 @@ def _run_pipeline(vid: int) -> None:
     # of them are there; then every one is prepared without the GPU and their pictures are drawn in turns on one machine
     if picbatch.pictures_before_voice(vid) and not pictures_first(db.get_video(vid)):
         picbatch.arrive(vid, log, prep=_pic_prep)
-        sb = load_storyboard(vid)   # (prepared in another thread: the shared pictures' plan, the maps and charts)
+        _batch_thread(vid)
+        sb = load_storyboard(vid)
         scenes = sb["scenes"]
     first = pictures_first(db.get_video(vid))
     if first and not picbatch.drawing_now(vid):   # a mark left from a batch that is over: its voices are read as usual
@@ -4106,6 +4107,9 @@ def _run_pipeline(vid: int) -> None:
     elif first:
         defer_voice = False
         log("Lô: vẽ ảnh trước, xen kẽ với các video khác của lô; giọng đọc là bước riêng, làm sau.")
+        _pic_prep_here(vid, log)
+        sb = load_storyboard(vid)
+        scenes = sb["scenes"]
     elif pictures_only(db.get_video(vid)):
         defer_voice = False
         log("Chỉ vẽ ảnh: giọng đọc để sau, không thuê GPU.")
@@ -4118,6 +4122,9 @@ def _run_pipeline(vid: int) -> None:
     if picbatch.member(vid) and not pictures_first(db.get_video(vid)):   # its voices read: it waits for its batch
         _join_voices(vid)   # (read beside: finished first, a failure is the video's)
         picbatch.arrive(vid, log, prep=_pic_prep)
+        _batch_thread(vid)
+        if pictures_first(db.get_video(vid)):
+            _pic_prep_here(vid, log)
         sb = load_storyboard(vid)
         scenes = sb["scenes"]
     if _ahead_only():   # the pictures need the GPU: this video waits for it, first in line
@@ -6639,7 +6646,7 @@ def _work_once() -> None:
     if _batch_turn():   # a picture batch draws its videos side by side, taking the machine in turns
         return
     # a video still in its GPU steps, or two at once already (one finishing its render, one waiting for the render): wait
-    if _worker["vid"] or len(_tails) >= 2:
+    if _worker["vid"] or len([x for x in _tails if not picbatch.drawing_now(x)]) >= 2:
         _wake.wait(timeout=3)
         _wake.clear()
         return
@@ -6741,11 +6748,7 @@ def _batch_turn() -> bool:
             _tails[x] = threading.get_ident()
             _run_job(x, v, threading.Event())
         threading.Thread(target=run, daemon=True, name=f"video-{x}").start()
-    if picbatch.drawing_left():
-        _wake.wait(timeout=3)
-        _wake.clear()
-        return True
-    return False
+    return False   # the queue goes on beside the batch (other videos' scripts: no GPU)
 
 
 # the steps in the order a video meets them, and from which of them each stage on (what is still ahead of it)
@@ -6904,6 +6907,31 @@ def _pic_prep(vid: int, log) -> None:
         raise err[0]
 
 
+_to_batch: dict[int, bool] = {}
+
+
+class _Kept(Exception):
+    pass
+
+
+def _batch_thread(vid: int) -> None:
+    """A video that joined its batch in the queue's own worker goes on in a thread of the batch (_batch_turn): the
+    worker is free for other videos' scripts meanwhile (owner, 2026-12-19: "sao không làm song song")."""
+    if _worker["vid"] == vid and pictures_first(db.get_video(vid)):
+        _to_batch[vid] = True
+        raise gates.GateStop("Lô: vẽ tiếp trong luồng của lô.")
+
+
+def _pic_prep_here(vid: int, log) -> None:
+    """The batch video's own work with no GPU, before its first picture (each step keeps what it made)."""
+    try:
+        _pic_prep(vid, log)
+    except (Cancelled, gates.GateStop):
+        raise
+    except Exception as e:  # noqa: BLE001 - made in the run instead, as without a batch
+        log(f"Lô: chưa chuẩn bị trước được ({str(e)[:200]}); làm trong lúc vẽ.")
+
+
 def _batch_pictures_stop(vid: int, stepwise: bool) -> None:
     """A batch video's pictures are drawn: its run stops here (the batch's other videos still draw). It waits at its
     next step not let run (its voices when they are not read, else the next step that applies), or is queued again at
@@ -6986,10 +7014,16 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
         # the owner pressed Dừng at a review stop, or did not answer in time: the video waits there and the rented GPU
         # is given back now (the owner's rule: a stop never keeps the machine billing); an answer later starts it again
         db.update_video(vid, status="gate", error="")
-        db.log(vid, f"{e} Khi bạn duyệt, video chạy tiếp từ bước này.")
         gated = True
+        if vid in _to_batch:   # handed over to the batch's thread: no stop, the machine kept
+            db.log(vid, str(e))
+        else:
+            db.log(vid, f"{e} Khi bạn duyệt, video chạy tiếp từ bước này.")
         try:
             from . import rent
+
+            if vid in _to_batch:
+                raise _Kept()
 
             # (kept while a picture batch still draws on it, or when this video is queued again at once: a step the
             # owner confirmed meanwhile, the batch's second half)
@@ -6997,6 +7031,8 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
                     and not any(x["id"] != vid and x["status"] == "queued" for x in db.list_videos()):
                 rent.stop_now()
                 rent.destroy("dừng ở bước duyệt")
+        except _Kept:
+            pass
         except Exception as e2:  # noqa: BLE001 - the idle timer gives it back anyway
             db.log(vid, f"Chưa trả được máy GPU ngay ({e2}); nó tự trả khi hết việc.")
     except Cancelled:
@@ -7060,6 +7096,8 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
             ans = ((db.get_video(vid) or {}).get("meta") or {}).get("gate_answer") or {}
             # (never one waiting for its picture batch: it would be run again and stopped again every few seconds)
             if (ans.get("action") == "go" or steps.waiting_confirmed(vid)) and not picbatch.holding(vid):
+                enqueue(vid)
+            elif _to_batch.pop(vid, None):   # handed over to the batch's own thread: the queue's worker goes on
                 enqueue(vid)
         else:   # stopped for another reason (cancel, error, quota, the queue held): no review left open on the page
             gates.clear(vid)

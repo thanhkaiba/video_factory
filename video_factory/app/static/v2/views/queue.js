@@ -123,7 +123,7 @@ export function renderQueue(root, nav) {
    Giọng, Tiếng động, Nhạc nền, Dựng phim) and one machine for the GPU ones. Pictures are drawn in turns (one picture
    of each video, then the next round); the sound effects and music run one video after the other once every video is
    there; a rented machine is taken once and never waits for a voice. */
-const BATCH_STATE = { waiting: "Chờ đủ video tới bước ảnh", preparing: "Đang chuẩn bị (chưa dùng máy)", drawing: "Đang vẽ xen kẽ", done: "Đã vẽ xong ảnh", none: "", cancelled: "Đã huỷ" };
+const BATCH_STATE = { waiting: "Chờ video đầu tiên tới bước ảnh", preparing: "Đang chuẩn bị (chưa dùng máy)", drawing: "Đang vẽ (video tới sau vào vẽ cùng)", done: "Đã vẽ xong ảnh", none: "", cancelled: "Đã huỷ" };
 const AUDIO_STATE = { waiting: "Chờ đủ video tới bước tiếng động/nhạc", running: "Đang làm tiếng động/nhạc lần lượt", cancelled: "Đã huỷ", none: "" };
 const STEP_KEYS = ["images", "voice", "sfx", "sound", "render"];
 const STEP_NAMES = { images: "Ảnh", voice: "Giọng", sfx: "Tiếng động", sound: "Nhạc nền", render: "Dựng phim" };
@@ -168,7 +168,7 @@ async function drawBatch(p) {
     $("#qb-go", p).disabled = !rows.length;
   };
   p.innerHTML = `<h3 style="margin:0 0 4px">Chạy nhiều video theo lô</h3>
-    <div class="tiny" style="margin-bottom:8px">Chọn bước, chọn video, chọn máy. Ảnh: vẽ xen kẽ, mỗi video một ảnh rồi tới video sau. Tiếng động / Nhạc: chờ đủ video rồi làm lần lượt trên cùng một máy.
+    <div class="tiny" style="margin-bottom:8px">Chọn bước, chọn video, chọn máy. Ảnh: video nào tới bước ảnh là vẽ ngay, video tới sau vẽ xen kẽ cùng (mỗi video một ảnh); kịch bản video khác vẫn viết song song. Tiếng động / Nhạc: chờ đủ video rồi làm lần lượt trên cùng một máy.
       Giọng là bước riêng, không giữ máy GPU. Video dừng ở bước đầu tiên không chọn. Video chưa tới nơi sẽ vào lô khi tới.</div>
     <div class="row" style="gap:14px;flex-wrap:wrap;margin-bottom:6px">${STEP_KEYS.map((k) => `<label><input type="checkbox" name="qb-s" value="${k}" ${batchSteps.has(k) ? "checked" : ""}> ${STEP_NAMES[k]}</label>`).join("")}</div>
     <div id="qb-list"></div>

@@ -8,12 +8,12 @@ The steps chosen are let run ahead for each video (steps.py), on the batch's mac
 stops at the first step not chosen, as always. Two halves hold the videos until every one is there, so a rented
 machine is taken once and never waits for a slower video:
 
-  pictures  (Ảnh)  each video waits where its pictures begin (after its voices when Giọng is chosen too, else before
-            them: pictures first) until all have arrived. The last one prepares every video with no GPU (the shared
-            pictures' plan, the maps and charts), marks them and queues them; the queue runs them side by side and they
-            take the machine in turns, one picture each (images.drawing_on who=). The rented machine is kept until the
-            last picture.
-            waiting -> preparing -> drawing -> done
+  pictures  (Ảnh)  a video draws as soon as it reaches its pictures (after its voices when Giọng is chosen too, else
+            before them: pictures first), on the batch's machine; the others join when they come and the queue runs
+            them side by side, taking the machine in turns, one picture each (images.drawing_on who=). Each prepares
+            its own work with no GPU first (the shared pictures' plan, the maps and charts). The queue writes other
+            videos' scripts meanwhile (owner, 2026-12-19: "tại sao không làm song song").
+            waiting -> drawing -> done
   audio     (Tiếng động, Nhạc nền)  each video waits before its first chosen sound step until all have arrived (none
             of them holds a rented machine meanwhile: no GPU waits for a voice); then they run one after the other on
             the machine taken once. A video whose music was made already has it made again (the old file kept aside).
@@ -223,8 +223,8 @@ def create(videos: list[int], machine: str = "rent", steps_: list[str] | None = 
         mine = b["per"][str(x)]
         db.log(x, f"Lô: {' · '.join(NAMES[s] for s in mine)} cùng {', '.join('#' + str(y) for y in vids if y != x) or 'video này thôi'}"
                   + (f", trên {steps.label(machine)}" if set(mine) & set(GPU) else "") + ".")
-    if draw and b["arrived"] and not _left(b):
-        threading.Thread(target=lambda: _start(b["arrived"][0], print), daemon=True, name="picbatch-start").start()
+    if draw and b["arrived"]:   # those waiting already draw at once; the others join when they come
+        _start(b["arrived"][0], print)
     elif audio and not draw:
         _audio_check()
     return b
@@ -323,8 +323,7 @@ def holding(vid: int) -> bool:
     """The video waits for its batch (arrived, its half not begun): its run's stop must not queue it again."""
     b = load()
     a = b.get("audio") or {}
-    return (b.get("state") in ("waiting", "preparing") and int(vid) in (b.get("arrived") or [])) \
-        or (a.get("state") == "waiting" and int(vid) in (a.get("arrived") or []))
+    return a.get("state") == "waiting" and int(vid) in (a.get("arrived") or [])
 
 
 def drawing_now(vid: int) -> bool:
@@ -359,59 +358,54 @@ def _left(b: dict) -> list[int]:
 
 
 def arrive(vid: int, log=print, prep=None) -> None:
-    """A video of the batch reached its pictures. GateStop while others are still missing; the last one prepares
-    every video (`prep(vid, log)`, no GPU), queues the others and returns: it draws first."""
+    """A video of the batch reached its pictures: it draws now, on the batch's machine, beside the batch's videos
+    already drawing (owner, 2026-12-19: "tại sao không làm song song", the machine paid by the hour waited for the
+    slowest script). Videos of the batch already stopped where their pictures begin join it too. Each prepares its
+    own work with no GPU in its run (jobs._pic_prep) and then takes the machine in turns with the others."""
     with _lock:
         b = load()
-        if int(vid) not in b.get("draw", []):
+        if int(vid) not in b.get("draw", []) or b.get("state") not in ("waiting", "preparing", "drawing"):
             return
-        if b.get("state") == "preparing" and int(vid) in (b.get("order") or []):
-            log("Lô đang chuẩn bị: video này vào hàng vẽ khi chuẩn bị xong.")
-            raise gates.GateStop("Chờ lô chuẩn bị xong.")
-        if b.get("state") != "waiting":
-            return
-        b["arrived"] = sorted(set(b.get("arrived") or []) | {int(vid)} | set(_waiting(b)))
-        left = _left(b)
+        order = list(b.get("order") or [])
+        new = [x for x in [int(vid), *_waiting(b)] if x not in order]
+        order += new
+        b.update(state="drawing", order=order, arrived=sorted(set(b.get("arrived") or []) | set(order)),
+                 started=b.get("started") or time.time())
         _save(b)
-        if left:
-            log(f"Lô: tới bước ảnh. Chờ {', '.join('#' + str(x) for x in left)} tới bước ảnh rồi vẽ cả lô một lần trên cùng máy.")
-            raise gates.GateStop("Chờ đủ lô ảnh.")
-    _start(int(vid), log, prep, going=True)
+    for x in new:
+        _mark(x, b.get("machine") or "rent")
+        if x != int(vid) and _v(x).get("status") not in ("running", "queued"):
+            db.update_video(x, status="queued", error="")
+            db.log(x, f"Lô: vào vẽ cùng #{vid}.")
+    others = [x for x in order if x != int(vid)]
+    log("Lô: vẽ ảnh ngay trên " + _machine_name(b) + (f", xen kẽ từng ảnh với {', '.join('#' + str(x) for x in others)}." if others else "; video khác của lô vào vẽ cùng khi tới bước ảnh."))
+    _wake()
+
+
+def _machine_name(b: dict) -> str:
+    from . import steps
+
+    return steps.label(b.get("machine") or "rent")
 
 
 def _start(first: int, log=print, prep=None, going: bool = False, again: bool = False) -> None:
-    """Every arrived video is prepared with no GPU, marked to draw on the batch's machine and queued (the `first` one
-    goes on in its own run when `going`). The state says "preparing" meanwhile: no machine is rented yet."""
+    """A batch left "waiting" or "preparing" by an earlier build: its videos waiting where their pictures begin join
+    and draw (arrive)."""
+    b = load()
+    if b.get("state") not in ("waiting", "preparing"):
+        return
     with _lock:
         b = load()
-        if b.get("state") not in (("waiting", "preparing") if again else ("waiting",)):
-            return
-        order = b.get("order") if again and b.get("order") else [first] + [x for x in b["draw"] if x != first and x in (b.get("arrived") or [])]
-        b.update(state="preparing", order=order, started=time.time())
+        b["state"] = "waiting"
         _save(b)
-    if prep is None:
-        from .jobs import _pic_prep as prep
-    for x in order:   # everything that needs no GPU first: no rented minute waits for Claude or a chart
-        def note(m, x=x):
-            db.log(x, m)
-        try:
-            prep(x, note)
-        except Exception as e:  # noqa: BLE001 - made in the run instead, as without a batch
-            note(f"Lô: chưa chuẩn bị trước được ({str(e)[:200]}); làm trong lúc vẽ.")
-        _mark(x, b.get("machine") or "rent")
-    with _lock:
-        cur = load()
-        if cur.get("state") != "preparing" or cur.get("at") != b.get("at"):   # cancelled meanwhile: let go again
-            if cur.get("at") == b.get("at"):
-                _release({**cur, "order": order})
-            return
-        for x in (order[1:] if going else order):   # queued before "drawing": a stopped one then is really stopped
-            if _v(x).get("status") != "running":
-                db.update_video(x, status="queued", error="")
-        cur["state"] = "drawing"
-        _save(cur)
-    log(f"Lô đủ {len(order)} video: vẽ xen kẽ từng ảnh của {', '.join('#' + str(x) for x in order)} trên cùng một máy.")
-    _wake()
+    if going:
+        arrive(first, log)
+        return
+    waiting = _waiting(b) + [x for x in (b.get("order") or []) if _v(x).get("status") in ("gate", "queued", "refs")]
+    if waiting:
+        arrive(waiting[0], log)
+        if _v(waiting[0]).get("status") not in ("running", "queued"):
+            db.update_video(waiting[0], status="queued", error="")
 
 
 def _wake() -> None:
@@ -429,16 +423,11 @@ def resume() -> None:
     sound half whose videos are all there begins."""
     b = load()
     if b.get("state") == "preparing" and b.get("order"):
-        threading.Thread(target=lambda: _start(b["order"][0], print, again=True), daemon=True, name="picbatch-start").start()
+        _start(b["order"][0], print, again=True)
         return
-    if b.get("state") == "waiting":
-        with _lock:
-            b = load()
-            b["arrived"] = sorted(set(b.get("arrived") or []) | set(_waiting(b)))
-            _save(b)
-        if b["arrived"] and not _left(b):
-            threading.Thread(target=lambda: _start(b["arrived"][0], print), daemon=True, name="picbatch-start").start()
-            return
+    if b.get("state") == "waiting" and _waiting(b):
+        _start(_waiting(b)[0], print)
+        return
     _audio_recheck()
 
 
@@ -510,7 +499,7 @@ def drawn(vid: int | None) -> bool:
         b.setdefault("done", [])
         if vid is not None and int(vid) not in b["done"]:
             b["done"].append(int(vid))
-        last = all(_finished(b, x) for x in b["order"] if x != vid)
+        last = all(_finished(b, x) for x in b["order"] if x != vid) and not [x for x in _left(b) if x not in b["order"]]
         if last:
             b["state"] = "done"
             b["drawn_at"] = time.time()
