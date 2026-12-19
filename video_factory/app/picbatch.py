@@ -393,10 +393,30 @@ def _wake() -> None:
 
 
 def resume() -> None:
-    """At start: a batch stopped while it was being prepared is prepared again (each step keeps what it made)."""
+    """At start: a batch stopped while it was being prepared is prepared again (each step keeps what it made); one
+    whose videos all stopped where their pictures begin meanwhile (run by a build before this one, say) begins; a
+    sound half whose videos are all there begins."""
     b = load()
     if b.get("state") == "preparing" and b.get("order"):
         threading.Thread(target=lambda: _start(b["order"][0], print, again=True), daemon=True, name="picbatch-start").start()
+        return
+    if b.get("state") == "waiting":
+        with _lock:
+            b = load()
+            b["arrived"] = sorted(set(b.get("arrived") or []) | set(_waiting(b)))
+            _save(b)
+        if b["arrived"] and not _left(b):
+            threading.Thread(target=lambda: _start(b["arrived"][0], print), daemon=True, name="picbatch-start").start()
+            return
+    a = b.get("audio") or {}
+    if a.get("state") == "waiting":
+        with _lock:
+            b = load()
+            a = b.get("audio") or {}
+            a["arrived"] = sorted(set(a.get("arrived") or []) | {x for x in a.get("videos", []) if _reached(_v(x), _first_audio(b, x))})
+            b["audio"] = a
+            _save(b)
+        _audio_check()
 
 
 def drawing_left() -> bool:

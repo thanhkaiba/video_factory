@@ -161,6 +161,21 @@ class Pictures(unittest.TestCase):
         self.assertEqual(picbatch.load()["state"], "drawing")
         self.assertTrue(all(db.get_video(v)["meta"].get("pictures_first") for v in self.vids))
 
+    def test_videos_that_stopped_at_their_voices_before_the_batch_code_was_in_start_it_at_start(self):
+        for v in self.vids:
+            _stop_at(v, "voice")
+        done = threading.Event()
+        real = picbatch._start
+
+        def start(first, log=print, prep=None, going=False, again=False):
+            real(first, log, NOPREP, going, again)
+            done.set()
+        with mock.patch.object(picbatch, "_start", side_effect=start):
+            picbatch.resume()
+            self.assertTrue(done.wait(5))
+        self.assertEqual(picbatch.load()["state"], "drawing")
+        self.assertTrue(all(db.get_video(v)["status"] == "queued" for v in self.vids))
+
     def test_the_rental_is_kept_only_for_a_batch_on_the_rented_machine(self):
         for v in self.vids[:2]:
             with self.assertRaises(gates.GateStop):
