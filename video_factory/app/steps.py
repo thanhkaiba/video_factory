@@ -246,6 +246,23 @@ def _nothing_to_draw(vid: int | None, step: str) -> bool:
     return bool(vid) and step == "thumb" and (config.PROJECTS / str(vid) / "thumb_bg.png").exists()
 
 
+def voice_unchosen(cfg: dict) -> str:
+    """The channel's narrator voice was never chosen, where an empty choice falls back to the engine's own default (2026-12-19:
+    RO/PL were read by ElevenLabs' default, an American woman, their 'calm deep Polish lektor' description never used;
+    JP by the first AivisSpeech voice, a cute young girl, for business news). The step waits for the owner instead."""
+    from .pipeline import tts
+
+    if cfg.get("tts_voice") or cfg.get("voice_api"):
+        return ""
+    try:
+        eng = tts.engine_for(cfg)
+        silent_default = bool(tts._provider(eng)) or eng in ("aivis", "voicevox")
+    except Exception:  # noqa: BLE001
+        return ""
+    return ("Kênh chưa chọn giọng đọc: chọn giọng người kể ở trang kênh (nghe thử trước), "
+            "không để engine tự lấy giọng mặc định") if silent_default else ""
+
+
 def problems(step: str, cfg: dict, machine: str, vid: int | None = None) -> list[str]:
     """What the chosen machine lacks to run `step` (app/preflight_steps.py): this machine's part checked here, a peer's
     on the peer itself. [] = it can run. `cfg` is the channel's config (the machine is applied to a copy of it)."""
@@ -253,6 +270,10 @@ def problems(step: str, cfg: dict, machine: str, vid: int | None = None) -> list
 
     if _nothing_to_draw(vid, step):
         return []
+    if step == "voice":
+        miss = voice_unchosen(cfg)
+        if miss:
+            return [miss]
     ps = PRE.get(step)
     if not ps:
         return []

@@ -153,3 +153,19 @@ class ApiVoiceNeverRents(unittest.TestCase):
                 self.assertEqual(steps.default_machine({"language": "ro", "tts_engine": "elevenlabs"}, "voice"), "local")
             with mock.patch.object(tts, "_provider", return_value=None):   # a voice model on the GPU: rented as before
                 self.assertEqual(steps.default_machine({"language": "ja", "tts_engine": "aivis"}, "voice"), "rent")
+
+
+class VoiceMustBeChosen(unittest.TestCase):
+    """2026-12-19: three channels read by an engine's default voice nobody chose."""
+
+    def test_an_unchosen_voice_stops_the_step(self):
+        from app import steps
+        from app.pipeline import tts
+
+        with mock.patch.object(tts, "_provider", return_value={"kind": "voice"}):
+            self.assertTrue(steps.voice_unchosen({"language": "ro", "tts_engine": "elevenlabs", "tts_voice": ""}))
+            self.assertEqual(steps.voice_unchosen({"language": "ro", "tts_engine": "elevenlabs", "tts_voice": "abc"}), "")
+            self.assertEqual(steps.voice_unchosen({"language": "ro", "tts_engine": "elevenlabs", "voice_api": True}), "")
+        with mock.patch.object(tts, "_provider", return_value=None):
+            self.assertTrue(steps.voice_unchosen({"language": "ja", "tts_engine": "aivis", "tts_voice": ""}))
+            self.assertEqual(steps.voice_unchosen({"language": "vi", "tts_engine": "vieneu", "tts_voice": ""}), "")
