@@ -115,5 +115,16 @@ def run(cmd: list[str], cwd=None, timeout: float | None = None) -> str:
 
 
 def media_duration(path) -> float:
+    """Seconds of a media file. A plain WAV is read from its header: an FFprobe start costs 2-5 s on a busy Windows PC
+    (2026-12-19: 426 voice files held a video 18 minutes between its voice and its music while the GPU waited)."""
+    if str(path).lower().endswith(".wav"):
+        try:
+            import wave
+
+            with wave.open(str(path), "rb") as w:
+                if w.getframerate() > 0 and w.getnframes() > 0:
+                    return w.getnframes() / float(w.getframerate())
+        except (wave.Error, EOFError, OSError):
+            pass   # not plain PCM (float, extensible header): FFprobe below
     out = run([config.find_tool("ffprobe"), "-v", "error", "-show_entries", "format=duration", "-of", "json", str(path)])
     return float(json.loads(out)["format"]["duration"])
