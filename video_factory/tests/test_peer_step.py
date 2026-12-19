@@ -84,7 +84,7 @@ class PeerStepTest(unittest.TestCase):
         seen = []
 
         @contextmanager
-        def lease(prefer_helper=False, cancel=None):
+        def lease(prefer_helper=False, cancel=None, who=None):
             seen.append("leased")
             yield "http://100.1.1.1:8188"
 

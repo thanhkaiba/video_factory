@@ -41,9 +41,11 @@ export function renderQueue(root, nav) {
         <div class="muted">Tách rõ việc cần bạn duyệt, video đang chạy, chờ lượt và lịch hẹn giờ.</div>
       </div>
       <div class="row">
+        <button class="btn small primary" id="q-batch-btn" title="Chọn nhiều video, chọn một máy: vẽ ảnh xen kẽ, xong cả lô thì làm tiếng động và nhạc">🖼 Vẽ ảnh nhiều video</button>
         <button class="btn small" id="q-refresh">↻ Làm mới</button>
       </div>
     </div>
+    <div class="card" id="q-batch" hidden></div>
 
     <div class="toolbar">
       <input class="grow" id="q-search" value="${esc(qState.q)}" placeholder="Tìm theo tên video, chủ đề, mã #ID…">
@@ -111,7 +113,69 @@ export function renderQueue(root, nav) {
   };
 
   draw();
+  $("#q-batch-btn", root).onclick = () => { const p = $("#q-batch", root); p.hidden = !p.hidden; if (!p.hidden) drawBatch(p); };
   $("#q-search", root).oninput = (e) => { qState.q = e.target.value; draw(); };
   $("#q-ch", root).onchange = (e) => { qState.cid = Number(e.target.value); draw(); };
   $("#q-refresh", root).onclick = () => runAction(async () => { await refreshLive(); draw(); }, "Đã cập nhật hàng đợi.");
+}
+
+/* Lô ảnh (app/picbatch.py; owner, 2026-12-19): several videos of the queue, one machine; their pictures drawn in
+   turns (one picture of each video, then the next round); once all are drawn, each video's voices, sound and music,
+   then its film. A video still writing its script joins when it gets there. */
+const BATCH_STATE = { waiting: "Chờ đủ video tới bước ảnh", drawing: "Đang vẽ xen kẽ", done: "Đã vẽ xong, đang làm giọng/tiếng động/nhạc", cancelled: "Đã huỷ" };
+
+function batchWhy(v) {
+  if (["published", "scheduled", "uploading", "cancelled", "review"].includes(v.status)) return "đã xong";
+  const st = v.meta?.steps || {};
+  if (st.images?.done_at || st.clips?.started_at) return "đã qua bước ảnh";
+  if (v.status === "running" && !["", "research", "script"].includes(v.stage || "")) return "đang chạy bước sau kịch bản";
+  return "";
+}
+
+function batchWhen(v) {
+  const w = v.meta?.step_wait?.step;
+  if (v.status === "refs" || (v.status === "gate" && ["voice", "frame", "images"].includes(w))) return ["Sẵn sàng vẽ", "ok"];
+  if (v.status === "script_review") return ["Chờ bạn duyệt kịch bản", "warn"];
+  return ["Đang viết kịch bản: tới bước ảnh thì vào lô", "info"];
+}
+
+async function drawBatch(p) {
+  p.innerHTML = '<div class="tiny">Đang tải…</div>';
+  let b = {}, peers = null;
+  try { b = await api("/api/picbatch"); } catch { b = {}; }
+  if (b.state === "waiting" || b.state === "drawing") {
+    p.innerHTML = `<div class="between"><h3 style="margin:0">Lô ảnh · ${esc(BATCH_STATE[b.state] || b.state)}</h3>
+        <div class="row"><button class="btn small" id="qb-reload">↻</button><button class="btn small danger" id="qb-cancel">Huỷ lô</button></div></div>
+      <div class="tiny" style="margin:6px 0">Máy vẽ: <b>${esc(b.machine === "rent" ? "GPU thuê" : b.machine === "local" ? "Máy này" : String(b.machine).replace(/^peer:/, ""))}</b> · vẽ xen kẽ từng ảnh; vẽ xong cả lô thì làm giọng, tiếng động, nhạc.</div>
+      ${(b.rows || []).map((r) => `<div class="between" style="padding:4px 0;border-top:1px solid var(--line, #2a2f3a)"><span>#${r.id} ${esc(r.title).slice(0, 70)}</span>
+        <span class="badge ${r.drawn ? "ok" : r.arrived ? "info" : "warn"}">${r.drawn ? "Đã vẽ xong" : b.state === "drawing" ? "Trong lô" : r.arrived ? "Đã tới bước ảnh" : "Chưa tới bước ảnh"}</span></div>`).join("")}`;
+    $("#qb-reload", p).onclick = () => drawBatch(p);
+    $("#qb-cancel", p).onclick = () => runAction(async () => { await api("/api/picbatch", "DELETE"); await drawBatch(p); }, "Đã huỷ lô ảnh.");
+    return;
+  }
+  try { peers = await api("/api/peers"); } catch { peers = null; }
+  const vids = (S.videos || []).filter((v) => !batchWhy(v)).sort((a, c) => a.id - c.id);
+  const others = (peers?.machines || []).filter((m) => m.lend !== false);
+  p.innerHTML = `<h3 style="margin:0 0 4px">Vẽ ảnh nhiều video trên một máy</h3>
+    <div class="tiny" style="margin-bottom:8px">Chọn video, chọn máy: máy vẽ xen kẽ, mỗi video một ảnh rồi tới video sau (ảnh này đang được duyệt thì ảnh video kia đang vẽ). GPU thuê: thuê một lần cho cả lô.
+      Vẽ xong hết ảnh thì làm giọng, tiếng động, nhạc từng video rồi dựng phim; dừng ở bước thumbnail như thường. Video còn đang viết kịch bản sẽ vào lô khi tới bước ảnh.</div>
+    ${b.state === "done" ? `<div class="tiny" style="margin-bottom:6px">Lô trước: ${esc(BATCH_STATE.done)} (${(b.rows || []).map((r) => "#" + r.id).join(", ")}).</div>` : ""}
+    ${vids.length ? vids.map((v) => { const [t, c] = batchWhen(v); return `<label class="between" style="padding:4px 0;cursor:pointer">
+        <span><input type="checkbox" name="qb-v" value="${v.id}"> #${v.id} · ${esc(channelById(v.channel_id)?.name || "")} · ${esc(v.title || v.topic || "").slice(0, 60)}</span>
+        <span class="badge ${c}">${esc(t)}</span></label>`; }).join("") : '<div class="tiny">Không có video nào đang chờ vẽ ảnh.</div>'}
+    <div class="row" style="margin:10px 0 6px;gap:14px;flex-wrap:wrap">
+      <label><input type="radio" name="qb-m" value="rent" checked> GPU thuê</label>
+      <label><input type="radio" name="qb-m" value="local"> Máy này${peers?.me?.name ? ` (${esc(peers.me.name)})` : ""}</label>
+      ${others.map((m) => `<label><input type="radio" name="qb-m" value="peer:${esc(m.name)}"> ${esc(m.name)}${m.working ? " (đang bận)" : ""}</label>`).join("")}
+    </div>
+    <button class="btn primary" id="qb-go" ${vids.length ? "" : "disabled"}>Vẽ ảnh cả lô</button>`;
+  $("#qb-go", p).onclick = () => runAction(async () => {
+    const videos = [...p.querySelectorAll('input[name="qb-v"]:checked')].map((x) => Number(x.value));
+    const machine = p.querySelector('input[name="qb-m"]:checked')?.value || "rent";
+    if (!videos.length) throw new Error("Chọn ít nhất một video.");
+    if (machine === "rent" && !window.confirm(`Thuê GPU một lần để vẽ ảnh cho ${videos.length} video? Tính tiền theo giờ, kể cả lúc khởi động máy.`)) return;
+    await api("/api/picbatch", "POST", { videos, machine });
+    await refreshLive();
+    await drawBatch(p);
+  }, "Đã lập lô ảnh.");
 }

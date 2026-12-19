@@ -1,0 +1,169 @@
+"""Lô ảnh (app/picbatch.py): several videos' pictures drawn on one rental, once every script is approved (owner,
+2026-12-19)."""
+from tests import isolate
+
+isolate.data("vf_picbatch_test_")
+
+import inspect  # noqa: E402
+import unittest  # noqa: E402
+from unittest import mock  # noqa: E402
+
+from app import db, gates, jobs, picbatch, rent, steps  # noqa: E402
+
+
+def _video(name: str) -> int:
+    cid = db.save_channel(None, name, {"image_provider": "comfyui"})
+    vid = db.create_video(cid, name)
+    steps.begin(vid)
+    return vid
+
+
+class Batch(unittest.TestCase):
+    def setUp(self):
+        db.init()
+        picbatch.STATE.unlink(missing_ok=True)
+        self.vids = [_video(f"Kênh {k}") for k in range(3)]
+        picbatch.create(self.vids)
+
+    def test_the_videos_wait_for_each_other_then_all_are_prepared_and_marked(self):
+        a, b, c = self.vids
+        prepared = []
+        for v in (a, b):
+            with self.assertRaises(gates.GateStop):
+                picbatch.arrive(v, prep=lambda x, log: prepared.append(x))
+            db.update_video(v, status="gate")
+        self.assertEqual(prepared, [])                       # nothing before the last one is in
+        picbatch.arrive(c, prep=lambda x, log: prepared.append(x))   # the last: goes on, drawing first
+        self.assertEqual(prepared, [c, a, b])                # every one prepared before any GPU
+        for v in self.vids:
+            m = db.get_video(v)["meta"]
+            self.assertTrue(m["pictures_first"])
+            self.assertTrue(m["refs_done"])
+            self.assertEqual(m["steps"]["images"]["machine"], "rent")
+            self.assertTrue(steps.confirmed(m, "images"))
+            self.assertFalse(steps.confirmed(m, "voice"))   # the voices wait for the owner, later
+        self.assertEqual([db.get_video(v)["status"] for v in (a, b)], ["queued", "queued"])
+        self.assertTrue(picbatch.drawing_left())
+        self.assertTrue(jobs._gpu_wanted())                  # the machine is kept between the videos
+
+    def test_drawn_videos_wait_for_the_batch_then_all_go_on_to_voices_sound_and_music(self):
+        for v in self.vids[:2]:
+            with self.assertRaises(gates.GateStop):
+                picbatch.arrive(v)
+        picbatch.arrive(self.vids[2])
+        for v in self.vids:
+            db.update_video(v, status="running")
+        for v in self.vids[:2]:
+            with self.assertRaises(steps.StepStop):
+                jobs._batch_pictures_stop(v, True)
+            db.update_video(v, status="gate")
+            m = db.get_video(v)["meta"]
+            self.assertNotIn("pictures_first", m)
+            self.assertEqual(m["step_wait"]["step"], "voice")       # waits for the rest of the batch
+        self.assertTrue(picbatch.drawing_left())                     # the last one still draws: the machine is kept
+        with self.assertRaises(steps.StepStop):
+            jobs._batch_pictures_stop(self.vids[2], True)
+        self.assertEqual(picbatch.load()["state"], "done")
+        for v in self.vids:
+            m = db.get_video(v)["meta"]
+            self.assertNotIn("step_wait", m)
+            for k in ("voice", "sound", "render"):
+                self.assertTrue(steps.confirmed(m, k), k)
+            self.assertEqual(m["steps"]["sound"]["machine"], "rent")
+            self.assertFalse(steps.confirmed(m, "thumb"))
+        self.assertEqual([db.get_video(v)["status"] for v in self.vids], ["queued", "queued", "running"])
+        self.assertTrue(steps.waiting_confirmed(self.vids[2]))      # its run's stop queues it again
+        self.assertFalse(picbatch.member(self.vids[0]))             # a later run goes on as usual
+
+    def test_the_queue_runs_the_batch_videos_side_by_side_and_nothing_else(self):
+        for v in self.vids[:2]:
+            with self.assertRaises(gates.GateStop):
+                picbatch.arrive(v)
+        picbatch.arrive(self.vids[2])
+        db.update_video(self.vids[2], status="queued")
+        other = _video("Kênh khác")
+        db.update_video(other, status="queued")
+        ran = []
+        with mock.patch.object(jobs, "_run_job", side_effect=lambda x, v, e: ran.append(x)):
+            self.assertTrue(jobs._batch_turn())
+            import time as _t
+            _t.sleep(0.3)
+        self.assertEqual(sorted(ran), sorted(self.vids))
+        self.assertEqual(db.get_video(other)["status"], "queued")
+        for v in self.vids:
+            jobs._tails.pop(v, None)
+
+    def test_videos_take_the_machine_in_turns_one_picture_each(self):
+        from app.pipeline import images
+        import threading
+        import time as _t
+
+        order, gate = [], threading.Lock()
+        with mock.patch.object(images.config, "get", side_effect=lambda k, d=None: {"comfy_url": "http://own", "flow_images": False, "peer_only": False}.get(k, d)), \
+                mock.patch.object(images, "helpers", return_value=[]):
+            gate.acquire()
+
+            def video(who, n):
+                for _ in range(n):
+                    with images.drawing_on(who=who):
+                        order.append(who)
+                        _t.sleep(0.05)
+
+            with images.drawing_on(who="hold"):   # the machine busy while all three line up
+                ts = [threading.Thread(target=video, args=(w, 3)) for w in ("a", "b", "c")]
+                for t in ts:
+                    t.start()
+                _t.sleep(0.3)
+            for t in ts:
+                t.join(10)
+        self.assertEqual(sorted(order), ["a"] * 3 + ["b"] * 3 + ["c"] * 3)
+        for i in range(0, 9, 3):   # each round: one picture of every video
+            self.assertEqual(sorted(order[i:i + 3]), ["a", "b", "c"], order)
+
+    def test_videos_already_waiting_past_their_script_start_the_batch_at_once_on_the_chosen_machine(self):
+        vids = [_video(f"Kênh chờ {k}") for k in range(2)]
+        for v in vids:   # stopped before their voices, script approved
+            steps._save(v, step_wait={"step": "voice", "at": 1})
+            db.update_video(v, status="gate")
+        prepared = []
+        import threading
+        done = threading.Event()
+        real = picbatch._start
+
+        def start(first, log, prep, going=False):
+            real(first, log, lambda x, log: prepared.append(x), going)
+            done.set()
+        with mock.patch.object(picbatch, "_start", side_effect=start):
+            picbatch.create(vids, "peer:may-4090")
+            self.assertTrue(done.wait(5))
+        self.assertEqual(prepared, vids)
+        for v in vids:
+            got = db.get_video(v)
+            self.assertEqual(got["status"], "queued")
+            self.assertEqual(got["meta"]["steps"]["images"]["machine"], "peer:may-4090")
+            self.assertNotIn("step_wait", got["meta"])
+
+    def test_a_video_past_its_pictures_is_left_out_and_said_why(self):
+        v = _video("Kênh xong")
+        db.update_video(v, status="review")
+        with self.assertRaises(ValueError):
+            picbatch.create([v])
+        b = picbatch.create([v, self.vids[0]])
+        self.assertEqual(b["videos"], [self.vids[0]])
+        self.assertTrue(b["skipped"])
+
+    def test_the_rental_is_asked_only_for_drawing(self):
+        v = db.get_video(self.vids[0])
+        with mock.patch.object(rent, "features_for", return_value={"images", "tts", "sfx", "music"}):
+            self.assertEqual(rent.needed_features([{**v, "meta": {**v["meta"], "pictures_first": True}}]), {"images"})
+            self.assertEqual(rent.needed_features([v]), {"images", "tts", "sfx", "music"})
+
+    def test_the_pipeline_meets_the_batch_before_its_voices_and_stops_after_its_pictures(self):
+        src = inspect.getsource(jobs._run_pipeline)
+        self.assertLess(src.index("picbatch.arrive("), src.index('steps.before(vid, "voice"'))
+        self.assertLess(src.index('steps.before(vid, "images"'), src.index("_batch_pictures_stop(vid"))
+        self.assertLess(src.index("_batch_pictures_stop(vid"), src.index("_join_voices(vid)   # the clips"))
+
+
+if __name__ == "__main__":
+    unittest.main()

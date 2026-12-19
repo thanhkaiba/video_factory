@@ -2198,6 +2198,33 @@ def api_deck_file(vid: int, path: str, w: int = 0):
         raise HTTPException(404) from None
 
 
+@app.get("/api/picbatch")
+def api_picbatch():
+    """The picture batch (picbatch.py): its videos, which have arrived with their script, which are drawn."""
+    from . import picbatch
+
+    return picbatch.view()
+
+
+@app.post("/api/picbatch")
+def api_picbatch_create(body: dict):
+    """{"videos": [...], "machine": "rent"}: these videos' pictures are drawn on one rented GPU once all their scripts
+    are approved; their voices, sound and music after (owner, 2026-12-19)."""
+    from . import picbatch
+
+    try:
+        return picbatch.create([int(x) for x in body.get("videos") or []], str(body.get("machine") or "rent"))
+    except ValueError as e:
+        _fail(e)
+
+
+@app.delete("/api/picbatch")
+def api_picbatch_cancel():
+    from . import picbatch
+
+    return picbatch.cancel()
+
+
 @app.post("/api/videos/{vid}/pictures_only")
 def api_pictures_only(vid: int):
     """Run the video only to draw its missing pictures, on this machine and the machines lent to it: no GPU rented, the

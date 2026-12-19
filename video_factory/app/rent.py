@@ -1046,7 +1046,10 @@ def needed_features(videos: list[dict] | None = None) -> set[str]:
     for v in videos:
         ch = db.get_channel(v["channel_id"])
         if ch:   # with the machines this video's steps were given (app/steps.py), else the channel's
-            out |= features_for(steps.effective(ch["config"], v.get("meta") or {}))
+            got = features_for(steps.effective(ch["config"], v.get("meta") or {}))
+            if (v.get("meta") or {}).get("pictures_first"):   # a picture batch: only what draws (picbatch.py)
+                got = got & {"images"}
+            out |= got
     return out
 
 

@@ -18,7 +18,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import blockout, cast, config, costs, db, erase_note, figure_style, flowdraw, gates, languages, layout, learn, license, llm, outro, preflight_steps, proc, redraws, reuse, rig, sets, steps, voicedesign
+from . import blockout, cast, config, costs, db, erase_note, figure_style, flowdraw, gates, languages, layout, learn, license, llm, outro, picbatch, preflight_steps, proc, redraws, reuse, rig, sets, steps, voicedesign
 from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, videocheck, youtube, sfx, facebook, visref
 from .proc import media_duration, run
 
@@ -3564,7 +3564,7 @@ def flow_batch(scenes: list[dict], todo: list[int], most: int = 30) -> list[int]
 
 def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log, progress, check_cancel, ahead: int = 2, repair=None,
                    budget: float = 0.0, over=None, rejected=None, can_repair=lambda: True, zoom=None, kept=None,
-                   ledger=None, done=None) -> bool:
+                   ledger=None, done=None, who=None) -> bool:
     """Draw the pictures of `todo` with the card never waiting for the check: while the AI looks at one picture, the
     GPU is already drawing the next. The same rules as one picture at a time: every picture is checked, a rejected one
     is drawn again (up to `tries` tries, before the scenes still waiting) and the best-scored try is kept when none
@@ -3689,7 +3689,7 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
         aside for a while and the picture is drawn again on another machine; only this machine's own failure stops."""
         for _ in range(4):
             check_cancel()
-            with images.drawing_on(cancel=check_cancel) as on:
+            with images.drawing_on(cancel=check_cancel, who=who) as on:
                 try:
                     return draw_on(i, f, fault)
                 except (Cancelled, llm.QuotaError):
@@ -4080,10 +4080,21 @@ def _run_pipeline(vid: int) -> None:
     beside = (not _ahead_only() and not rig.on(cfg) and not flowdraw.on(cfg)   # (3D cut-outs speak their lines: voices first)
               and any(not scene_files(vid, i)[1].exists() for i in range(n))
               and any(not scene_files(vid, i)[0].exists() for i in range(n)))
-    if stepwise:   # the voices are a step of their own: read now, on the machine the owner chose for them
+    # Lô ảnh (picbatch.py; owner, 2026-12-19): the videos of a batch wait here, script approved, until all of them
+    # are; then every one is prepared without the GPU and their pictures are drawn back to back on one rental, the
+    # voices, sound and music after
+    if picbatch.member(vid) and not pictures_first(db.get_video(vid)) and any(not scene_files(vid, i)[1].exists() for i in range(n)):
+        picbatch.arrive(vid, log, prep=_pic_prep)
+        sb = load_storyboard(vid)   # (prepared in another thread: the shared pictures' plan, the maps and charts)
+        scenes = sb["scenes"]
+    first = pictures_first(db.get_video(vid))
+    if stepwise and not first:   # the voices are a step of their own: read now, on the machine the owner chose for them
         defer_voice = False
         steps.before(vid, "voice", cfg, log)
         _voices_beside(vid, cfg, lambda: read_voices(late=True), log) if beside else read_voices()
+    elif first:
+        defer_voice = False
+        log("Lô ảnh: vẽ ảnh trước, xen kẽ với các video khác của lô; giọng, tiếng động và nhạc làm sau khi cả lô vẽ xong.")
     elif pictures_only(db.get_video(vid)):
         defer_voice = False
         log("Chỉ vẽ ảnh: giọng đọc để sau, không thuê GPU.")
@@ -4502,6 +4513,7 @@ def _run_pipeline(vid: int) -> None:
         max(2 if measure else 1, 1 + (int(config.get("image_qa_retries") or 0) if qa else 0)), log,
         lambda k: db.update_video(vid, progress=0.30 + 0.35 * min(1.0, had(k) / n), step=f"Vẽ ảnh: xong {min(n, had(k))}/{n} cảnh"), lambda: _check(vid), repair=repair,
         done=(lambda i: _reuse_sync(vid, scenes, {i: grp[i]} if i in grp else {}, log)) if follows else None,
+        who=vid,   # a picture batch: the videos take the machine in turns (picbatch.py)
         # on a rented card (paid by the hour) four pictures are checked at a time, so it waits less for the AI
         ahead=int(config.get("image_qa_parallel") or (4 if config.rented() else 2)),
         budget=max(1800.0, len(todo) * float(config.get("image_sec_per_scene") or 110)),
@@ -4539,7 +4551,7 @@ def _run_pipeline(vid: int) -> None:
             draw_pipelined(alt, lambda i: alt_file(vid, i), lambda i: brief(i, second[i]), paint,
                            (lambda i, f: script.check_image_scored(f, _seen_as(sb, second[i]), script.period_note(sb, _asks(sb, second[i])))) if qa else None,
                            1 + (min(1, int(config.get("image_qa_retries") or 0)) if qa else 0), log, lambda k: None, lambda: _check(vid),
-                           rejected=learner.add if learner else None, kept=failed.add)
+                           rejected=learner.add if learner else None, kept=failed.add, who=vid)
         except (Cancelled, llm.QuotaError):
             raise
         except Exception as e:  # noqa: BLE001
@@ -4589,6 +4601,8 @@ def _run_pipeline(vid: int) -> None:
 
     if pictures_only(db.get_video(vid)):   # drawn on the lent machines and stopped here: the rest waits for the owner
         _pictures_stop(vid)
+    if pictures_first(db.get_video(vid)):   # a batch's pictures (picbatch.py): the voices and the rest come later
+        _batch_pictures_stop(vid, stepwise)
     if gates.on(cfg) and not flowdraw.manual_ext(cfg):   # the owner's third stop: the pictures (the voices are not reviewed)
         _pictures_gate(vid, ch, sb, log, idle=_idle_work(vid, ch, sb, log))
     _join_voices(vid)   # the clips, the hand-off and the render need every voice
@@ -6589,6 +6603,8 @@ def _work_once() -> None:
     if config.rented():   # "GPU thuê": the rented machine is given back when no video wants it (also while paused)
         _rent_idle()
     _shutdown_check()
+    if _batch_turn():   # a picture batch draws its videos side by side, taking the machine in turns
+        return
     # a video still in its GPU steps, or two at once already (one finishing its render, one waiting for the render): wait
     if _worker["vid"] or len(_tails) >= 2:
         _wake.wait(timeout=3)
@@ -6670,6 +6686,35 @@ def _work_once() -> None:
     started.wait(timeout=10)
 
 
+def _batch_turn() -> bool:
+    """A picture batch drawing (picbatch.py): each of its videos queued to draw runs now, beside the others, in a thread
+    of its own; their pictures take the machine in turns (images.drawing_on who=). No other video starts meanwhile.
+    True when the queue has nothing else to do this turn."""
+    b = picbatch.load()
+    if b.get("state") != "drawing":
+        return False
+    if _pause["until"] > time.time() or not license.status()["valid"]:
+        return False
+    for x in b.get("videos", []):
+        with _take_lock:
+            v = db.get_video(x) or {}
+            if v.get("status") != "queued" or not pictures_first(v) or x == _worker["vid"] or x in _tails or _ahead["vid"] == x:
+                continue
+            db.update_video(x, status="running", error="")
+            _tails[x] = 0
+        _off["took"] += 1
+
+        def run(x=x, v=v):
+            _tails[x] = threading.get_ident()
+            _run_job(x, v, threading.Event())
+        threading.Thread(target=run, daemon=True, name=f"video-{x}").start()
+    if picbatch.drawing_left():
+        _wake.wait(timeout=3)
+        _wake.clear()
+        return True
+    return False
+
+
 # the steps in the order a video meets them, and from which of them each stage on (what is still ahead of it)
 _STEP_ORDER = ["voice", "image", "clip", "image", "music"]
 _STAGE_AT = {"": 0, "research": 0, "script": 0, "voice": 0, "refs": 1, "images": 1, "sheets": 1, "handoff": 2, "clips": 2, "thumbnail": 3, "sound": 4}
@@ -6690,6 +6735,8 @@ def _rent_ahead(v: dict) -> bool:
 def _gpu_wanted() -> bool:
     """"GPU thuê": does a video want the rented GPU now or next? One in its GPU steps (past its script) with a rented
     step still ahead of it, or one waiting whose script is written and that has a rented step."""
+    if picbatch.drawing_left():   # a picture batch keeps its one machine until its last video is drawn
+        return True
     if _worker["vid"]:
         v = db.get_video(_worker["vid"]) or {}
         if (v.get("stage") or "") not in ("", "research", "script") and _rent_ahead(v):
@@ -6769,6 +6816,66 @@ def pictures_only(v: dict | None) -> bool:
     return bool(((v or {}).get("meta") or {}).get("pictures_only"))
 
 
+def pictures_first(v: dict | None) -> bool:
+    """A video of a picture batch (picbatch.py): its pictures drawn now on the batch's machine, its voices, sound and
+    music later (meta pictures_first)."""
+    return bool(((v or {}).get("meta") or {}).get("pictures_first"))
+
+
+def _pic_prep(vid: int, log) -> None:
+    """A batch video's work that needs no GPU, done before the machine is rented: the shared pictures' plan and the
+    maps and charts (drawn here). Run in a thread of its own: the channel's AI and quality settings are per thread."""
+    err = []
+
+    def work() -> None:
+        try:
+            v = db.get_video(vid) or {}
+            ch = db.get_channel(v.get("channel_id"))
+            sb = load_storyboard(vid)
+            if not ch or not sb or not sb.get("scenes"):
+                return
+            cfg = ch["config"]
+            llm.use_channel(cfg)
+            config.use_channel(cfg)
+            scenes, n = sb["scenes"], len(sb["scenes"])
+            if _reuse_on(cfg) and not sb.get("reuse_planned") and any(not scene_files(vid, i)[1].exists() for i in range(n)):
+                log("Lô ảnh: chia nhóm cảnh dùng chung ảnh trước khi thuê GPU.")
+                (reuse.plan_chapters if _hold_on(cfg) else reuse.plan)(ch, sb, {i for i in range(n) if scene_files(vid, i)[1].exists()}, log)
+                save_storyboard(vid, sb)
+            if cfg.get("explainer_graphics"):
+                from .pipeline import motion
+
+                w, h = images.size_for(cfg["format"])
+                todo = [i for i, sc in enumerate(scenes) if sc.get("graphic") and not scene_files(vid, i)[1].exists()]
+                if todo:
+                    log(f"Lô ảnh: dựng {len(todo)} bản đồ/biểu đồ trên máy này trước khi thuê GPU.")
+                for i in todo:
+                    motion.render_still_preview(scenes[i]["graphic"], scene_files(vid, i)[1], w, h, cfg.get("language") or "en", log)
+        except Exception as e:  # noqa: BLE001
+            err.append(e)
+
+    t = threading.Thread(target=work, daemon=True, name=f"picprep-{vid}")
+    t.start()
+    t.join()
+    if err:
+        raise err[0]
+
+
+def _batch_pictures_stop(vid: int, stepwise: bool) -> None:
+    """A batch video's pictures are drawn: it waits at its voice step (the owner picks its machine then), the batch is
+    told, and the rented machine goes on to the next video of the batch."""
+    steps.done(vid, "images")
+    with steps._lock:
+        meta = {k: x for k, x in ((db.get_video(vid) or {}).get("meta") or {}).items() if k != "pictures_first"}
+        if stepwise:
+            meta["step_wait"] = {"step": "voice", "at": time.time()}
+        db.update_video(vid, meta=meta)
+    last = picbatch.drawn(vid)   # the last one drawn: every video of the batch goes on to its voices, sound and music
+    raise (steps.StepStop if stepwise else gates.GateStop)(
+        "Lô ảnh: đã vẽ xong ảnh của cả lô; giờ tới giọng, tiếng động và nhạc." if last else
+        "Lô ảnh: đã vẽ xong ảnh của video này; chờ các video khác trong lô vẽ xong rồi làm tiếng động và nhạc cả lô.")
+
+
 def _pictures_stop(vid: int) -> None:
     """The pictures of a pictures-only run are drawn: the video waits at the pictures' stop (gate) with the mark taken
     off, so going on from there makes the rest as usual."""
@@ -6832,7 +6939,7 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
         try:
             from . import rent
 
-            if rent.live() and not any(x["id"] != vid and x["status"] == "queued" for x in db.list_videos()):
+            if rent.live() and not picbatch.drawing_left() and not any(x["id"] != vid and x["status"] == "queued" for x in db.list_videos()):
                 rent.stop_now()
                 rent.destroy("dừng ở bước duyệt")
         except Exception as e2:  # noqa: BLE001 - the idle timer gives it back anyway

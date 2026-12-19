@@ -289,29 +289,52 @@ def helper_slots() -> int:
 PEER_WAIT = 1800   # a picture for the peers waits this long for one to be free, then the step stops and says why
 
 
+# Several videos drawing at once (a picture batch, picbatch.py) take the machine in turns: one picture of each video,
+# then the next (owner, 2026-12-19: "video 1 gen 1 ảnh, ảnh đó vào review thì ảnh video 2 lại vào"). A video whose
+# picture is being checked waits for nothing: the others draw meanwhile.
+_waiting_by: dict = {}   # video -> threads of it waiting for a machine
+_last_by: dict = {}      # video -> when it last got one
+
+
+def _its_turn(who) -> bool:
+    if who is None:
+        return True
+    mine = _last_by.get(who, 0.0)
+    return all(_last_by.get(w, 0.0) >= mine for w in _waiting_by if w != who and w is not None)
+
+
 @contextmanager
-def drawing_on(prefer_helper: bool = False, cancel=None):
+def drawing_on(prefer_helper: bool = False, cancel=None, who=None):
     """Lease a ComfyUI for one picture: this machine's, or a free helper's (first, with prefer_helper). Waits while
     every one is drawing. Inside, every ComfyUI call of this thread goes to the leased one. A channel whose pictures
-    are drawn on Google Flow (config flow_images) leases none."""
+    are drawn on Google Flow (config flow_images) leases none. `who` (the video): videos waiting together take turns."""
     if config.get("flow_images"):
         yield None
         return
     own = config.get("comfy_url").rstrip("/")
     peer_only, since = bool(config.get("peer_only")), time.time()
     with _lease_lock:
-        while True:
-            free = [u for u in helpers() if u not in _leased and _helper_free(u)]
-            order = free if peer_only else (free + [own]) if prefer_helper else ([own] + free)
-            if peer_only and not free and time.time() - since > PEER_WAIT:
-                raise RuntimeError("Bước vẽ ảnh chạy trên máy khác của bạn nhưng không có máy nào rảnh và cho mượn (Cài đặt → Máy xung quanh).")
-            pick = next((u for u in order if u not in _leased), None)
-            if pick:
-                _leased.add(pick)
-                break
-            if cancel:   # the video cancelled while it waits for a free machine (it waited on, #129's scene 40)
-                cancel()
-            _lease_lock.wait(timeout=2)
+        _waiting_by[who] = _waiting_by.get(who, 0) + 1
+        try:
+            while True:
+                free = [u for u in helpers() if u not in _leased and _helper_free(u)]
+                order = free if peer_only else (free + [own]) if prefer_helper else ([own] + free)
+                if peer_only and not free and time.time() - since > PEER_WAIT:
+                    raise RuntimeError("Bước vẽ ảnh chạy trên máy khác của bạn nhưng không có máy nào rảnh và cho mượn (Cài đặt → Máy xung quanh).")
+                pick = next((u for u in order if u not in _leased), None)
+                if pick and _its_turn(who):
+                    _leased.add(pick)
+                    if who is not None:
+                        _last_by[who] = time.time()
+                    break
+                if cancel:   # the video cancelled while it waits for a free machine (it waited on, #129's scene 40)
+                    cancel()
+                _lease_lock.wait(timeout=2)
+        finally:
+            _waiting_by[who] -= 1
+            if _waiting_by[who] <= 0:
+                _waiting_by.pop(who, None)
+            _lease_lock.notify_all()
     prev = getattr(_tls, "base", None)
     _tls.base = pick if pick != own else None
     if pick != own:
