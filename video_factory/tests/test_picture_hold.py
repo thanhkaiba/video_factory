@@ -1,0 +1,92 @@
+"""One picture held through each passage with a few key moments (the channel's `picture_hold` "chapter",
+reuse.plan_chapters) - the owner, 2026-12-19, after measuring the winning videos of the Polish, Romanian and Japanese
+channels' genres: no picture for every sentence."""
+from tests import isolate
+
+isolate.data("vf_picture_hold_test_")
+
+import unittest  # noqa: E402
+from unittest import mock  # noqa: E402
+
+from app import db, jobs, reuse  # noqa: E402
+from app.pipeline import render, script  # noqa: E402
+
+SENTENCE = "one two three four five six seven eight nine ten eleven twelve"   # ~5 s spoken
+
+
+def _story(chapters=(("Night one", 60), ("Night two", 30))):
+    return {"scenes": [{"narration": SENTENCE, "image_prompt": f"picture {c}-{k}", "chapter": c}
+                       for c, n in chapters for k in range(n)]}
+
+
+class Passages(unittest.TestCase):
+    def test_opening_minute_then_chapters_cut_into_passages_of_a_few_minutes(self):
+        sb = _story()
+        parts = reuse.passages(sb["scenes"])
+        self.assertLessEqual(sum(reuse.est_sec(sb["scenes"][i]) for i in parts[0]), reuse.HOOK_SEC + 6)
+        self.assertEqual(sorted(i for p in parts for i in p), list(range(90)))   # every scene, once
+        for p in parts[1:]:
+            self.assertEqual(len({sb["scenes"][i]["chapter"] for i in p}), 1)   # never across a chapter
+            self.assertLessEqual(sum(reuse.est_sec(sb["scenes"][i]) for i in p), reuse.PASSAGE_SEC * 1.5)
+
+
+class Plan(unittest.TestCase):
+    def test_the_ais_keys_and_holds_are_kept_inside_their_passage(self):
+        sb = _story()
+        parts = reuse.passages(sb["scenes"])
+        p1 = parts[1]
+
+        def ask(ch, scenes, parts_, keys, hook):
+            return [{"passage": 1, "master_prompt": "A dark railway station at night, one lamp",
+                     "keys": [{"index": p1[5], "hold": 3}, {"index": p1[0], "hold": 2},   # its first scene: refused
+                              {"index": 999, "hold": 2}, {"index": p1[20], "hold": 50}]}]
+
+        saved = reuse.plan_chapters({"config": {}}, sb, set(), log=lambda *_: None, ask=ask, keys=3, hook=5)
+        sc = sb["scenes"]
+        self.assertGreater(saved, 60)
+        self.assertEqual(sc[p1[0]]["image_prompt"], "A dark railway station at night, one lamp")
+        self.assertNotIn("reuse", sc[p1[0]])
+        self.assertNotIn("reuse", sc[p1[5]])                       # a key moment: its own picture
+        self.assertEqual(sc[p1[6]]["reuse"]["from"], p1[5])        # held for 3 sentences: its own and the next two
+        self.assertEqual(sc[p1[7]]["reuse"]["from"], p1[5])
+        self.assertEqual(sc[p1[8]]["reuse"]["from"], p1[0])        # then back to the passage's picture
+        self.assertEqual(sc[p1[20] + reuse.KEY_HOLD - 1]["reuse"]["from"], p1[20])   # a hold is capped
+        self.assertEqual(sc[p1[20] + reuse.KEY_HOLD]["reuse"]["from"], p1[0])
+        # the groups hold although a key sits between a passage picture and its later sentences
+        self.assertEqual(reuse.master_of(sc, p1[8]), p1[0])
+        self.assertIn(p1[8], reuse.groups(sc)[p1[0]])
+        self.assertEqual(reuse.view_of(sc[p1[8]]), ("wide", "center"))   # the whole picture, not a cut
+
+    def test_without_the_ai_peaks_are_the_key_moments_and_drawn_scenes_keep_their_picture(self):
+        sb = _story((("A", 40),))
+        sb["scenes"][30]["tension"] = "peak"
+        with mock.patch.object(script, "has_key", return_value=False):
+            reuse.plan_chapters({"config": {}}, sb, {25}, log=lambda *_: None)
+        self.assertNotIn("reuse", sb["scenes"][30])
+        self.assertNotIn("reuse", sb["scenes"][25])   # already drawn
+        drawn = [i for i, s in enumerate(sb["scenes"]) if "reuse" not in s]
+        self.assertLess(len(drawn), 20)
+
+    def test_the_channel_settings_are_kept_and_switch_sharing_on(self):
+        for k in ("picture_hold", "chapter_keys", "hook_pictures"):
+            self.assertIn(k, db.CHANNEL_DEFAULTS)   # (save_channel keeps only these)
+        cfg = {"picture_hold": "chapter"}
+        self.assertTrue(jobs._reuse_on(cfg) and jobs._hold_on(cfg))
+        self.assertFalse(jobs._hold_on({"picture_reuse": True}))
+
+
+class Render(unittest.TestCase):
+    def test_a_held_picture_is_one_clip_per_run(self):
+        sc = [{"dur": 5.0, "hold": 0}, {"dur": 5.0, "hold": 0}, {"dur": 5.0, "hold": 0},
+              {"dur": 5.0},                                     # a key moment's own picture
+              {"dur": 5.0, "hold": 3}, {"dur": 5.0, "hold": 3},
+              {"dur": 5.0, "hold": 0}, {"dur": 5.0, "hold": 0, "cards": [{"kind": "chapter"}]}, {"dur": 5.0, "hold": 0}]
+        self.assertEqual(render.held_runs(sc), {0: 2, 4: 5})
+        long = [{"dur": 100.0, "hold": 0} for _ in range(7)]
+        runs = render.held_runs(long)
+        self.assertTrue(all(sum(long[k]["dur"] for k in range(a, b + 1)) <= render.HOLD_MAX for a, b in runs.items()))
+        self.assertEqual(sorted(k for a, b in runs.items() for k in range(a, b + 1)), list(range(6)))   # (the 7th alone)
+
+
+if __name__ == "__main__":
+    unittest.main()

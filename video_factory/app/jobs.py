@@ -253,7 +253,12 @@ def scene_files(vid: int, i: int) -> tuple[Path, Path]:
 def _reuse_on(cfg: dict) -> bool:
     """The channel shares pictures between scenes (reuse.py) - not for the 3D ways (each scene its own start frame) nor
     a channel cut from its own footage."""
-    return bool(cfg.get("picture_reuse")) and not rig.on(cfg) and cfg.get("picture_source") != "footage"
+    return bool(cfg.get("picture_reuse") or _hold_on(cfg)) and not rig.on(cfg) and cfg.get("picture_source") != "footage"
+
+
+def _hold_on(cfg: dict) -> bool:
+    """The channel holds one picture through each passage with a few key moments (reuse.plan_chapters)."""
+    return cfg.get("picture_hold") == "chapter"
 
 
 def _reuse_sync(vid: int, scenes: list[dict], grp: dict[int, list[int]], log=None) -> int:
@@ -3948,7 +3953,7 @@ def _run_pipeline(vid: int) -> None:
     if _reuse_on(cfg) and not sb.get("reuse_planned") and any(not scene_files(vid, i)[1].exists() for i in range(n)):
         _check(vid)
         db.update_video(vid, step="Ảnh: chia nhóm cảnh dùng chung ảnh")
-        reuse.plan(ch, sb, {i for i in range(n) if scene_files(vid, i)[1].exists()}, log)
+        (reuse.plan_chapters if _hold_on(cfg) else reuse.plan)(ch, sb, {i for i in range(n) if scene_files(vid, i)[1].exists()}, log)
         save_storyboard(vid, sb)
     prep = None
     if not stepwise and _sets_wanted(ch, cfg, sb, vid, n) and sb.get("sets_key") != sets.key(sb):
@@ -4915,6 +4920,15 @@ def _run_pipeline(vid: int) -> None:
                 counted_len[i] = sfx_dur[i]
         timeline, t = [], 0.0
         rhythm = cfg.get("edit_rhythm", True) is not False and cfg.get("format") != "short"
+        # a picture held through a passage (reuse.plan_chapters): its scenes carry the picture's scene, so the render
+        # makes each run of them one clip with one slow move
+        held: dict[int, int] = {}
+        if _reuse_on(cfg) and _hold_on(cfg):
+            for m, fs in reuse.groups(scenes).items():
+                hs = [j for j in fs if (scenes[j].get("reuse") or {}).get("hold")]
+                if hs:
+                    held[m] = m
+                    held.update({j: m for j in hs})
         for i, sc in enumerate(scenes):
             audio, img = scene_files(vid, i)
             a = media_duration(audio)
@@ -4933,6 +4947,7 @@ def _run_pipeline(vid: int) -> None:
             timeline.append({"mark": sc.get("mark") if cfg.get("history_marks") else None, "image": img, "audio": audio, "narration": "" if sc.get("silent") else sc["narration"], "motion": paced_motion(sc) if rhythm else sc.get("motion", "zoom_in"),
                              **({"tension": sc.get("tension"), "route": sc.get("route"), "image_b": alt_file(vid, i) if alt_ready(vid, i, sc) else None} if rhythm and sc.get("tension") else {}),
                              **({"graphic": sc["graphic"]} if cfg.get("explainer_graphics") and sc.get("graphic") else {}),
+                             **({"hold": held[i]} if i in held else {}),
                              "clip": clip_file(vid, i) if (i in wanted or sc.get("footage")) and clip_file(vid, i).exists() else None, "audio_dur": a, "voice_start": lead, "beat": beat, "dur": dur, "start": t})
             t += dur
         hook = sb.get("hook_text")

@@ -42,7 +42,11 @@ def master_of(scenes: list[dict], i: int) -> int | None:
         m = int(r.get("from"))
     except (TypeError, ValueError):
         return None
-    if not (0 <= m < i and i - m < MOST) or isinstance(scenes[m].get("reuse"), dict):
+    if not 0 <= m < i or isinstance(scenes[m].get("reuse"), dict):
+        return None
+    if r.get("hold"):   # a picture held through a chapter (plan_chapters): its scenes need not be next to each other
+        return m
+    if i - m >= MOST:
         return None
     for k in range(m + 1, i):   # the scenes in between follow the same master
         rk = scenes[k].get("reuse")
@@ -223,6 +227,182 @@ def plan(ch: dict, sb: dict, drawn: set[int] | None = None, log=print, ask=None)
     sb["reuse_planned"] = True
     if saved:
         log(f"Dùng chung ảnh: {saved} cảnh cắt khung từ ảnh gốc của cảnh trước, chỉ vẽ {len(scenes) - saved}/{len(scenes)} ảnh.")
+    return saved
+
+
+# --- one picture held through a passage (the channel's `picture_hold` "chapter") ------------------------------------
+# The owner, 2026-12-19, after measuring the winners of the Polish, Romanian and Japanese channels' genres: a long
+# narrated story needs no picture for every sentence. Each chapter (a long one in passages of PASSAGE_SEC) is held on
+# one establishing picture of its place and mood, with a few key moments of its own; the opening minute is cut faster.
+# The scenes between show the same picture (view "wide", "hold": True): the render makes each such run one long clip
+# with a slow camera move (render.assemble), so the picture does not jump at every sentence.
+PASSAGE_SEC = 210.0   # an establishing picture is held at most about this long (3-4 minutes) before the next passage
+HOOK_SEC = 60.0       # the opening minute: cut faster, `hook` key moments
+KEY_HOLD = 8          # a key moment stays at most this many sentences (about 30-40 s), then back to the passage's picture
+
+
+def est_sec(sc: dict) -> float:
+    """A scene's spoken length before it is voiced: by its words (by its characters for a language without spaces)."""
+    t = str(sc.get("narration") or "")
+    words = len(t.split())
+    return 0.6 + (words / 2.6 if words > 2 else len(t) / 7.0)
+
+
+def passages(scenes: list[dict]) -> list[list[int]]:
+    """The scene indexes cut into the opening minute, then chapter by chapter, a chapter longer than PASSAGE_SEC in
+    even parts."""
+    out: list[list[int]] = []
+    hook: list[int] = []
+    t = 0.0
+    i = 0
+    while i < len(scenes) and t < HOOK_SEC and len(scenes) > 12:
+        hook.append(i)
+        t += est_sec(scenes[i])
+        i += 1
+    if hook:
+        out.append(hook)
+    chapters: list[list[int]] = []
+    for j in range(i, len(scenes)):
+        if chapters and str(scenes[j].get("chapter") or "") == str(scenes[chapters[-1][-1]].get("chapter") or ""):
+            chapters[-1].append(j)
+        else:
+            chapters.append([j])
+    for c in chapters:
+        total = sum(est_sec(scenes[j]) for j in c)
+        parts = max(1, round(total / PASSAGE_SEC + 0.25))
+        size = -(-len(c) // parts)
+        out.extend(c[k:k + size] for k in range(0, len(c), size))
+    return [p for p in out if p]
+
+
+def _opening(scenes: list[dict], parts: list[list[int]], p: int) -> bool:
+    """Is passage p the opening minute (passages() makes it the first one of a video longer than 12 scenes)?"""
+    return p == 0 and len(parts) > 1 and len(scenes) > 12
+
+
+HOLD_SCHEMA = {
+    "type": "object",
+    "properties": {"passages": {"type": "array", "items": {"type": "object", "properties": {
+        "passage": {"type": "integer"},
+        "master_prompt": {"type": "string"},
+        "keys": {"type": "array", "items": {"type": "object", "properties": {
+            "index": {"type": "integer"}, "hold": {"type": "integer"}},
+            "required": ["index", "hold"], "additionalProperties": False}}},
+        "required": ["passage", "master_prompt", "keys"], "additionalProperties": False}}},
+    "required": ["passages"], "additionalProperties": False,
+}
+
+
+def _ask_hold(ch: dict, scenes: list[dict], parts: list[list[int]], keys: int, hook: int) -> list[dict]:
+    from . import figure_style
+    from .pipeline import script
+
+    cfg = ch.get("config") or {}
+    rows = []
+    for p, idx in enumerate(parts):
+        rows.append(f"PASSAGE {p} (scenes {idx[0]}-{idx[-1]}){' - THE OPENING MINUTE' if _opening(scenes, parts, p) else ''}")
+        rows += [f"  [{i}] place: {_place(scenes[i]) or '-'} | {str(scenes[i].get('narration') or '')[:170]}" for i in idx]
+    system = (
+        "You are the picture editor of a long narrated story video. Its pictures do NOT change at every sentence: each "
+        "passage (a chapter or part of one, 2-4 minutes) is held on ONE establishing picture of its main place and "
+        "mood, and only its few strongest moments get a picture of their own.\n"
+        "For every passage return `master_prompt`: that establishing picture in English, 40-80 words - the passage's "
+        "main place at its time of day and light, the mood, the objects that matter in it, people only small or seen "
+        "as the channel draws them, no single action that happens in only one sentence; start with the place, light "
+        "and framing at the end.\n"
+        f"`keys`: the passage's {max(0, keys)} strongest moments at most (a discovery, a turn, a confrontation, the "
+        "object the story hinges on), each an `index` from that passage (never its first scene) and `hold`: for how "
+        f"many sentences that picture stays (1-{KEY_HOLD}, the moment's own sentences). Fewer keys where the passage "
+        "is quiet. "
+        + (f"The opening minute (passage 0 when it is marked so) is cut faster: up to {hook} keys, hold 1-3. " if hook else "")
+        + script.PEOPLE_RULE + (" " + figure_style.rule(cfg) if figure_style.rule(cfg) else ""))
+    out = script._ask(system, "\n".join(rows) + "\n\nReturn every passage.", HOLD_SCHEMA, max_tokens=32000, role="director")
+    return list(out.get("passages") or [])
+
+
+def _fallback_keys(scenes: list[dict], idx: list[int], keys: int) -> list[tuple[int, int]]:
+    """Without the AI: the passage's peak scenes first, then evenly spread ones."""
+    pool = [i for i in idx[1:]]
+    if not pool or keys <= 0:
+        return []
+    peak = [i for i in pool if scenes[i].get("tension") == "peak"]
+    step = max(1, len(pool) // (keys + 1))
+    even = [pool[k] for k in range(step - 1, len(pool), step)]
+    out: list[int] = []
+    for i in peak + even:
+        if i not in out and len(out) < keys:
+            out.append(i)
+    return [(i, 3) for i in sorted(out)]
+
+
+def plan_chapters(ch: dict, sb: dict, drawn: set[int] | None = None, log=print, ask=None, keys: int | None = None,
+                  hook: int | None = None) -> int:
+    """Hold each passage on one picture with a few key moments (see above). Scenes already drawn keep their picture
+    and are never made to follow another. Returns how many pictures are saved."""
+    scenes = sb.get("scenes") or []
+    drawn = set(drawn or ())
+    cfg = ch.get("config") or {}
+    keys = int(cfg.get("chapter_keys") or 3) if keys is None else keys
+    hook = int(cfg.get("hook_pictures") or 5) if hook is None else hook
+    for i, sc in enumerate(scenes):
+        if i not in drawn:
+            sc.pop("reuse", None)
+    parts = passages(scenes)
+    asked: list[dict] | None = None
+    if ask is None:
+        from .pipeline import script
+
+        ask = _ask_hold if script.has_key() else None
+    if ask is not None:
+        try:
+            asked = ask(ch, scenes, parts, keys, hook)
+        except Exception as e:  # noqa: BLE001 - the keys picked by code instead
+            from . import llm
+
+            if isinstance(e, llm.QuotaError):
+                raise
+            log(f"Chưa chọn được cảnh chính cho từng đoạn ({str(e)[:120]}); chọn theo độ căng của cảnh.")
+    by_part: dict[int, dict] = {}
+    for g in asked or []:
+        try:
+            by_part[int(g.get("passage"))] = g
+        except (TypeError, ValueError):
+            continue
+    saved = 0
+    for p, idx in enumerate(parts):
+        opening = hook > 0 and _opening(scenes, parts, p)
+        most = hook if opening else keys
+        g = by_part.get(p)
+        picks: list[tuple[int, int]] = []
+        if g is not None:
+            for k in g.get("keys") or []:
+                try:
+                    i, h = int(k.get("index")), int(k.get("hold"))
+                except (TypeError, ValueError):
+                    continue
+                if i in idx[1:] and all(i != q for q, _ in picks):
+                    picks.append((i, max(1, min(3 if opening else KEY_HOLD, h))))
+            picks = sorted(picks)[:max(0, most)]
+        else:
+            picks = _fallback_keys(scenes, idx, most)
+        m = idx[0]
+        if g is not None and str(g.get("master_prompt") or "").strip() and m not in drawn:
+            scenes[m]["image_prompt"] = str(g["master_prompt"]).strip()
+        own = {m, *(i for i, _ in picks)}
+        for i in idx:
+            if i in own or i in drawn:
+                continue
+            src = m
+            for k, h in picks:
+                if k < i < k + h:   # (a key's `hold` counts its own sentence)
+                    src = k
+            scenes[i]["reuse"] = {"from": src, "view": "wide", "focus": "center", "hold": True}
+            scenes[i].pop("alt_prompt", None)
+            saved += 1
+    sb["reuse_planned"] = True
+    if saved:
+        log(f"Ảnh theo chương: {len(parts)} đoạn, mỗi đoạn một ảnh nền và vài cảnh chính - vẽ {len(scenes) - saved}/{len(scenes)} ảnh, "
+            f"{saved} câu giữ ảnh của đoạn.")
     return saved
 
 

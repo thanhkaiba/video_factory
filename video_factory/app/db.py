@@ -216,6 +216,9 @@ CHANNEL_DEFAULTS = {
     # a few scenes in a row at one place and moment share one master picture, each its own wide / medium / close cut of
     # it (reuse.py): a 30-40 min story drew 300-400 pictures, each one a new chance of a fault (owner, 2026-12-19)
     "picture_reuse": False,
+    "picture_hold": "",        # "chapter": one picture held through each passage with a few key moments (reuse.plan_chapters)
+    "chapter_keys": 3,         # key-moment pictures per passage
+    "hook_pictures": 5,        # pictures in the opening minute
     # how people are drawn: "" as before | "silhouette" | "painterly" (figure_style.py; owner, 2026-12-19: fewer faces and
     # hands to get wrong)
     "figure_style": "",
