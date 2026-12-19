@@ -496,10 +496,23 @@ def research(ch: dict, topic: str, notes: str, existing: list[str], log=print) -
         task = f"Research this video topic: {topic}"
     else:
         done = "\n".join(f"- {t}" for t in existing[-60:] if t) or "(none yet)"
+        # hot first, where the channel can still win (the owner, 2026-12-19: a story ten months old that every channel
+        # had covered was picked as "timely"): what the audience talks about and searches now, checked against how
+        # many videos already explain it
         task = (
-            "First choose ONE specific, timely video topic for this channel: inside its niche and content pillars, "
-            "with a concrete angle that makes it worth watching, and not overlapping with videos the channel already "
-            f"made:\n{done}\nUse the web to see what is current or little-known in these pillars, then research the topic you chose."
+            "First choose ONE video topic for this channel, inside its niche and content pillars, not overlapping with "
+            f"videos the channel already made:\n{done}\n"
+            "Choose it like this:\n"
+            f"1. Search the web (news, search-trend and social posts) in {lang['name']} and in the audience's country for "
+            "subjects inside these pillars that people are talking about or searching for in the LAST 14 DAYS and that "
+            "are rising, not fading. Note 3 to 5 candidates with the date each became news.\n"
+            f"2. For each candidate, look on YouTube (search results of the last weeks, in {lang['name']}) how many videos "
+            "already explain it, from which channels, and how they did.\n"
+            "3. Pick the candidate that is rising and still lacks a good video of this channel's kind. A subject the "
+            "audience has followed for months, or one many channels already explained, only with an angle nobody has "
+            "made yet - else drop it. If no hot candidate fits, choose a lasting, little-known subject in the pillars "
+            "that people search for all year.\n"
+            "Then research the topic you chose."
         )
         if news:
             task = (
@@ -514,6 +527,9 @@ def research(ch: dict, topic: str, notes: str, existing: list[str], log=print) -
         "Answer in exactly this layout, in plain text:\n"
         f"TOPIC: <the video topic as one line in {lang['name']}>\n"
         "ANGLE: <one sentence: the specific angle or promise of the video>\n"
+        + ("" if topic or news else "WHY: <in Vietnamese, one or two sentences: why this topic now - what made it hot and when "
+           "(or why it is a lasting search), and how many videos already cover it>\n")
+        + 
         "BRIEF:\n"
         "- 8 to 15 bullet points of concrete, checkable facts, numbers, names, dates and short examples, each ending with its source URL in parentheses\n"
         "- then a line 'UNCERTAIN:' followed by anything you could not confirm or where sources disagree (or 'none')\n"
@@ -528,7 +544,10 @@ def research(ch: dict, topic: str, notes: str, existing: list[str], log=print) -
         if label.startswith("TOPIC") and ":" in line and not topic:
             chosen = line.split(":", 1)[1].strip().strip("*").strip()
         if label.startswith("BRIEF"):
-            head = [ln for ln in lines[:i] if ln.strip().lstrip("*# ").upper().startswith("ANGLE")]
+            head = [ln for ln in lines[:i] if ln.strip().lstrip("*# ").upper().startswith(("ANGLE", "WHY"))]
+            why = next((ln.split(":", 1)[1].strip() for ln in head if ln.strip().lstrip("*# ").upper().startswith("WHY") and ":" in ln), "")
+            if why:
+                log(f"Lý do chọn chủ đề: {why[:400]}")
             brief = "\n".join(head + lines[i + 1 :]).strip()
             break
     if not chosen:
