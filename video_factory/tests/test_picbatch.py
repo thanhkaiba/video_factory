@@ -162,6 +162,16 @@ class Batch(unittest.TestCase):
         with mock.patch.object(picbatch.gates, "on", return_value=True):
             self.assertIn("duyệt", picbatch.candidate(db.get_video(self.vids[0])))
 
+    def test_a_video_that_stopped_at_its_voices_on_its_own_counts_as_arrived(self):
+        a, b, c = self.vids
+        steps._save(b, step_wait={"step": "voice", "at": 1})
+        db.update_video(b, status="gate")
+        with self.assertRaises(gates.GateStop):
+            picbatch.arrive(a, prep=lambda x, log: None)
+        picbatch.arrive(c, prep=lambda x, log: None)
+        self.assertEqual(sorted(picbatch.load()["order"]), sorted(self.vids))
+        self.assertEqual(db.get_video(b)["status"], "queued")
+
     def test_a_failed_video_does_not_hold_the_batch(self):
         a, b, c = self.vids
         db.update_video(c, status="error")

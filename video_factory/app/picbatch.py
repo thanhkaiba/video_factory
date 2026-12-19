@@ -101,6 +101,12 @@ def music_candidate(v: dict) -> str:
     return ""
 
 
+def _waiting(b: dict) -> list[int]:
+    """The batch's videos stopped past their script by now (an approved one that stopped at its voices on its own,
+    say): they count as arrived."""
+    return [x for x in b.get("videos", []) if waiting_past_script(db.get_video(x) or {})]
+
+
 def _left(b: dict) -> list[int]:
     """The batch's videos still to arrive (a deleted, cancelled or failed one is not waited for)."""
     return [x for x in b.get("videos", []) if x not in (b.get("arrived") or [])
@@ -218,7 +224,7 @@ def arrive(vid: int, log=print, prep=None) -> None:
             raise gates.GateStop("Chờ lô ảnh chuẩn bị xong.")
         if b.get("state") != "waiting":
             return
-        b["arrived"] = sorted(set(b.get("arrived") or []) | {int(vid)})
+        b["arrived"] = sorted(set(b.get("arrived") or []) | {int(vid)} | set(_waiting(b)))
         left = _left(b)
         _save(b)
         if left:
