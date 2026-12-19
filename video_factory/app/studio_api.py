@@ -596,7 +596,34 @@ def ext_video_items(vid: int):
         "cast": cast_items,
         "scenes": scenes_out,
         "clips": clips_out,
+        "thumbnail": _ext_thumb_item(vid, cid, cfg, sb, proj),
     }
+
+
+def _ext_thumb_item(vid: int, cid: int, cfg: dict, sb: dict, proj) -> dict:
+    """The video's thumbnail picture, drawn on Flow by hand like a scene (#129, owner 2026-12-19: the thumbnail on
+    Flow, not on the 4090): its words (the people in the reference pictures, no text in the picture) and references."""
+    want = [str(n) for n in (sb.get("thumbnail_cast") or [])][:2]
+    if not want:   # the scenes' main people
+        seen: dict = {}
+        for sc in sb.get("scenes") or []:
+            for n in sc.get("cast") or []:
+                seen[n] = seen.get(n, 0) + 1
+        want = [n for n, _ in sorted(seen.items(), key=lambda x: -x[1])][:1]
+    refs = []
+    for nm in want:
+        for vw in ("front", "portrait"):
+            pf = sets.pic(cid, nm, vw)
+            if pf.exists():
+                refs.append({"label": nm, "url": f"/api/ext/file?path={pf}"})
+                break
+    words = str(sb.get("thumbnail_prompt") or "").strip()
+    if refs:
+        words += " The people are " + " and ".join(r["label"] for r in refs) + ", exactly as in the reference pictures: the same faces, hair and clothes."
+    words += " A YouTube thumbnail picture, 16:9: no text, letters or signs."
+    bg = proj / "thumb_bg.png"
+    return {"prompt": words.strip(), "has_bg": bg.exists(), "lines": list(sb.get("thumbnail_lines") or []),
+            "image_url": f"/api/ext/file?path={bg}" if bg.exists() else "", "refs": refs}
 
 
 _ACTIVE_PUSH: dict = {"nonce": 0}
@@ -755,6 +782,12 @@ def ext_update_prompt(vid: int, body: dict):
         cast.save(cid, items)
         return {"ok": True}
     sb = jobs.load_storyboard(vid) or {}
+    if kind == "thumbnail":   # the words the panel adds (people, no text) are added again when it is shown
+        for cut in (" The people are ", " A YouTube thumbnail picture"):
+            prompt = prompt.split(cut)[0].strip() or prompt
+        sb["thumbnail_prompt"] = prompt
+        jobs.save_storyboard(vid, sb)
+        return {"ok": True}
     if kind == "scene":
         idx = int(body.get("index", -1))
         scenes = sb.get("scenes") or []

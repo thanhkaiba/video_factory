@@ -19,7 +19,7 @@ from __future__ import annotations
 import threading
 import time
 
-from . import db, gates
+from . import config, db, gates
 
 ORDER = ["topic", "script", "voice", "frame", "images", "clips", "sound", "render", "thumb", "publish"]
 TITLE = {"topic": "Chủ đề", "script": "Kịch bản", "voice": "Giọng", "frame": "Dựng khung", "images": "Ảnh", "clips": "Clip",
@@ -227,11 +227,19 @@ def _mark_done_before(st: dict, step: str, now: float) -> None:
             st[k] = {**st[k], "done_at": now}
 
 
-def problems(step: str, cfg: dict, machine: str) -> list[str]:
+def _nothing_to_draw(vid: int | None, step: str) -> bool:
+    """The thumbnail step with its picture already there (drawn on Flow and pushed from the panel: #129, 2026-12-19):
+    only the text is laid on and the Short cut from the film, which any machine does."""
+    return bool(vid) and step == "thumb" and (config.PROJECTS / str(vid) / "thumb_bg.png").exists()
+
+
+def problems(step: str, cfg: dict, machine: str, vid: int | None = None) -> list[str]:
     """What the chosen machine lacks to run `step` (app/preflight_steps.py): this machine's part checked here, a peer's
     on the peer itself. [] = it can run. `cfg` is the channel's config (the machine is applied to a copy of it)."""
     from . import preflight_steps
 
+    if _nothing_to_draw(vid, step):
+        return []
     ps = PRE.get(step)
     if not ps:
         return []
@@ -256,7 +264,7 @@ def before(vid: int, step: str, cfg: dict, log=lambda m: None) -> str:
     if not cur.get("started_at") and (cur.get("confirmed_at") or auto_on(m)):
         # checked at the stop, once: a step taken up again after a restart is not stopped for what it no longer needs
         machine = str(cur.get("machine") or "local") if cur.get("confirmed_at") else (chosen(m, step) or default_machine(cfg, step))
-        got = problems(step, cfg, machine)
+        got = problems(step, cfg, machine, vid)
         if got:
             msg = f"Bước {TITLE[step]} chưa chạy được trên {label(machine)}: " + "; ".join(got)
             log(msg + ". Chọn máy khác hoặc cài cho đủ rồi bấm Chạy bước này.")
@@ -825,7 +833,11 @@ def view(vid: int, with_options: bool = True) -> dict:
         prev = _last_run(meta, wait) or _prev(wait)
         opts = options(wait, cfg, settings, here, around, rentinfo,
                        _est_fn(wait, cfg, ctx, rentinfo["live"]) if ctx else None, me,
-                       pre=lambda mid, s=wait: problems(s, cfg, mid)) if with_options else []
+                       pre=lambda mid, s=wait: problems(s, cfg, mid, vid)) if with_options else []
+        if _nothing_to_draw(vid, wait):   # no image model needed: this machine does it
+            for o in opts:
+                if o["kind"] == "local":
+                    o.update(ok=True, why="", problems=[])
         pick = chosen(meta, wait) or default_machine(cfg, wait)
         if pick == "peer:*":
             pick = next((o["id"] for o in opts if o["kind"] == "peer" and o["ok"]), pick)

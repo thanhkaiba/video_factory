@@ -126,7 +126,7 @@ async function loadVideoItems(vid) {
   const r = await api(`/api/ext/videos/${vid}/items`);
   state.videoInfo = r.video || null;
   state.summary = r.summary || null;
-  state.data = { cast: r.cast || [], scenes: r.scenes || [], clips: r.clips || [] };
+  state.data = { cast: r.cast || [], scenes: r.scenes || [], clips: r.clips || [], thumbnail: r.thumbnail || null };
   renderProgressBar();
   renderList();
 }
@@ -180,7 +180,7 @@ function renderList() {
   } else if (state.filter === "done") {
     items = items.filter((x) => state.tab === "cast" ? x.views?.front?.exists : state.tab === "scenes" ? (x.has_image || x.has_graphic) : x.has_clip);
   }
-  if (!items.length) {
+  if (!items.length && !(state.tab === "scenes" && state.data.thumbnail)) {
     el.innerHTML = '<div class="empty">Không có mục nào trong bộ lọc này.</div>';
     return;
   }
@@ -214,7 +214,25 @@ function renderList() {
       </article>`;
     }).join("");
   } else if (state.tab === "scenes") {
-    el.innerHTML = items.map((s) => {
+    const t = state.data.thumbnail;   // the thumbnail picture, drawn on Flow like a scene (owner, 2026-12-19)
+    const showT = t && (state.filter === "missing" ? !t.has_bg : state.filter === "done" ? t.has_bg : true);
+    const thumbCard = !showT ? "" : `<article class="card ${t.has_bg ? "done" : ""} ${state.focusKey === "thumbnail" ? "focused" : ""}" data-key="thumbnail" data-kind="thumbnail">
+        <div class="card-head">
+          <div class="card-title">Thumbnail (ảnh nền)${t.lines?.length ? ` · <span class="pill">${esc(t.lines.join(" / "))}</span>` : ""}</div>
+          <span class="badge ${t.has_bg ? "ok" : "warn"}">${t.has_bg ? "Đã lưu" : "Chưa vẽ"}</span>
+        </div>
+        <div class="narr">Ảnh không chữ, khung 16:9. Xưởng tự đặt chữ lên sau.</div>
+        ${t.has_bg ? `<img class="preview" src="${fullUrl(t.image_url)}&t=${Date.now()}" alt="">` : ""}
+        ${t.refs?.length ? `<div class="refs">${t.refs.map((r) => `<span class="ref-chip"><img src="${fullUrl(r.url)}" alt="">${esc(r.label)}</span>`).join("")}</div>` : ""}
+        <textarea class="prompt-box">${esc(t.prompt)}</textarea>
+        <div class="actions">
+          <button class="btn primary" data-act="inject">Nạp prompt + ảnh mẫu</button>
+          <button class="btn" data-act="save-prompt">Lưu prompt</button>
+          <button class="btn ok" data-act="pick-flow">Duyệt & Lưu từ Flow</button>
+        </div>
+        <label class="drop">Hoặc chọn / kéo thả ảnh nền thumbnail<input type="file" accept="image/*" hidden></label>
+      </article>`;
+    el.innerHTML = thumbCard + items.map((s) => {
       const focused = state.focusKey === `scene:${s.index}`;
       return `<article class="card ${s.has_image || s.has_graphic ? "done" : ""} ${focused ? "focused" : ""}" data-key="scene:${s.index}" data-kind="scene" data-index="${s.index}">
         <div class="card-head">
@@ -280,6 +298,7 @@ function refsForCard(card) {
     const it = state.data.cast.find((x) => x.slug === card.dataset.slug);
     return (it?.ref_urls || []).map((u, k) => ({ name: `ref_${k + 1}.jpg`, url: u }));
   }
+  if (kind === "thumbnail") return (state.data.thumbnail?.refs || []).map((r, k) => ({ name: `ref_${k + 1}.jpg`, url: r.url }));
   if (kind === "scene") {
     const it = state.data.scenes.find((x) => x.index === Number(card.dataset.index));
     return (it?.refs || []).map((r, k) => ({ name: `ref_${k + 1}.jpg`, url: r.url }));

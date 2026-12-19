@@ -5233,7 +5233,9 @@ def _thumbnail(vid: int, ch: dict, cfg: dict, sb: dict, proj: Path, img_backend:
     thumb = proj / "thumbnail.jpg"
     # a long video: three thumbnails of different kinds, judged at phone size; the best one is used and the other two
     # wait on the portal for a Test & Compare (the single-thumbnail way below when that cannot be done)
-    if not thumb.exists() and not flowdraw.manual_ext(cfg) and cfg["format"] != "short" and cfg.get("marketing", True) and script.has_key() and img_backend != "placeholder":
+    # a background already there (the owner's, drawn on Flow and pushed from the panel: #129, 2026-12-19) is used as it
+    # is: no three new pictures drawn over it
+    if not thumb.exists() and not (proj / "thumb_bg.png").exists() and not flowdraw.manual_ext(cfg) and cfg["format"] != "short" and cfg.get("marketing", True) and script.has_key() and img_backend != "placeholder":
         try:
             recent = [x["meta"].get("thumb_kind") for x in db.list_videos(ch["id"]) if x["id"] != vid and x["meta"].get("thumb_kind")][-3:]
             if make_thumbnail_set(ch, sb, proj, img_backend, log, recent):

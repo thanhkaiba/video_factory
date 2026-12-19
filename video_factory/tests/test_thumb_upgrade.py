@@ -62,7 +62,8 @@ def test_a_story_film_gets_drama_thumbnail_kinds():
 def test_a_flow_channel_draws_its_thumbnail_from_its_character_sheets(tmp_path):
     sheet = tmp_path / "ba_suu_front.png"
     Image.new("RGB", (64, 64)).save(sheet)
-    ch = {"id": 1, "config": {"format": "long", "image_provider": "flow", "flow_url": "https://flow.google.com/p/1"}}
+    ch = {"id": 1, "config": {"format": "long", "image_provider": "flow", "flow_url": "https://flow.google.com/p/1",
+                              "flow_auto_playwright": True}}   # (Flow by hand is the default now: the panel draws it)
     sb = {"thumbnail_prompt": "an old woman shouting at a well", "thumbnail_cast": ["Bà Sửu"], "scenes": [{"image_prompt": "x"}]}
     with mock.patch.object(jobs.sets, "pic", side_effect=lambda cid, n, v: sheet if v == "front" else tmp_path / "none.png"), \
             mock.patch.object(jobs, "_full_prompt", side_effect=lambda cfg, p, sb: p), \
