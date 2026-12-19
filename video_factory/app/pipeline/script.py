@@ -2465,6 +2465,8 @@ def _clean_graphic(g: dict) -> dict | None:
         if len(stops) < 2:
             return None
         extra = {"fan": bool(g["fan"])} if isinstance(g.get("fan"), bool) else {}   # one place the flow splits from (geomap)
+        if g.get("land") is True or (isinstance(g.get("land"), list) and all(isinstance(x, int) for x in g["land"])):
+            extra["land"] = g["land"]   # a pipeline: straight over land (geomap)
         return {**base, "stops": stops, **extra}
     if kind == "chart_bar":
         items = []
@@ -2579,11 +2581,11 @@ def explainer_pass(ch: dict, sb: dict, research_text: str = "", log=print) -> in
 
 MAP_PICTURE = re.compile(r"\bmaps?\b", re.I)
 MAPS_SCHEMA = {"type": "object", "properties": {"maps": {"type": "array", "items": {"type": "object", "properties": {
-    "i": {"type": "integer"}, "title": {"type": "string"}, "subtitle": {"type": "string"}, "fan": {"type": "boolean"},
+    "i": {"type": "integer"}, "title": {"type": "string"}, "subtitle": {"type": "string"}, "fan": {"type": "boolean"}, "land": {"type": "boolean"},
     "stops": {"type": "array", "items": {"type": "object", "properties": {
         "name": {"type": "string"}, "lat": {"type": "number"}, "lon": {"type": "number"}, "hot": {"type": "boolean"}},
         "required": ["name", "lat", "lon", "hot"], "additionalProperties": False}}},
-    "required": ["i", "title", "subtitle", "fan", "stops"], "additionalProperties": False}}}, "required": ["maps"], "additionalProperties": False}
+    "required": ["i", "title", "subtitle", "fan", "land", "stops"], "additionalProperties": False}}}, "required": ["maps"], "additionalProperties": False}
 
 
 def real_maps(ch: dict, sb: dict, log=print, skip=lambda i: False) -> int:
@@ -2601,7 +2603,8 @@ def real_maps(ch: dict, sb: dict, log=print, skip=lambda i: False) -> int:
               "picture shows them (real decimal lat/lon; for one spot such as a strait, its two ends or the two nearest "
               "ports, so the map frames it), `hot=true` on the chokepoint or the place the narration is about. `fan=true` when "
               "the flow splits from one place to several destinations (the stops: the way to that place, then each "
-              "destination), false for one journey from stop to stop. A short "
+              "destination), false for one journey from stop to stop. `land=true` for a pipeline, road or rail line drawn "
+              "straight over land (false: ships, drawn along the real sea lanes). A short "
               f"title saying what the map shows and a short subtitle or '', every label in natural {lang_name}. Never "
               "invent places the narration and the picture do not name or imply.")
 

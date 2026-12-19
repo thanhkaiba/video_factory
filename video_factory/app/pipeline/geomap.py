@@ -450,7 +450,9 @@ def card_data(spec: dict, w: int, h: int, log=print) -> dict | None:
     if len(stops) < 2:
         return None
     pairs = legs_of(stops, spec.get("fan"))
-    legs = [sea_leg(stops[a], stops[b]) for a, b in pairs]
+    land = spec.get("land")   # a pipeline or a road: straight over land, not round by sea (True: every leg; a list: those legs)
+    legs = [_unwrap([[float(stops[a]["lon"]), float(stops[a]["lat"])], [float(stops[b]["lon"]), float(stops[b]["lat"])]])
+            if land is True or (isinstance(land, list) and j in land) else sea_leg(stops[a], stops[b]) for j, (a, b) in enumerate(pairs)]
     lane_at, reach = [], {pairs[0][0] if pairs else 0: 0}
     for a, b in pairs:   # a lane starts when its first stop is reached (branches from one place start together)
         lane_at.append(reach.get(a, 0))

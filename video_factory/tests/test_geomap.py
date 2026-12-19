@@ -39,6 +39,12 @@ class Geomap(unittest.TestCase):
         self.assertIn("紅海へ", html)
         self.assertIn('window.__timelines["geomap"]', html)
 
+    def test_a_pipeline_goes_straight_over_land(self):
+        stops = [{"name": "Abqaiq", "lat": 25.94, "lon": 49.68}, {"name": "Yanbu", "lat": 24.09, "lon": 38.06}]
+        with mock.patch.object(geomap, "sea_leg", side_effect=AssertionError("by sea")):
+            d = geomap.card_data({"title": "x", "land": True, "stops": stops}, 1920, 1080)
+        self.assertEqual(d["legs"], [[[49.68, 25.94], [38.06, 24.09]]])
+
     def test_one_place_is_no_map(self):
         self.assertIsNone(geomap.card_data({"title": "x", "stops": STOPS[:1]}, 1920, 1080))
 
