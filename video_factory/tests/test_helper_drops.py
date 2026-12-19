@@ -45,10 +45,22 @@ class HelperDrops(unittest.TestCase):
                 raise images.ImageError("Mất kết nối với ComfyUI: WinError 10060")
             Path(out).write_bytes(b"png")
 
-        logs = self.run_draw(paint)
+        with mock.patch("app.http.alive", return_value=False):   # really gone
+            logs = self.run_draw(paint)
         self.assertTrue((self.d / "000.png").exists())
         self.assertGreater(images._helper_bad[HELPER], time.time() + 200)
         self.assertTrue(any("vẽ lại trên máy khác" in m for m in logs))
+
+    def test_a_machine_that_still_answers_rests_seconds_not_minutes(self):   # 2026-12-19: one dropped request
+        def paint(prompt, refs, out):
+            if images._tls.base == HELPER:
+                raise images.ImageError("Không kết nối được http://100.98.156.11:8188/prompt: [WinError 10054]")
+            Path(out).write_bytes(b"png")
+
+        with mock.patch("app.http.alive", return_value=True):
+            logs = self.run_draw(paint)
+        self.assertLess(images._helper_bad[HELPER], time.time() + 60)
+        self.assertTrue(any("sau 15 giây" in m for m in logs))
 
     def test_this_machine_failing_still_stops(self):
         self.turns = iter([None])

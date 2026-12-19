@@ -186,6 +186,7 @@ def clip_file(vid: int, i: int) -> Path:
 # came in). Those scenes keep their still with a camera move; a clip is made where people already fill the picture.
 WAN_SKIP_SHOTS = ("wide", "establishing", "aerial")
 HELPER_REST = 300   # s a helper that failed a picture is given none (draw_pipelined.draw_one)
+HELPER_BLIP = 15    # s ... when it still answers: one request lost on the way
 
 
 def motion_picks(scenes: list[dict], eligible: list[int], limit: int, existing: set[int]) -> list[int]:
@@ -3744,9 +3745,15 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
                 except Exception as e:  # noqa: BLE001
                     if not on or on == config.get("comfy_url").rstrip("/"):
                         raise
-                    images._helper_bad[on] = time.time() + HELPER_REST
-                    log(f"Cảnh {i + 1}: máy {images.helper_name(on)} không vẽ được ({str(e)[:120]}), "
-                        f"vẽ lại trên máy khác; máy đó nghỉ {HELPER_REST // 60} phút.")
+                    # a machine that answers at once had a blip (the network dropped one request): it draws again
+                    # after a short pause; set aside for minutes only when it is really gone (2026-12-19: one dropped
+                    # request benched the only lent 4090 for 5 minutes, three videos and a paid card waiting)
+                    from . import http as _http
+
+                    back = HELPER_BLIP if _http.alive(on + "/system_stats") else HELPER_REST
+                    images._helper_bad[on] = time.time() + back
+                    log(f"Cảnh {i + 1}: máy {images.helper_name(on)} không vẽ được ({str(e)[:120]}), vẽ lại"
+                        + (f" sau {back} giây." if back < 60 else f" trên máy khác; máy đó nghỉ {back // 60} phút."))
         raise images.ImageError(f"Cảnh {i + 1}: không máy nào vẽ được.")
 
     def draw_on(i: int, f: Path, fault: str) -> None:
