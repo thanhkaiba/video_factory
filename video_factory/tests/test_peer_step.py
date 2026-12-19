@@ -20,6 +20,20 @@ class PeerStepTest(unittest.TestCase):
         self.assertTrue(config.channel_overrides(cfg, "clip")["gpu_rent"])
         self.assertNotIn("peer_only", config.channel_overrides(cfg, "clip"))
 
+    def test_music_and_sound_effects_on_a_borrowed_machine(self):
+        # the owner, 2026-12-19: "option chế độ gen nhạc vs fx bằng máy mượn": the tick sends the sound step there
+        from app import db, steps
+
+        self.assertIn("sound_on_peer", db.CHANNEL_DEFAULTS)
+        cfg = {"factory": "local", "where": {"image": "peer", "music": "local"}, "sound_on_peer": True}
+        self.assertEqual(config.step_where(cfg, "music"), "peer")
+        self.assertEqual(config.step_where(cfg, "voice"), "local")
+        o = config.channel_overrides(cfg, "music")
+        self.assertTrue(o["peer_step"])
+        self.assertFalse(o["gpu_rent"])
+        self.assertEqual(steps.default_machine(cfg, "sound"), "peer:*")
+        self.assertEqual(config.step_where({**cfg, "sound_on_peer": False}, "music"), "local")
+
     def test_the_middle_clip_quality(self):
         # the owner, 2026-12-08: clips on the rented GPU "đổi cấu hình sang trung gian": 720p, Wan 2.2's first steps
         # without the 4-step LoRA at real CFG, then the LoRA; the fast 480p 4-step clip stays the default

@@ -207,6 +207,7 @@ CHANNEL_DEFAULTS = {
     # without it a channel stays on the staging's boxes and reworded words
     "scene_specs": False,
     "layout_boxes": True,   # the staging's FLUX layout boxes for scenes without a spec
+    "sound_on_peer": False,  # the music and the sound effects (ACE-Step, MMAudio, the CLAP listener) made on the owner's other machines (peerjob.py)
     "scale_check": True,    # faces of people at one depth measured after drawing (facesize.py)
     "layout_sketch": False,   # the director's blocking drawn as stick figures and given with each scene's picture (sets.scene_refs)
     "dialogue_drama": False,   # the characters speak their own lines (own voices, no "X nói:"); the narrator only links

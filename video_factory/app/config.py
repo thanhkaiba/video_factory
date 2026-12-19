@@ -257,6 +257,10 @@ STEP_OF_STAGE = {"voice": "voice", "transcribe": "voice", "refs": "image", "imag
 
 
 def step_where(cfg: dict, step: str) -> str:
+    if step == "music" and cfg.get("sound_on_peer"):
+        # the channel's "nhạc và tiếng động trên máy mượn" (owner, 2026-12-19): the sound step's music, sound effects
+        # and their listening go to another of the owner's machines as jobs; this machine needs none of them installed
+        return "peer"
     w = cfg.get("where") if isinstance(cfg.get("where"), dict) else {}
     if w.get(step) in ("local", "rent", "peer"):   # peer: the owner's other machines only (app/peers.py), not this one
         return w[step]

@@ -3491,6 +3491,7 @@ const CH_FIELDS = [
     F("voice_pace", "Nhịp đọc", "select", ":Tự chọn (truyện thì chậm rãi, còn lại tự nhiên)|calm:Chậm rãi, kể chuyện|natural:Tự nhiên|brisk:Nhanh, dồn dập (tin nhanh, video ngắn)"),
     F("voice_master", "Xử lý giọng kiểu phòng thu: lọc ù, làm rõ tiếng, giữ âm lượng đều trên nền nhạc", "check"),
     F("sfx", "Tiếng động và nền âm không gian: lấy từ thư viện trên máy (kể cả tiếng đã tải hoặc đã tạo cho video trước) và thư viện miễn phí (CC0) trên mạng, AI biên tập âm thanh duyệt từng tiếng; tiếng nào không có thì máy tự tạo nếu đã cài model Stable Audio Open (trang Hệ thống)", "check"),
+    F("sound_on_peer", "Làm nhạc và tiếng động trên máy mượn (máy khác của bạn, ví dụ 4090): ACE-Step, MMAudio và tai nghe CLAP chạy ở đó, máy này không cần cài", "check"),
     F("sfx_api", "Tạo tiếng động bằng ElevenLabs theo mô tả thay vì tìm trong thư viện (cần API key ElevenLabs; tốn 40 credit cho mỗi giây tiếng động)", "check"),
     F("ai_clips", "Số cảnh nhấn dùng clip video AI mỗi video (0 = tắt; chỉ chạy khi ảnh làm bằng ComfyUI trên máy, cần model Wan 2.2)", "number"),
     F("dialogue_drama", "Nhân vật tự nói: thoại khoảng một nửa thời lượng, mỗi nhân vật đọc bằng giọng riêng, không dùng “X nói:”, người kể chỉ dẫn chuyện (dùng cùng “Giọng riêng cho nhân vật”)", "check"),
@@ -3579,7 +3580,7 @@ const CH_FIELDS = [
     ["Dựng & hiệu ứng", ["transition", "edit_rhythm", "motion_graphics", "parallax", "history_marks", "look", "motion_strength", "ai_clips"]],
     ["Hình ảnh", ["style_prompt", "negative_prompt", "image_learn", "scene_refs"]],
     ["Phụ đề", ["subtitle_enabled", "subtitle_font", "subtitle_size", "subtitle_color", "subtitle_style", "subtitle_highlight", "sub_numbers"]],
-    ["Âm thanh & nhạc", ["character_voices", "voice_direction", "voice_pace", "voice_master", "sfx", "music_mood"]],
+    ["Âm thanh & nhạc", ["character_voices", "voice_direction", "voice_pace", "voice_master", "sfx", "sound_on_peer", "music_mood"]],
     ["Cách kể", ["tone", "narrator"]],
     ["Tiếng động ElevenLabs", ["sfx_api"]],
     ["Short", ["shorts_teaser", "shorts_seconds", "teaser_pick"]],
@@ -4379,7 +4380,7 @@ function renderFactory(ch) {
   flowApis();
   const el = $("#tab-factory"), s = S.settings, c = ch.config, P = S.api_providers || {};
   const rent = (c.factory || (s.machine_mode === "rent" ? "rent" : "local")) === "rent";   // the channel's preset for every step
-  const whereOf = (kind) => ["local", "rent", "peer"].includes((c.where || {})[kind]) ? c.where[kind] : rent ? "rent" : "local";   // peer: the owner's other machines (set by hand for now)
+  const whereOf = (kind) => kind === "music" && c.sound_on_peer ? "peer" : ["local", "rent", "peer"].includes((c.where || {})[kind]) ? c.where[kind] : rent ? "rent" : "local";   // peer: the owner's other machines (set by hand for now)
   const whereAll = () => Object.fromEntries(["voice", "image", "clip", "music"].map((k) => [k, whereOf(k)]));
   const may = (mode) => !isAdmin() || (S.me.modes || []).includes(mode);
   const prov = (id) => FLOW_PROVIDERS[id];
@@ -4510,7 +4511,8 @@ function renderFactory(ch) {
       return chSave(ch, off, `${st.title}: không dùng.`);
     }
     const on = at(st) === "off" ? ({ ai_clips: { ai_clips: 10 }, sets: { gates_auto: true }, lip_sync: { lip_sync: true, ai_clips: Math.max(+c.ai_clips || 0, 10) }, music_provider: { music_provider: "comfyui" } }[st.key] || {}) : {};
-    if (node === "peer") return chSave(ch, { ...on, where: { ...whereAll(), [st.kind]: "peer" } }, `${st.title}: máy khác của bạn.`);
+    if (node === "peer") return chSave(ch, { ...on, where: { ...whereAll(), [st.kind]: "peer" }, ...(st.kind === "music" ? { sound_on_peer: true } : {}) }, `${st.title}: máy khác của bạn.`);
+    if (st.kind === "music" && c.sound_on_peer) on.sound_on_peer = false;
     const opts = optsAt(node, st), v = opts.some(([x]) => x === st.cur) ? st.cur : opts[0][0];
     const patch = { ...on, ...(node === "local" || node === "rent" ? { where: { ...whereAll(), [st.kind]: node } } : {}) };
     if (st.part) return chSave(ch, patch, `${st.title}: ${nodeName(node)}.`);
