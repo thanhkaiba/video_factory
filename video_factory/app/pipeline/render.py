@@ -195,6 +195,7 @@ def _xfade(inputs: list[tuple], out: str, fade: float, cwd: Path, final_args: li
 
 # What a sound engineer does to a narration track: rumble out, a little mud out, presence for clarity,
 # gentle compression so quiet word endings stay audible over music, and harsh "s" sounds tamed.
+WATERMARK_SIDE = 0.13   # the badge's height, share of the frame's
 VOICE_CHAIN = "highpass=f=75,equalizer=f=260:t=q:w=1:g=-1.5,equalizer=f=3600:t=q:w=1.2:g=2,acompressor=threshold=-21dB:ratio=3:attack=6:release=140:makeup=1.5,deesser=i=0.3"
 
 
@@ -582,11 +583,12 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
     vf = ",".join(f for f in (LOOKS.get(fx.get("look") or ""), "ass=subs.ass:fontsdir=../../fonts" if subs else "") if f) or "null"
     mark = Path(fx.get("watermark") or "") if fx.get("watermark") else None
     if mark and mark.is_file():
-        # the channel's badge in the top-left corner (brand.py), over the picture and the subtitles
+        # the channel's badge in the bottom-right corner (brand.py): top-left it covered the start of the date and
+        # place card, which always stands there (RO #136, 2026-12-19); the subtitles keep clear of it (subtitles.py)
         shutil.copyfile(mark, project / "watermark.png")
-        side = round(height * 0.15)
+        side = round(height * WATERMARK_SIDE)
         vf += (f"[pre];movie=watermark.png,scale=-1:{side},format=rgba,colorchannelmixer=aa=0.94[wm];"
-               f"[pre][wm]overlay={round(width * 0.022)}:{round(height * 0.035)}")
+               f"[pre][wm]overlay=W-w-{round(width * 0.022)}:H-h-{round(height * 0.035)}")
     n = len(clips) if fade else 1
     extra = ["-i", "mix.wav"]
     final_args = ["-map", f"{n}:a", *_venc(18), "-c:a", "aac", "-b:a", "192k", "-t", f"{total:.3f}", "-movflags", "+faststart"]

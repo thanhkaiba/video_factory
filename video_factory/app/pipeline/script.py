@@ -423,10 +423,60 @@ def _clip_rule(cfg: dict) -> str:
     )
 
 
+RATES_FILE = "voice_rates.json"   # in the data folder: {voice key: {"rate", "videos"}}
+
+
+def voice_key(cfg: dict) -> str:
+    """The voice a channel reads with, as one key: engine, voice, language (one voice reads each language at its own pace)."""
+    from . import tts
+
+    voice = str(cfg.get("voice_api") or cfg.get("tts_voice") or "")
+    return f"{tts.engine_for(cfg)}|{voice}|{cfg.get('language') or ''}"
+
+
+def _rates() -> dict:
+    from .. import config
+
+    try:
+        return json.loads((config.DATA / RATES_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def note_rate(cfg: dict, vid: int, units: int, seconds: float) -> float | None:
+    """A finished long video's pace: units of narration (words, or characters) per second of the whole video, pauses
+    included. Kept per voice (the last few videos, one entry each however often a video is rendered again), so the
+    next script is written to the length it will really have (RO's Jora read 3381 words in 42 minutes where the
+    language's 2.5 words a second promised 22, 2026-12-19)."""
+    from .. import config
+
+    if cfg.get("format") == "short" or units < 200 or seconds < 120:
+        return None
+    rates = _rates()
+    k = voice_key(cfg)
+    row = rates.get(k) or {}
+    by = {str(a): float(b) for a, b in (row.get("by_video") or {}).items()}
+    by.pop(str(vid), None)
+    by[str(vid)] = round(units / seconds, 4)
+    by = dict(list(by.items())[-5:])
+    rates[k] = {"rate": round(sum(by.values()) / len(by), 4), "videos": len(by), "by_video": by}
+    f = config.DATA / RATES_FILE
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(json.dumps(rates, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(f)
+    return rates[k]["rate"]
+
+
+def units_per_sec(cfg: dict) -> float:
+    """How many words (or characters) fit in one second of this channel's finished video: measured on its own voice
+    when it has made a video (note_rate), else the language's rate from languages.json (no pauses in that one)."""
+    got = (_rates().get(voice_key(cfg)) or {}).get("rate")
+    return float(got) if got else float(languages.get(cfg["language"])["units_per_sec"])
+
+
 def _budget(cfg: dict) -> tuple[int, float]:
-    lang = languages.get(cfg["language"])
     seconds = cfg["duration_sec"] if cfg["format"] == "short" else cfg["duration_min"] * 60
-    return int(seconds * lang["units_per_sec"]), float(seconds)
+    return int(seconds * units_per_sec(cfg)), float(seconds)
 
 
 def length_of(cfg: dict, sb: dict) -> tuple[int, int]:

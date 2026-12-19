@@ -5052,6 +5052,10 @@ def _run_pipeline(vid: int) -> None:
                              **({"hold": held[i]} if i in held else {}),
                              "clip": clip_file(vid, i) if (i in wanted or sc.get("footage")) and clip_file(vid, i).exists() else None, "audio_dur": a, "voice_start": lead, "beat": beat, "dur": dur, "start": t})
             t += dur
+        try:   # this voice's real pace, for the length of the channel's next scripts (script.units_per_sec)
+            script.note_rate(cfg, vid, script.length_of(cfg, sb)[0], t)
+        except Exception:  # noqa: BLE001
+            pass
         hook = sb.get("hook_text")
         if _motion_cards(cfg, sb, scenes, timeline):
             hook = None   # the opening line is drawn as motion graphics instead of the plain subtitle line

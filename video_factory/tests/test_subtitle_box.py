@@ -16,3 +16,8 @@ def test_box_uses_opaque_box_in_the_box_colour(tmp_path):
 def test_no_box_keeps_the_outline(tmp_path):
     parts = _style(tmp_path).split(",")
     assert parts[15] == "1" and parts[5] == "&H00000000"
+
+
+def test_lines_keep_clear_of_the_badge(tmp_path):
+    assert _style(tmp_path, watermark=True).split(",")[19] == str(int(1920 * 0.13))
+    assert _style(tmp_path).split(",")[19] == str(int(1920 * 0.06))

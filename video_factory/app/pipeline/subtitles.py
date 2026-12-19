@@ -168,6 +168,8 @@ def write_ass(events, out: Path, cfg: dict, width: int, height: int, hook: str |
     # 0-255): JP's documentary lines sit on a lightly see-through white band, dark letters (the owner, 2026-12-19).
     # BorderStyle 4 (libass): one box around the whole line in BackColour; style 3 boxes every coloured run on its
     # own and the overlaps showed as darker stripes around the highlighted numbers
+    # the channel's badge sits in the bottom-right corner (render.py): the lines stay clear of it, still centred
+    side_m = int(width * (0.13 if cfg.get("watermark") and fmt != "short" else 0.06))
     box = str(cfg.get("subtitle_box") or "").strip()
     if box:
         alpha = max(0, min(255, int(cfg.get("subtitle_box_alpha") if cfg.get("subtitle_box_alpha") is not None else 70)))
@@ -199,7 +201,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Sub,{family},{size},{primary},{secondary},{edge},{back},-1,0,0,0,100,100,0,0,{border},{pad},{shadow},2,{int(width * 0.06)},{int(width * 0.06)},{margin_v},1
+Style: Sub,{family},{size},{primary},{secondary},{edge},{back},-1,0,0,0,100,100,0,0,{border},{pad},{shadow},2,{side_m},{side_m},{margin_v},1
 Style: Hook,{family},{int(size * 1.45)},{accent},{base},&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,{outline + 2},{max(1, outline // 2)},8,{int(width * 0.07)},{int(width * 0.07)},{int(height * (0.16 if fmt == "short" else 0.08))},1
 
 [Events]
