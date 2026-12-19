@@ -159,8 +159,19 @@ def two_shots(first: Path, second: Path, out: Path) -> None:
          "-map", "[v]", *_venc(15), "-an", str(out)])
 
 
+def _pcm_at(wav: Path, rate: int) -> bytes:
+    """The samples of a wav as `rate` mono s16, converted by FFmpeg when the file is anything else."""
+    with wave.open(str(wav), "rb") as r:
+        if (r.getframerate(), r.getnchannels(), r.getsampwidth()) == (rate, 1, 2):
+            return r.readframes(r.getnframes())
+    return subprocess.run([config.find_tool("ffmpeg"), "-v", "error", "-i", str(wav), "-f", "s16le", "-ac", "1", "-ar", str(rate), "-"],
+                          capture_output=True, check=True).stdout
+
+
 def build_voice_track(scenes: list[dict], out: Path, rate: int = 48000) -> None:
-    """Concatenate scene wavs (48 kHz mono s16), padding each to its scene length."""
+    """Concatenate scene wavs, padding each to its scene length. A wav that is not `rate` mono s16 is converted
+    first: its bytes copied as they are would play at the wrong speed (RO #136, 2026-12-20: 24 kHz lines read as
+    48 kHz came out twice as fast and an octave up)."""
     with wave.open(str(out), "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
@@ -168,8 +179,7 @@ def build_voice_track(scenes: list[dict], out: Path, rate: int = 48000) -> None:
         for sc in scenes:
             total = int(round(sc["dur"] * rate))
             lead = int(round(sc["voice_start"] * rate))
-            with wave.open(str(sc["audio"]), "rb") as r:
-                data = r.readframes(r.getnframes())
+            data = _pcm_at(Path(sc["audio"]), rate)
             n = min(len(data) // 2, total - lead)
             w.writeframes(b"\x00\x00" * lead + data[: n * 2] + b"\x00\x00" * (total - lead - n))
 
