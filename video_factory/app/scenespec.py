@@ -373,6 +373,12 @@ FRAME_WORDS = {
               "hand on the right, each a correct hand with five fingers, in the sleeves of {sleeves}."),
     "object": "A close view of {carrier}, filling the picture.",
 }
+# a channel whose people are silhouettes or painted (figure_style.py; owner, 2026-12-19): the framing without the faces
+# to read - "close enough to read their faces" asked for the very detail the style leaves out
+FIGURE_FRAME = {
+    "medium": "A medium view: the people seen from the waist up.",
+    "close": "A head-and-shoulders view of {who}.",
+}
 # bodies said in positive words where bodies show (jobs.BODY_WORDS is for a whole figure: "drawn whole ... two legs"
 # fights a waist-up view)
 MEDIUM_BODY = "Each person has natural anatomy: one head, two arms, two hands with five fingers."
@@ -418,10 +424,12 @@ def indoor(sb: dict, sc: dict) -> bool:
     return bool((((sb.get("sets") or {}).get("plans") or {}).get(place_of(sc)) or {}).get("indoor"))
 
 
-def words(cid: int, sb: dict, spec: dict, sc: dict | None = None) -> str:
+def words(cid: int, sb: dict, spec: dict, sc: dict | None = None, figure: str = "") -> str:
     """The picture's words, compiled from the spec: the framing, each person once with their look as far as the view
     shows it, each prop once with its look and size, the background and the light. Positive words only. `sc`: the
-    scene, for what its place is (a room is said to be a room: #129's clock room and office were drawn outdoors)."""
+    scene, for what its place is (a room is said to be a room: #129's clock room and office were drawn outdoors).
+    `figure`: the channel's figure_style (figure_style.py) - its people's faces and hands are not drawn in detail, so no
+    face's expression and no fingers are named (the style's own words come with jobs._full_prompt)."""
     looks, objs = _looks(cid, sb), _objects(cid)
     frame, props = spec["frame"], spec.get("props") or []
     people = (spec.get("people") or []) if frame != "object" else []   # (an object view: the thing alone)
@@ -435,7 +443,7 @@ def words(cid: int, sb: dict, spec: dict, sc: dict | None = None) -> str:
     carrier = str(spec.get("carrier") or "").strip().rstrip(".")
     if re.match(r"(?:The|A|An) ", carrier):
         carrier = carrier[0].lower() + carrier[1:]
-    out = [FRAME_WORDS[frame].format(
+    out = [((figure and FIGURE_FRAME.get(frame)) or FRAME_WORDS[frame]).format(
         who=who0, carrier=_thing(carrier, objs, size), sleeves=sleeves(looks.get(who0, "")),
         whose="a " + looks.get(who0, "").split(",")[0].strip().rstrip(".") if looks.get(who0) else "their own",
         near=away["who"] if away else "", far=beyond["who"] if beyond else "", side=(away or {}).get("side", "left") if (away or {}).get("side") != "center" else "left")]
@@ -480,7 +488,7 @@ def words(cid: int, sb: dict, spec: dict, sc: dict | None = None) -> str:
             look = upper(look, build=True)
         sent = f"{n}: {look.rstrip('.')}." if look else f"{n}."
         sent += f" {_first(n)} is " + ", ".join(b for b in bits if b) + "."
-        if p.get("expression") and not turned and p.get("facing") != "away":
+        if p.get("expression") and not turned and p.get("facing") != "away" and not figure:
             sent += f" {_first(n)}'s face: {p['expression']}."
         out.append(sent)
     # people the spec has at the same depth are one scale, said plainly (and measured afterwards: facesize.py)
@@ -505,7 +513,7 @@ def words(cid: int, sb: dict, spec: dict, sc: dict | None = None) -> str:
         out.append(f"Behind: {spec['background']}.")
     if spec.get("light"):
         out.append(f"Light: {spec['light']}.")
-    if frame == "medium" and people:
+    if frame == "medium" and people and not figure:
         out.append(MEDIUM_BODY)
     text = " ".join(re.sub(r"\s+", " ", s).strip() for s in out if s)
     return sets.without_negatives(re.sub(r"\.{2,}", ".", text))
@@ -977,8 +985,10 @@ def write(ch: dict, sb: dict, todo: list[int], notes: dict[int, str] | None = No
 def brief(ch: dict, cfg: dict, sb: dict, sc: dict, full_prompt, note: str = "") -> tuple[str, list]:
     """The drawing's prompt and references for a spec scene (jobs._set_brief): compiled now, from the spec and the book
     as they stand."""
+    from . import figure_style
+
     cid, spec = ch["id"], sc["spec"]
-    text = words(cid, sb, spec, sc)
+    text = words(cid, sb, spec, sc, figure_style.style(cfg))
     people = bool(spec.get("people")) and spec["frame"] != "object"
     # (a redraw's note is a checker's sentence: its clauses of what is NOT there would be drawn, like any other's)
     note = sets.without_negatives(note) if note else ""

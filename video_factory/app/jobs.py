@@ -18,7 +18,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import blockout, cast, config, costs, db, erase_note, flowdraw, gates, languages, layout, learn, license, llm, outro, preflight_steps, proc, redraws, rig, sets, steps, voicedesign
+from . import blockout, cast, config, costs, db, erase_note, figure_style, flowdraw, gates, languages, layout, learn, license, llm, outro, preflight_steps, proc, redraws, reuse, rig, sets, steps, voicedesign
 from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, videocheck, youtube, sfx, facebook, visref
 from .proc import media_duration, run
 
@@ -250,6 +250,40 @@ def scene_files(vid: int, i: int) -> tuple[Path, Path]:
     return p / "audio" / f"{i:03d}.wav", p / "images" / f"{i:03d}.png"
 
 
+def _reuse_on(cfg: dict) -> bool:
+    """The channel shares pictures between scenes (reuse.py) - not for the 3D ways (each scene its own start frame) nor
+    a channel cut from its own footage."""
+    return bool(cfg.get("picture_reuse")) and not rig.on(cfg) and cfg.get("picture_source") != "footage"
+
+
+def _reuse_sync(vid: int, scenes: list[dict], grp: dict[int, list[int]], log=None) -> int:
+    """Each follower of `grp` ({master: followers}) cut from its master's picture where that picture is new, or the
+    follower has none. A master with no picture yet: its followers wait (or are drawn the plain way by the stage's last
+    pass). A follower cut again loses the clip made from its old picture. Returns how many were cut."""
+    made = 0
+    for m, fs in grp.items():
+        src = scene_files(vid, m)[1]
+        if not src.exists():
+            continue
+        for j in fs:
+            if not 0 <= j < len(scenes):
+                continue
+            img = scene_files(vid, j)[1]
+            if reuse.fresh(src, img):
+                continue
+            had = img.exists()
+            try:
+                reuse.cut(src, img, *reuse.view_of(scenes[j]))
+            except Exception as e:  # noqa: BLE001 - left without a picture: drawn the plain way at the stage's end
+                if log:
+                    log(f"Cảnh {j + 1}: chưa cắt được khung từ ảnh gốc cảnh {m + 1} ({str(e)[:120]}).")
+                continue
+            if had:
+                clip_file(vid, j).unlink(missing_ok=True)
+            made += 1
+    return made
+
+
 def alt_file(vid: int, i: int) -> Path:
     """A scene's second picture (another camera position on the same moment), when the edit's rhythm asked for one."""
     return project_dir(vid) / "images" / f"{i:03d}_b.png"
@@ -420,20 +454,25 @@ def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None, place_look: str
     # (`named`: the words name the people of a staged scene by name only - "Thảo stands", no "woman" in them)
     # (`body` False: a face close-up or a hands view - "two arms, two hands, two legs" put a floating hand into a
     # head-and-shoulders picture of Knut, #129 scene 248)
-    body = BODY_WORDS if body and people and (named or _PEOPLE.search(images.positive(prompt or ""))) else ""   # "No people." names nobody
+    shows = people and (named or bool(_PEOPLE.search(images.positive(prompt or ""))))   # "No people." names nobody
+    # a channel that draws its people as silhouettes or painted (figure_style.py; owner, 2026-12-19): its own words for
+    # them in every picture with people (a close spec frame too), right after the style where the model weighs words
+    # most, in place of BODY_WORDS' "clear well-shaped face, two hands"
+    figure = figure_style.people(cfg) if shows else ""
+    body = "" if figure else (BODY_WORDS if body and shows else "")
     # the style's light and words said after the scene come from data/rules/prompt.json, read live (rules.py): a night
     # room drawn as bright day by the style's "natural light" is mended there, mid-run, without a restart
     from . import rules
 
     # (`hour`: a spec scene's own hour - the night rules go by it, not by a "candle" somewhere in the words)
-    parts = [rules.style_for(cfg.get("style_prompt") or "", prompt, hour), prompt, body, rules.after_scene(prompt, hour),
+    parts = [rules.style_for(cfg.get("style_prompt") or "", prompt, hour), figure_style.look(cfg), figure, prompt, body, rules.after_scene(prompt, hour),
              sb.get("ref_style"), taught, place_look or (sb.get("period_look") if era else "")]
     if not people:   # a place or an object alone: nothing that names a body (see _no_bodies)
         # (`compiled`: a spec's words, checked and positive - its "tower foot" and "clock face" are things and stay)
-        parts = [p if compiled and k == 1 else _no_bodies(str(p)) if p else p for k, p in enumerate(parts)]
+        parts = [p if compiled and k == 3 else _no_bodies(str(p)) if p else p for k, p in enumerate(parts)]
         # and its stillness said in words that name no one: Tập 4 scene 121 (the back garden, the pen, the ducks, no
         # cast) got two girls standing among the greens
-        parts.insert(2, "The place is deserted and still, empty and quiet, only the animals and things named here in it")
+        parts.insert(4, "The place is deserted and still, empty and quiet, only the animals and things named here in it")
     return ". ".join(p.strip().rstrip(". ") for p in parts if p and str(p).strip())
 
 
@@ -1731,7 +1770,10 @@ def _set_told(sb: dict, it: dict) -> str:
 def _sets_gates(vid: int, ch: dict, sb: dict, log, qa: bool) -> None:
     """The characters' sets, then the owner's first stop; the places and objects, then the second."""
     cid = ch["id"]
-    names = [x for x in sets.cast_in(sb) if cast.find(cid, x)]
+    # a channel whose people are silhouettes or painted (figure_style.py) keeps no faces: no character sheets, no hands and
+    # feet pictures - only its places and objects (owner, 2026-12-19)
+    figure = bool(figure_style.style(ch.get("config") or {}))
+    names = [] if figure else [x for x in sets.cast_in(sb) if cast.find(cid, x)]
     db.update_video(vid, stage="sheets")
     say = lambda t: db.update_video(vid, step=t)   # noqa: E731
     # the director's tests of every reference picture still to draw - characters, places, objects (app/scenetests.py):
@@ -1748,7 +1790,7 @@ def _sets_gates(vid: int, ch: dict, sb: dict, log, qa: bool) -> None:
         except Exception as e:  # noqa: BLE001 - checked as before without them
             log(f"Chưa viết được bài kiểm tra ảnh mẫu ({str(e)[:120]}).")
     new = sets.draw_sets(ch, sb, names, log, check=lambda: _check(vid), qa=qa)
-    parts = [] if flow else sets.draw_parts(ch, sb, log, check=lambda: _check(vid))   # the hands and feet of the close views (not for Flow's clips)
+    parts = [] if flow or figure else sets.draw_parts(ch, sb, log, check=lambda: _check(vid))   # the hands and feet of the close views (not for Flow's clips)
     items = []
 
     def told(key: str, text: str) -> str:   # the director's tests of a reference picture, as the owner reads them
@@ -1821,7 +1863,8 @@ def _sets_gates(vid: int, ch: dict, sb: dict, log, qa: bool) -> None:
     sets.approve(ch, sb, keys=gates.shown(vid, "places"))
     _previz_gate(vid, ch, sb, log)
     if not gates.done(vid, "pictures"):
-        gates.expect(vid, "pictures", PICTURE_S * sum(1 for i in range(len(sb["scenes"])) if not scene_files(vid, i)[1].exists()))
+        cuts = {j for fs in reuse.groups(sb["scenes"]).values() for j in fs} if _reuse_on(ch.get("config") or {}) else set()   # (cut, not drawn)
+        gates.expect(vid, "pictures", PICTURE_S * sum(1 for i in range(len(sb["scenes"])) if not scene_files(vid, i)[1].exists() and i not in cuts))
     db.update_video(vid, stage="images")
 
 
@@ -2156,9 +2199,10 @@ def stale_pictures(vid: int, ch: dict, cfg: dict, sb: dict, boxes: bool, log=Non
     the new courtyard and its haystack. Returns the scenes put aside."""
     size = images.size_for(cfg.get("format") or "16:9")
     out = []
+    follows = {j for fs in reuse.groups(sb["scenes"]).values() for j in fs} if _reuse_on(cfg) else set()
     for i, sc in enumerate(sb["scenes"]):
         img = scene_files(vid, i)[1]
-        if not img.exists():
+        if not img.exists() or i in follows:   # (a follower is cut again from its master: reuse.py)
             continue
         try:
             _, got = set_brief(ch, cfg, sb, sc, size, boxes)
@@ -3408,7 +3452,7 @@ def flow_batch(scenes: list[dict], todo: list[int], most: int = 30) -> list[int]
 
 def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log, progress, check_cancel, ahead: int = 2, repair=None,
                    budget: float = 0.0, over=None, rejected=None, can_repair=lambda: True, zoom=None, kept=None,
-                   ledger=None) -> bool:
+                   ledger=None, done=None) -> bool:
     """Draw the pictures of `todo` with the card never waiting for the check: while the AI looks at one picture, the
     GPU is already drawing the next. The same rules as one picture at a time: every picture is checked, a rejected one
     is drawn again (up to `tries` tries, before the scenes still waiting) and the best-scored try is kept when none
@@ -3416,7 +3460,8 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
 
     img_of(i) -> the scene's picture path; brief(i) -> (prompt, refs); paint(prompt, refs, out); check(i, file) ->
     (ok, problem, score), raising script.ScriptError when no check can be made (then every picture is accepted) or
-    llm.QuotaError (raised on); progress(n_done); check_cancel() raises when the video is cancelled.
+    llm.QuotaError (raised on); progress(n_done); check_cancel() raises when the video is cancelled; done(i): scene i's
+    picture is final (the shared pictures' followers are cut from it then: reuse.py).
     Returns whether the check is still on."""
     from collections import deque
     from .threads import Pool as ThreadPoolExecutor
@@ -3455,6 +3500,8 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
         keep_version(img, "thay-bang-ban-moi")
         keep.replace(img)
         img.with_suffix(".best.png").unlink(missing_ok=True)
+        if done is not None:
+            done(i)
         state["done"] += 1
         progress(state["done"])
 
@@ -3821,6 +3868,14 @@ def _run_pipeline(vid: int) -> None:
     # 2. voice ------------------------------------------------------------------
     # the owner's review stops (gates.py): the director's choice of looks, places and objects is made while the voices
     # are read, so the rented machine never waits for it
+    # `picture_reuse` (reuse.py; owner, 2026-12-19): a run of scenes at one place and moment shares one master picture,
+    # planned once before the director stages anything (the master's widened words are the ones staged) or anything
+    # is drawn
+    if _reuse_on(cfg) and not sb.get("reuse_planned") and any(not scene_files(vid, i)[1].exists() for i in range(n)):
+        _check(vid)
+        db.update_video(vid, step="Ảnh: chia nhóm cảnh dùng chung ảnh")
+        reuse.plan(ch, sb, {i for i in range(n) if scene_files(vid, i)[1].exists()}, log)
+        save_storyboard(vid, sb)
     prep = None
     if not stepwise and _sets_wanted(ch, cfg, sb, vid, n) and sb.get("sets_key") != sets.key(sb):
         prep = _sets_prep(ch, sb, log, vid)
@@ -3942,9 +3997,28 @@ def _run_pipeline(vid: int) -> None:
         except script.ScriptError as e:
             log(f"Không đọc được ảnh tham khảo ({e}); sinh ảnh theo phong cách của kênh.")
 
+    # the shared pictures' groups (planned before the voices, below): the followers are cut from their master's
+    # picture, never drawn or checked themselves
+    grp = reuse.groups(scenes) if _reuse_on(cfg) else {}
+    follows = {j: m for m, fs in grp.items() for j in fs}
+
     # the scenes the owner flagged after watching (the video page's "Báo lỗi"): their picture / motion described anew
     # from the owner's words before they are made again
     owner = {i: sc.pop("owner_fix") for i, sc in enumerate(scenes) if isinstance(sc.get("owner_fix"), dict)}
+    if follows and owner:
+        # a note on a follower is about its master's picture (the follower is a cut of it): the master is drawn again
+        # with the note and its whole group cut again
+        owner, moved = reuse.route_owner(scenes, owner, grp)
+        for m in moved:
+            if scene_files(vid, m)[1].exists():
+                keep_version(scene_files(vid, m)[1], "chu-kenh-bao-sua")
+            for j in (m, *grp[m]):
+                scene_files(vid, j)[1].unlink(missing_ok=True)
+                alt_file(vid, j).unlink(missing_ok=True)
+                clip_file(vid, j).unlink(missing_ok=True)
+            scenes[m].pop("alt_prompt", None)
+        if moved:
+            log("Góp ý trên cảnh cắt từ ảnh gốc: vẽ lại ảnh gốc " + ", ".join(f"cảnh {m + 1}" for m in sorted(moved)) + " rồi cắt lại cả nhóm.")
     ledger = redraws.of(scene_files(vid, 0)[1].parent)   # each scene's checked tries, across restarts
     for i, n_ in owner.items():   # the picture check is told what the owner rejected: here, and on every later picture
         if n_.get("image") is not None:
@@ -3955,7 +4029,7 @@ def _run_pipeline(vid: int) -> None:
     sb["_owner_faults"] = learn.owner_faults(ch)
     sb["_channel"] = ch["id"]   # (where the picture check's lost arguments are kept: learn.lessons)
     sb["_looks"] = {c["name"]: c.get("look", "") for c in cast.load(ch["id"])}   # for the check of each picture's sides
-    sb["_faces"] = face_files(ch["id"])   # ... and of each face against the character's own picture
+    sb["_faces"] = {} if figure_style.style(cfg) else face_files(ch["id"])   # ... and of each face against the character's own picture (none kept for silhouettes)
     if owner:
         if script.has_key():
             try:
@@ -4044,7 +4118,7 @@ def _run_pipeline(vid: int) -> None:
             from . import scenespec
 
             _check(vid)
-            todo_ = [i for i, s in enumerate(sb["scenes"]) if not s.get("spec") and not scene_files(vid, i)[1].exists()]
+            todo_ = [i for i, s in enumerate(sb["scenes"]) if not s.get("spec") and not scene_files(vid, i)[1].exists() and i not in follows]
             if todo_:
                 db.update_video(vid, step="Ảnh: đạo diễn viết bản mô tả từng cảnh")
                 try:
@@ -4065,7 +4139,10 @@ def _run_pipeline(vid: int) -> None:
                 log(f"Chưa dựng được bối cảnh 3D ({str(e)[:120]}); vẽ theo ảnh nền và khung như cũ.")
         stale_pictures(vid, ch, cfg, sb, boxes, log, recheck=(lambda i, f: script.check_image_scored(
             f, _seen_as(sb, scenes[i]), script.period_note(sb, _asks(sb, scenes[i])))[0]) if qa else None)
-    faces = _portraits(ch, sb, scenes, img_backend, log) if not use_sets and any(not scene_files(vid, i)[1].exists() for i in range(n)) else {}
+    # a channel that draws its people as silhouettes or painted (figure_style.py) needs no faces to keep: no portraits, no
+    # full-length sheets (the owner, 2026-12-19)
+    figure = bool(figure_style.style(cfg))
+    faces = _portraits(ch, sb, scenes, img_backend, log) if not use_sets and not figure and any(not scene_files(vid, i)[1].exists() for i in range(n)) else {}
     # Reference portraits (the costly model) only for close shots of recurring characters, a few per video;
     # storyboards from before shot planning keep the old rule (every scene with a known face).
     planned = any(sc.get("shot") for sc in scenes)
@@ -4074,7 +4151,7 @@ def _run_pipeline(vid: int) -> None:
     face_shots = ("close", "medium") if local_faces else ("close",)
     # on this machine (free): a full-length picture of each character for the wider shots, and a picture of each place
     # the story comes back to; every scene there is drawn from them (switch: "scene_refs" in the channel's settings)
-    sheets = not use_sets and local_faces and cfg.get("scene_refs") is not False and any(not scene_files(vid, i)[1].exists() for i in range(n))
+    sheets = not use_sets and not figure and local_faces and cfg.get("scene_refs") is not False and any(not scene_files(vid, i)[1].exists() for i in range(n))
     if sheets and img_backend != "comfyui":
         from .setup import comfy
 
@@ -4236,7 +4313,9 @@ def _run_pipeline(vid: int) -> None:
                    lambda i: scene_files(vid, i)[1], lambda i: scene_files(vid, i)[0],
                    lambda sc_, said, anyone: _full_prompt(cfg, said, sb, place_look=sets.place_look(sb, sc_), people=anyone),
                    log, check_cancel=lambda: _check(vid), save=lambda: save_storyboard(vid, sb))
-    todo = [i for i in range(n) if not scene_files(vid, i)[1].exists()]
+    # followers are cut from their master's picture (_reuse_sync), never drawn here
+    _reuse_sync(vid, scenes, grp, log)
+    todo = [i for i in range(n) if not scene_files(vid, i)[1].exists() and i not in follows]
     if qa and todo and cfg.get("brief_review", True) is not False:
         # every picture's words read against the story before any is drawn (preflight.py): a fault found here is a
         # picture not drawn twice (the owner, Tập 4: 7 $ of a rented GPU spent on pictures drawn again and again)
@@ -4264,11 +4343,14 @@ def _run_pipeline(vid: int) -> None:
     # (not for pictures drawn on Flow: its free drawing is capped by the day, a redraw there is the owner's to ask)
     measure = scale_check(scenes, todo, look, log) if use_sets and not flow_stills and cfg.get("scale_check", True) is not False \
         and img_backend != "placeholder" else None
+    # (with shared pictures the scenes done are counted on disk: a follower is done when its master is, and cut then)
+    had = (lambda k: sum(1 for i in range(n) if scene_files(vid, i)[1].exists())) if follows else (lambda k: n - len(todo) + k)
     qa = draw_pipelined(
         todo, lambda i: scene_files(vid, i)[1], lambda i: brief(i, scenes[i]), paint,
         measure or look,
         max(2 if measure else 1, 1 + (int(config.get("image_qa_retries") or 0) if qa else 0)), log,
-        lambda k: db.update_video(vid, progress=0.30 + 0.35 * min(1.0, (n - len(todo) + k) / n), step=f"Vẽ ảnh: xong {min(n, n - len(todo) + k)}/{n} cảnh"), lambda: _check(vid), repair=repair,
+        lambda k: db.update_video(vid, progress=0.30 + 0.35 * min(1.0, had(k) / n), step=f"Vẽ ảnh: xong {min(n, had(k))}/{n} cảnh"), lambda: _check(vid), repair=repair,
+        done=(lambda i: _reuse_sync(vid, scenes, {i: grp[i]} if i in grp else {}, log)) if follows else None,
         # on a rented card (paid by the hour) four pictures are checked at a time, so it waits less for the AI
         ahead=int(config.get("image_qa_parallel") or (4 if config.rented() else 2)),
         budget=max(1800.0, len(todo) * float(config.get("image_sec_per_scene") or 110)),
@@ -4287,13 +4369,15 @@ def _run_pipeline(vid: int) -> None:
     if batched and any(not scene_files(vid, i)[1].exists() for i in range(n)):
         _pictures_gate(vid, ch, sb, log)   # this batch; approved as it is: on to the next one (notes: Again redraws them)
         return run_pipeline(vid)
+    _reuse_sync(vid, scenes, grp, log)
     for i in range(n):  # anything a failure left without a picture (should not happen): drawn the plain way
-        if not scene_files(vid, i)[1].exists():
+        if not scene_files(vid, i)[1].exists():   # (a follower whose master could not be drawn too)
             _check(vid)
             draw(i, scenes[i], scene_files(vid, i)[1])
+    _reuse_sync(vid, scenes, grp, log)
     # the second camera position of the tensest scenes (the edit's rhythm): drawn the same way, checked the same way,
     # for the scenes long enough to hold two pictures; one that cannot be drawn leaves its scene with one picture
-    alt = [] if rig3d or flow_stills else alt_scenes(vid, scenes)
+    alt = [] if rig3d or flow_stills else [i for i in alt_scenes(vid, scenes) if i not in follows]
     for i in alt:
         alt_file(vid, i).unlink(missing_ok=True)   # one drawn for other words
     if alt and img_backend != "placeholder":
@@ -4337,10 +4421,16 @@ def _run_pipeline(vid: int) -> None:
         except script.ScriptError as e:
             log(f"Bỏ qua kiểm tra liền mạch: {e}")
             redo = []
+        seen_: set[int] = set()
         for i, problem in redo:
+            i = follows.get(i, i)   # a follower is a cut of its master: the master is drawn again, the group cut again
+            if i in seen_:
+                continue
+            seen_.add(i)
             _check(vid)
             log(f"Liền mạch: vẽ lại cảnh {i + 1} ({problem})")
             draw(i, scenes[i], scene_files(vid, i)[1], note=f"Important: {problem}")
+        _reuse_sync(vid, scenes, grp, log)
         sb["continuity_checked"] = True
         save_storyboard(vid, sb)
 

@@ -15,7 +15,7 @@ import re
 from pathlib import Path
 
 from .. import cast as castlib
-from .. import config, db, languages, llm
+from .. import config, db, figure_style, languages, llm
 
 STORY_KINDS = ("story", "book")  # channels that tell stories: invented ones, or a book adapted episode by episode
 MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down", "push_tl", "push_tr", "push_bl", "push_br", "drift_diag", "punch_in"]
@@ -258,11 +258,14 @@ def _system(ch: dict) -> str:
         "`image_prompt` describes one concrete picture that illustrates the scene: subject, action, setting, "
         "composition, lighting. The image model reads ONLY that one prompt: it knows nothing about the story, the "
         "other scenes or who the characters are. So never refer to a person by name, role or pronoun alone "
-        "(\"Lan\", \"the mother-in-law\", \"she\") - spell out who is in the picture every time (age, gender, "
-        "nationality, hair, clothing, expression), where and when it happens, the object the moment turns on, and "
+        "(\"Lan\", \"the mother-in-law\", \"she\") - spell out who is in the picture every time ("
+        + figure_style.who(cfg, "age, gender, nationality, hair, clothing, expression")
+        + "), where and when it happens, the object the moment turns on, and "
         "who is doing what to whom. Show the literal moment of the narration, not a metaphor. Objects stay objects: never give a thing eyes, a face or a mouth unless the story says it is alive. A thing named after an animal or a body part is described by how it looks, not by its name (a \"cat's-eye marble\" / \"bi mắt mèo\" is a clear glass marble with a coloured twisted swirl inside; a \"dog-ear\" is a folded page corner), because the image model draws the words literally. Do not mention art "
         "style (it is appended automatically) and never ask for text, captions or logos inside the image. Vary "
-        "`motion` between scenes. " + PEOPLE_RULE + (" " + CLOSE_FRAMING if ch["config"].get("close_framing") else ""),
+        "`motion` between scenes. " + PEOPLE_RULE + (" " + CLOSE_FRAMING if ch["config"].get("close_framing") else "")
+        # the channel's people drawn as silhouettes or painted (figure_style.py; owner, 2026-12-19): said last, it wins
+        + (" " + figure_style.rule(cfg) if figure_style.rule(cfg) else ""),
         "YouTube metadata, written for search and click-through but always honest about the content: "
         "`title` is the best title (under 70 characters, main keyword near the front, a concrete promise or question "
         "rather than vague hype); `title_options` are 3 alternative titles with clearly different angles; "
@@ -324,7 +327,7 @@ def _system(ch: dict) -> str:
             + "Keep each character's personality and "
             "way of speaking the same from scene to scene. Do not present the story as real events or real people, and do "
             "not add facts, statistics or advice. In `image_prompt`, show the characters in the moment of the scene "
-            "(who is there, what they are doing, their expression), repeating each character's full look every time."
+            f"(who is there, what they are doing, {'their posture' if figure_style.style(cfg) else 'their expression'}), repeating each character's full look every time."
         )
         parts.append(
             "HOW TO TELL IT. Enter each moment late and leave it early; the first two sentences already hold a want "
@@ -1434,6 +1437,9 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "point, at most once every ten scenes.\n\n"
         f"`hook_text`: 3-7 words in {lang_name}, shown big on screen for the first 3 seconds (feeds autoplay muted): "
         "the question or stake of the opening, in the viewer's words. No hashtags, no quotes, no emoji."
+        # a channel that draws its people as silhouettes or painted (figure_style.py): its rule last, over the faces,
+        # expressions and close shots asked above
+        + (f"\n\n{figure_style.rule(cfg)}" if figure_style.rule(cfg) else "")
     )
     prompt = (
         f"Video title: {sb.get('title', '')}\n"

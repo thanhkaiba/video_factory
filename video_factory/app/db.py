@@ -212,6 +212,12 @@ CHANNEL_DEFAULTS = {
     "layout_sketch": False,   # the director's blocking drawn as stick figures and given with each scene's picture (sets.scene_refs)
     "dialogue_drama": False,   # the characters speak their own lines (own voices, no "X nói:"); the narrator only links
     "close_framing": False,  # every scene framed close and simple (faces, hands, one or two people): for channels that animate every scene
+    # a few scenes in a row at one place and moment share one master picture, each its own wide / medium / close cut of
+    # it (reuse.py): a 30-40 min story drew 300-400 pictures, each one a new chance of a fault (owner, 2026-12-19)
+    "picture_reuse": False,
+    # how people are drawn: "" as before | "silhouette" | "painterly" (figure_style.py; owner, 2026-12-19: fewer faces and
+    # hands to get wrong)
+    "figure_style": "",
     "watermark": False,  # the channel's round badge (brand.py: from its profile picture) in the video's top-left corner
     "transition": "cut",  # mix | fade | slide | zoom | cut - hard cuts, as animated films cut (owner, 2026-12-10)
     "look": "none",  # none | cinematic | warm | cool | vintage | bw
