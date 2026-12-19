@@ -438,8 +438,21 @@ def _no_bodies(text: str) -> str:
     return " ".join(keep).strip(" ,;")
 
 
+# a scene the director wrote in full (its place, its hour, its period things in its own words): nothing is added after
+# it. The place's general look and the story's period look said after such a scene fight it - a police corridor took
+# "a four-storey concrete building, a parking strip with a Dacia, linden trees" and opened onto the street, a tanker at
+# its pier took "its berth empty", every courtroom took the period look's "apartment blocks, CRT monitors, Dacia cars"
+# (RO and JP, 2026-12-19: 34 of 37 pictures rejected)
+OWN_WORDS = 35
+
+
+def written_in_full(prompt: str) -> bool:
+    return len(images.positive(prompt or "").split()) >= OWN_WORDS
+
+
 def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None, place_look: str = "", era: bool = True, people: bool = True,
-                 named: bool = False, body: bool = True, compiled: bool = False, hour: str | None = None) -> str:
+                 named: bool = False, body: bool = True, compiled: bool = False, hour: str | None = None,
+                 own_words: bool = False) -> str:
     """The channel's art style FIRST, then the picture, the owner's reference look and the period look.
 
     The style leads because image models weigh the start of a prompt most and cut a long one off at the
@@ -470,8 +483,10 @@ def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None, place_look: str
     from . import rules
 
     # (`hour`: a spec scene's own hour - the night rules go by it, not by a "candle" somewhere in the words)
+    # (`own_words`: the scene is written in full - see OWN_WORDS - so neither look is said after it)
+    after = "" if own_words else (place_look or (sb.get("period_look") if era else ""))
     parts = [rules.style_for(cfg.get("style_prompt") or "", prompt, hour), figure_style.look(cfg), figure, prompt, body, rules.after_scene(prompt, hour),
-             sb.get("ref_style"), taught, place_look or (sb.get("period_look") if era else "")]
+             sb.get("ref_style"), taught, after]
     if not people:   # a place or an object alone: nothing that names a body (see _no_bodies)
         # (`compiled`: a spec's words, checked and positive - its "tower foot" and "clock face" are things and stay)
         parts = [p if compiled and k == 3 else _no_bodies(str(p)) if p else p for k, p in enumerate(parts)]
@@ -4383,7 +4398,8 @@ def _run_pipeline(vid: int) -> None:
         shown = [x for x in sc.get("factions") or [] if x in side_looks] if martial else []
         dress = " ".join(f"{x} soldiers: {side_looks[x]}." for x in shown)
         here = next((p.get("look", "") for p in sb.get("places") or [] if p.get("name") == sc.get("place")), "")
-        prompt = _full_prompt(cfg, sc["image_prompt"] + (f" {dress}" if dress else "") + (f" {note}" if note else ""), sb, place_look=here, people=anyone)
+        prompt = _full_prompt(cfg, sc["image_prompt"] + (f" {dress}" if dress else "") + (f" {note}" if note else ""), sb, place_look=here, people=anyone,
+                              own_words=written_in_full(sc["image_prompt"]))
         whole = bool(bodies) and sc.get("shot") != "close"   # anything wider than a face: the full-length picture
         refs = [(bodies.get(x) if whole else None) or faces[x] for x in who]
         place = sc.get("place") if sc.get("place") in places and sc.get("shot") in PLACE_SHOTS else ""
