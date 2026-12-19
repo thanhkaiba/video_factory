@@ -116,13 +116,16 @@ def scene_clip(image: Path, out: Path, frames: int, motion: str, width: int, hei
         ins, chain, last = [], [], "[bg]"
         secs = frames / fps
         for k, ly in enumerate(layers, start=1):
+            # `at`: where the layer's own scene starts inside this clip (a held picture carries the cards of all
+            # its scenes, each at its scene), `secs`: how long that scene lasts
+            at, own = float(ly.get("at") or 0.0), float(ly.get("secs") or secs - float(ly.get("at") or 0.0))
             if ly.get("still"):
                 ins += ["-loop", "1", "-t", f"{secs + 0.1:.2f}", "-i", str(ly["still"])]
-                chain.append(f"[{k}:v]format=rgba,fade=t=in:st=0.25:d=0.5:alpha=1,fade=t=out:st={max(0.8, secs - 0.9):.2f}:d=0.5:alpha=1[l{k}]")
+                chain.append(f"[{k}:v]format=rgba,fade=t=in:st={at + 0.25:.2f}:d=0.5:alpha=1,fade=t=out:st={at + max(0.8, own - 0.9):.2f}:d=0.5:alpha=1[l{k}]")
                 ly = {**ly, "x": 0, "y": 0}
             else:
                 ins += ["-framerate", str(fps), "-start_number", str(ly["start"]), "-i", str(Path(ly["frames"]) / "frame_%06d.png")]
-                chain.append(f"[{k}:v]trim=end_frame={ly['count']},setpts=PTS-STARTPTS+0.25/TB,format=rgba[l{k}]")
+                chain.append(f"[{k}:v]trim=end_frame={ly['count']},setpts=PTS-STARTPTS+{at + 0.25:.3f}/TB,format=rgba[l{k}]")
             chain.append(f"{last}[l{k}]overlay={ly['x']}:{ly['y']}:eof_action=pass:format=auto[o{k}]")
             last = f"[o{k}]"
         graph = f"[0:v]{vf}[bg];" + ";".join(chain) + f";{last}format=yuv420p[v]"
@@ -366,14 +369,16 @@ def held_runs(scenes: list[dict], layers_of: dict | None = None) -> dict[int, in
     """A picture held through a passage (reuse.plan_chapters: the scenes carry "hold"): each run of its plain scenes
     is made as one clip with one slow move, not a new move and a cross-fade into the same picture at every sentence.
     Returns {first scene of a run: its last scene} for the runs of two scenes or more; a scene with an AI clip, a
-    graphic, a second picture, a label or a card is made by itself (and splits the run), and no run is longer than
-    HOLD_MAX."""
+    graphic or a second picture is made by itself (and splits the run); a label or a card is laid on the run's clip at
+    its own scene; no run is longer than HOLD_MAX."""
     layers_of = layers_of or {}
 
     def plain(i: int) -> bool:
         sc = scenes[i]
-        return sc.get("hold") is not None and not (sc.get("clip") or sc.get("graphic") or sc.get("image_b") or sc.get("mark")
-                                                   or sc.get("cards") or layers_of.get(i))
+        # a date label or a card does not split the run: it is laid on the held clip at its own scene (owner,
+        # 2026-12-20: RO #136 zoomed into the same picture again every few seconds)
+        return sc.get("hold") is not None and not (sc.get("clip") or sc.get("graphic") or sc.get("image_b")
+                                                   or sc.get("shot") or sc.get("in_shot") is not None)
 
     out: dict[int, int] = {}
     i = 0
@@ -387,6 +392,22 @@ def held_runs(scenes: list[dict], layers_of: dict | None = None) -> dict[int, in
         if j > i:
             out[i] = j
         i = j + 1
+    return out
+
+
+def shots_of(scenes: list[dict]) -> dict[int, tuple[int, int]]:
+    """The shots planned for a calm-paced video (script.plan_shots): {first scene: (last scene, scene whose picture is
+    shown)}. A shot stops before any scene that does not say it belongs to it, so a stale plan never swallows a scene."""
+    out: dict[int, tuple[int, int]] = {}
+    for i, sc in enumerate(scenes):
+        s = sc.get("shot")
+        if not isinstance(s, dict) or sc.get("in_shot") is not None:
+            continue
+        b = i
+        while b + 1 < len(scenes) and b + 1 <= int(s.get("to", i)) and scenes[b + 1].get("in_shot") == i:
+            b += 1
+        show = int(s.get("show", i))
+        out[i] = (b, show if i <= show <= b else i)
     return out
 
 
@@ -467,14 +488,14 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
         if mjobs:
             layers_of = motion.make(mjobs, project / "motion", width, height, fx.get("language") or "en", log)
 
-    def _make_clip(i: int, sc: dict, out: Path, frames: int) -> None:
+    def _make_clip(i: int, sc: dict, out: Path, frames: int, gi: int | None = None) -> None:
         if sc.get("clip"):
             ai_clip(Path(sc["clip"]), out, frames, width, height, fps)
             return
         if sc.get("graphic"):
             from . import motion
 
-            if motion.render_full_scene(sc["graphic"], project / "motion" / f"g{i:03d}", width, height, fps, frames,
+            if motion.render_full_scene(sc["graphic"], project / "motion" / f"g{i if gi is None else gi:03d}", width, height, fps, frames,
                                         fx.get("language") or "en", out, log=log):
                 return
         ov = None
@@ -506,6 +527,9 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
 
     run_end = held_runs(scenes, layers_of)   # a picture held through a passage: one clip for each run of its scenes
     in_run = {k for a_, b_ in run_end.items() for k in range(a_, b_ + 1)}
+    # a calm-paced video's shots (script.plan_shots): one picture kept on screen while several lines are read
+    shots = shots_of(scenes)
+    in_shot = {k for a_, (b_, _s) in shots.items() for k in range(a_ + 1, b_ + 1)}
     clips: list[tuple] = []  # (path, duration, transition into the next clip)
     # 2.5D: the still scenes (not an AI clip, not one with a date / map label) drawn with depth when the channel asks for
     # it; whatever is not made that way is made plainly below
@@ -514,7 +538,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
         from . import parallax
 
         todo = [i for i, sc in enumerate(scenes) if not sc.get("clip") and not sc.get("graphic") and not sc.get("mark") and not (layers_of.get(i) or sc.get("cards")) and not sc.get("image_b")
-                and i not in in_run]
+                and i not in in_run and i not in shots and i not in in_shot]
         for i in todo:
             keys[i] = clip_key(i, scenes[i], int(round((scenes[i]["dur"] + fade) * fps)), "3d")
         made_3d = {i for i in todo if _kept(clips_dir / f"{i:03d}.mp4", keys[i])}   # made before, still good
@@ -529,19 +553,50 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
             _keep(clips_dir / f"{todo[k]:03d}.mp4", keys[todo[k]])
     reused = 0
     for i, sc in enumerate(scenes):
+        if i in in_shot:
+            continue   # in the clip of its shot
+        if i in shots:
+            last, show = shots[i]
+            span = sum(scenes[k]["dur"] for k in range(i, last + 1))
+            src = scenes[show]
+            vis = {**sc, **{k: src.get(k) for k in ("image", "graphic", "motion", "tension", "image_b", "clip", "route")}}
+            out = clips_dir / f"{i:03d}.mp4"
+            frames = int(round((span + fade) * fps))
+            key = clip_key(i, vis, frames, f"shot{show}+" + ",".join(ly["kind"] for ly in layers_of.get(i) or []))
+            if _kept(out, key):
+                reused += 1
+            else:
+                out.with_suffix(".key").unlink(missing_ok=True)
+                _make_clip(i, vis, out, frames, gi=show)
+                _keep(out, key)
+            clips.append((f"clips/{out.name}", span, style[i % len(style)] if style else "fade"))
+            tick(0.6 * (last + 1) / len(scenes))
+            continue
         if i in in_run and i not in run_end:
             continue   # in the clip of its run
         if i in run_end:
             span = sum(scenes[k]["dur"] for k in range(i, run_end[i] + 1))
             out = clips_dir / f"{i:03d}.mp4"
             frames = int(round((span + fade) * fps))
-            key = clip_key(i, sc, frames, "hold")
+            run_layers, at = [], 0.0   # the cards and date labels of the run's scenes, each at its scene
+            for k in range(i, run_end[i] + 1):
+                for ly in layers_of.get(k) or []:
+                    run_layers.append({**ly, "at": at, "secs": scenes[k]["dur"]})
+                if scenes[k].get("mark") and not any(ly["kind"] == "mark" for ly in layers_of.get(k) or []):
+                    from . import overlays
+
+                    ov = overlays.draw(width, height, scenes[k]["mark"], fx.get("language") or "en", clips_dir / f"{k:03d}_mark.png", log)
+                    if ov:
+                        run_layers.append({"kind": "still", "still": ov, "at": at, "secs": scenes[k]["dur"]})
+                at += scenes[k]["dur"]
+            key = clip_key(i, sc, frames, "hold+" + ",".join(f"{ly['kind']}@{ly['at']:.2f}" for ly in run_layers))
             if _kept(out, key):
                 reused += 1
             else:
                 out.with_suffix(".key").unlink(missing_ok=True)
                 # one gentle move over the whole hold (a long hold moves no further than a scene's move)
-                scene_clip(Path(sc["image"]), out, frames, "zoom_in" if (i // 7) % 2 == 0 else "zoom_out", width, height, fps, zoom * HOLD_ZOOM)
+                scene_clip(Path(sc["image"]), out, frames, "zoom_in" if (i // 7) % 2 == 0 else "zoom_out", width, height, fps, zoom * HOLD_ZOOM,
+                           layers=run_layers or None)
                 _keep(out, key)
             clips.append((f"clips/{out.name}", span, style[i % len(style)] if style else "fade"))
             tick(0.6 * (run_end[i] + 1) / len(scenes))

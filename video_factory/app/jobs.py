@@ -5059,6 +5059,20 @@ def _run_pipeline(vid: int) -> None:
         hook = sb.get("hook_text")
         if _motion_cards(cfg, sb, scenes, timeline):
             hook = None   # the opening line is drawn as motion graphics instead of the plain subtitle line
+        if script.calm_pace(cfg):   # news / map-and-data: one picture held while the lines of one idea are read
+            if sb.get("shots_planned") != len(scenes):
+                try:
+                    script.plan_shots(ch, sb, timeline, log)
+                except (Cancelled, llm.QuotaError):
+                    raise
+                except Exception as e:  # noqa: BLE001 - scenes stay as they are
+                    log(f"Gộp cảnh: không chia được ({str(e)[:160]}); giữ nguyên từng cảnh.")
+                sb["shots_planned"] = len(scenes)
+                save_storyboard(vid, sb)
+            for i, sc in enumerate(scenes):
+                for k in ("shot", "in_shot"):
+                    if sc.get(k) is not None:
+                        timeline[i][k] = sc[k]
         events = subtitles.build_events(timeline, cfg["language"], cfg["format"], cfg.get("subtitle_style") or "page")
         subtitles.write_ass(events, proj / "subs.ass", cfg, w, h, hook=hook)
         subtitles.write_srt(events, proj / "subs.srt")

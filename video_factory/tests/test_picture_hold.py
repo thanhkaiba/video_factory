@@ -95,6 +95,9 @@ class Render(unittest.TestCase):
               {"dur": 5.0},                                     # a key moment's own picture
               {"dur": 5.0, "hold": 3}, {"dur": 5.0, "hold": 3},
               {"dur": 5.0, "hold": 0}, {"dur": 5.0, "hold": 0, "cards": [{"kind": "chapter"}]}, {"dur": 5.0, "hold": 0}]
+        # a card does not split a run: it is laid on the held clip at its scene (owner, 2026-12-20, RO #136)
+        self.assertEqual(render.held_runs(sc), {0: 2, 4: 5, 6: 8})
+        sc[7]["graphic"] = {"kind": "chart_bar"}   # a graphic does
         self.assertEqual(render.held_runs(sc), {0: 2, 4: 5})
         long = [{"dur": 100.0, "hold": 0} for _ in range(7)]
         runs = render.held_runs(long)

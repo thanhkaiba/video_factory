@@ -262,9 +262,10 @@ def _system(ch: dict) -> str:
         "hesitation or suspense belongs, a question mark for a question actually asked of the viewer. Put the "
         "word that matters at the END of the sentence, where the voice naturally lands. No long chains of "
         "clauses joined by 'and', no brackets, no lists read in one breath. "
-        "Each scene is ONE short sentence or clause of narration (roughly 3-6 seconds read aloud) with exactly one "
-        "image, so the picture changes every few seconds; split a long sentence into two scenes. "
-        "In the tensest passages the sentences are the shortest and carry no figures, dates or lists (a viewer "
+        + (CALM_SCENES if calm_pace(cfg) else
+           "Each scene is ONE short sentence or clause of narration (roughly 3-6 seconds read aloud) with exactly one "
+           "image, so the picture changes every few seconds; split a long sentence into two scenes. ")
+        + "In the tensest passages the sentences are the shortest and carry no figures, dates or lists (a viewer "
         "watching fast pictures does not take in numbers): put the numbers, years and names in the calmer scenes "
         "before or after. "
         + lang["spoken_rule"]
@@ -859,6 +860,146 @@ def _script_text(sb: dict) -> str:
         for i, sc in enumerate(sb["scenes"])
     )
     return json.dumps(head, ensure_ascii=False, indent=1) + "\n\nSCENES\n" + scenes
+
+
+# News and map/data explainers are watched to be understood: the owner, 2026-12-20, on JP #133 (245 scenes of 4.8 s,
+# 132 maps and charts cut away before they could be read, every map before its animation ended): "1 cảnh dài hơn và
+# tập trung hơn". One idea per scene, a map or a chart held while the narration talks about it.
+def calm_pace(cfg: dict) -> bool:
+    """A long video of a news or map-and-data channel: scenes of one idea, held long enough to read."""
+    return cfg.get("format") != "short" and bool(cfg.get("explainer_graphics") or cfg.get("content_type") == "news")
+
+
+CALM_SCENES = (
+    "Each scene is ONE IDEA under one picture: two or three sentences (roughly 8-15 seconds read aloud) that stay on "
+    "the same subject, so the viewer has time to look at the picture and read what is on it. A passage about a map or "
+    "a chart (a route, a share, a price, a comparison) is ONE scene that carries everything said about it (10-20 "
+    "seconds), never split sentence by sentence. Start a new scene when the subject changes, not at every sentence. ")
+
+# how long a shot stays on screen (seconds): (at least, at most). A map's animation (geomap.py: the globe turns 2.5 s,
+# the route draws, the stops pop up, the flow starts at 4.8 s) needs ~7 s before it can be read; a chart builds in ~2 s.
+SHOT_HOLD = {"photo": (6.0, 16.0), "map_route_full": (12.0, 24.0), "chart_bar": (9.0, 22.0), "split_compare": (10.0, 22.0),
+             "flow_chain": (10.0, 22.0)}
+SHOT_MAX = 30.0
+
+SHOTS_SCHEMA = {"type": "object", "properties": {"shots": {"type": "array", "items": {"type": "object", "properties": {
+    "first": {"type": "integer"}, "last": {"type": "integer"}, "show": {"type": "integer"}},
+    "required": ["first", "last", "show"], "additionalProperties": False}}}, "required": ["shots"], "additionalProperties": False}
+
+
+def _visual(sc: dict) -> str:
+    g = sc.get("graphic") or {}
+    return str(g.get("kind")) if g.get("kind") in SHOT_HOLD else "photo"
+
+
+def _own_start(tl: dict, sc: dict, prev: dict | None) -> bool:
+    """A scene that must open a shot of its own: a new chapter, a date or place label, a card, an AI clip."""
+    return bool(prev is None or sc.get("chapter") != prev.get("chapter") or tl.get("mark") or tl.get("cards") or tl.get("clip"))
+
+
+def plan_shots(ch: dict, sb: dict, timeline: list[dict], log=print) -> int:
+    """Group the scenes of a calm-paced video into shots: runs of scenes on one idea that keep ONE picture on screen
+    (`show`, one of them) while their lines are read, each long enough to read and to finish its animation
+    (SHOT_HOLD). Voices and subtitles stay scene by scene; only the picture is held. Stored on the scenes: the first
+    scene of a shot carries shot={to, show}, the others in_shot=<first>. Returns how many scenes joined a shot."""
+    scenes = sb.get("scenes") or []
+    n = len(scenes)
+    for sc in scenes:
+        sc.pop("shot", None)
+        sc.pop("in_shot", None)
+    if n < 4 or len(timeline) != n:
+        return 0
+    durs = [float(t.get("dur") or 0) for t in timeline]
+    must = [_own_start(timeline[i], scenes[i], scenes[i - 1] if i else None) for i in range(n)]
+    lang_name = languages.get((ch.get("config") or {}).get("language") or "en")["name"]
+
+    def label(i: int) -> str:
+        g = scenes[i].get("graphic") or {}
+        v = _visual(scenes[i])
+        if v == "map_route_full":
+            return "MAP " + str(g.get("title") or "") + " [" + " > ".join(str(s.get("name")) for s in g.get("stops") or []) + "]"
+        return v.upper() + " " + str(g.get("title") or "") if v != "photo" else "photo: " + str(scenes[i].get("image_prompt") or "")[:90]
+
+    listing = "\n".join(f"[{i}]{' NEW SHOT' if must[i] else ''} {durs[i]:.1f}s | {label(i)} | {(scenes[i].get('narration') or '')[:150]}" for i in range(n))
+    out = {}
+    try:
+        out = _ask(
+            f"You are the film editor of a {lang_name} news and data-explainer video. Viewers said the picture changes so "
+            "often that they cannot read the maps and charts before they are gone, and the maps cut away before their "
+            "animation ends. Group the scenes into SHOTS: a run of consecutive scenes about ONE idea that keeps ONE "
+            "picture on screen while all their lines are read. For each shot give `first`, `last` and `show` (the scene "
+            "whose picture is kept, between first and last). Rules: every scene belongs to exactly one shot, in order; a "
+            "scene marked NEW SHOT always starts one; length (the sum of its scenes' seconds): a MAP shot at least "
+            f"{SHOT_HOLD['map_route_full'][0]:.0f} s, a chart / comparison / chain at least {SHOT_HOLD['chart_bar'][0]:.0f} s, "
+            f"a photo shot {SHOT_HOLD['photo'][0]:.0f}-{SHOT_HOLD['photo'][1]:.0f} s, none over {SHOT_MAX:.0f} s. Keep the chart "
+            "whose numbers the lines of the shot say; when two maps of the same places come close together keep one and "
+            "let it stay; never show the same map twice in a row; keep the video varied (map, photo, chart...), and "
+            "never drop a chart whose numbers are not shown elsewhere unless it would be on screen under 5 s.",
+            f"TITLE: {sb.get('title', '')}\n\nSCENES ([index] seconds | picture | narration):\n{listing}",
+            SHOTS_SCHEMA, max_tokens=16000) or {}
+    except Exception as e:  # noqa: BLE001 - the plain rule below still holds the pictures that are too short
+        log(f"Gộp cảnh: AI chưa chia được ({str(e)[:120]}); dùng quy tắc giữ hình tối thiểu.")
+    # the editor's shots, checked: in order, no gap, no overlap, a NEW SHOT scene always first, none too long
+    heads: dict[int, tuple[int, int]] = {}
+    i = 0
+    for s in sorted((x for x in out.get("shots") or [] if isinstance(x, dict)), key=lambda x: int(x.get("first", -1))):
+        try:
+            a, b, show = int(s["first"]), int(s["last"]), int(s["show"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if a != i or b < a or b >= n:
+            continue
+        for k in range(a + 1, b + 1):
+            if must[k]:
+                b = k - 1
+                break
+        heads[a] = (b, show if a <= show <= b else a)
+        i = b + 1
+    k = 0
+    while k < n:   # what the editor left out: a shot of its own each
+        if k not in heads:
+            heads[k] = (k, k)
+        k = heads[k][0] + 1
+    # none too long: split at the scene nearest the middle, each half shows its own picture
+    for a in sorted(heads):
+        b, show = heads[a]
+        while sum(durs[a:b + 1]) > SHOT_MAX and b > a:
+            half, acc, m = sum(durs[a:b + 1]) / 2, 0.0, a
+            while m < b and acc + durs[m] < half:
+                acc += durs[m]
+                m += 1
+            m = max(a + 1, m)
+            heads[a] = (m - 1, show if show < m else a)
+            heads[m] = (b, show if show >= m else m)
+            a, (b, show) = m, heads[m]
+    # the plain rule: a map or chart still shorter than it needs keeps the screen through the next shots of plain
+    # pictures (never across a NEW SHOT scene, never over a map or a chart)
+    order = sorted(heads)
+    for idx, a in enumerate(order):
+        if a not in heads:
+            continue
+        b, show = heads[a]
+        need = SHOT_HOLD[_visual(scenes[show])][0]
+        nxt = order[idx + 1:] if idx + 1 < len(order) else []
+        for c in nxt:
+            if c not in heads or sum(durs[a:b + 1]) >= need or must[c] or _visual(scenes[heads[c][1]]) != "photo":
+                break
+            if sum(durs[a:heads[c][0] + 1]) > SHOT_MAX:
+                break
+            b = heads.pop(c)[0]
+        heads[a] = (b, show)
+    joined = 0
+    for a, (b, show) in heads.items():
+        if b > a or show != a:
+            scenes[a]["shot"] = {"to": b, "show": show}
+        for m in range(a + 1, b + 1):
+            scenes[m]["in_shot"] = a
+            joined += 1
+    shots = len(heads)
+    kept = sum(1 for a, (b, s) in heads.items() if _visual(scenes[s]) != "photo")
+    log(f"Gộp cảnh cho dễ theo dõi: {n} câu thành {shots} cảnh (trung bình {sum(durs) / max(1, shots):.1f} giây), "
+        f"{kept} cảnh bản đồ/biểu đồ được giữ đủ lâu.")
+    return joined
 
 
 # a map and data explainer (the channel's explainer_graphics; the owner, 2026-12-19, after measuring the Japanese

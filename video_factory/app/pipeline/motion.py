@@ -31,6 +31,12 @@ GSAP_VERSION = "3.15.1"
 FPS = 30
 FRAMES = {"hook": 102, "chapter": 126, "name": 114, "mark": 168, "fact": 96, "route": 174,
           "map_route_full": 225, "chart_bar": 195, "flow_chain": 210, "split_compare": 195}
+def _step_no(idx: int) -> str:
+    """A stage's number on a flow chain, in no language and in every font: 1, 2, 3 (it said "STEP 01" in English on
+    JP #133, 2026-12-20)."""
+    return str(idx + 1)
+
+
 FULL_KINDS = ("map_route_full", "chart_bar", "flow_chain", "split_compare")
 
 
@@ -185,7 +191,7 @@ CSS = {
 .ctitle { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 56); line-height: 1.15; color: #fff; opacity: 0; }
 .csub { font-size: calc(var(--u) * 28); color: #ffd23f; margin-top: calc(var(--u) * 10); font-weight: 700; opacity: 0; }
 .crule { height: calc(var(--u) * 5); width: calc(var(--u) * 220); background: linear-gradient(90deg, #e63946, #ffd23f); margin-top: calc(var(--u) * 18); transform-origin: 0 50%; }
-.crows { position: absolute; left: 6%; right: 6%; top: 30%; bottom: 13%; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--u) * 26); }
+.crows { position: absolute; left: 6%; right: 6%; top: 28%; bottom: 20%; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--u) * 26); }
 .crow { display: grid; grid-template-columns: 28% 54% 18%; align-items: center; gap: calc(var(--u) * 18); opacity: 0; }
 .clbl { font-family: VFHead, sans-serif; font-weight: 800; font-size: calc(var(--u) * 32); text-align: right; color: #e8eef7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctrack { height: calc(var(--u) * 50); background: rgba(255,255,255,.08); border-radius: calc(var(--u) * 10); overflow: hidden; position: relative; }
@@ -199,12 +205,12 @@ CSS = {
 .fhdr { position: absolute; left: 5%; right: 5%; top: 7%; text-align: center; }
 .ftitle { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 54); color: #fff; opacity: 0; }
 .fsub { font-size: calc(var(--u) * 27); color: #ffd23f; margin-top: calc(var(--u) * 10); font-weight: 700; opacity: 0; }
-.ftrack { position: absolute; left: 4.5%; right: 4.5%; top: 31%; bottom: 16%; display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * 14); }
+.ftrack { position: absolute; left: 4.5%; right: 4.5%; top: 28%; bottom: 20%; display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * 14); }
 .fnode { flex: 1; height: 74%; padding: calc(var(--u) * 26) calc(var(--u) * 22); border-radius: calc(var(--u) * 20);
   background: rgba(16,28,46,.92); border: calc(var(--u) * 3) solid rgba(110,160,220,.38); box-shadow: 0 calc(var(--u) * 14) calc(var(--u) * 34) rgba(0,0,0,.45);
   display: flex; flex-direction: column; justify-content: space-between; opacity: 0; }
 .fnode.hot { background: rgba(46,16,24,.94); border-color: #ff4d5a; box-shadow: 0 0 calc(var(--u) * 34) rgba(230,57,70,.42); }
-.fnum { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 24); color: #4fd1c5; letter-spacing: .12em; }
+.fnum { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 34); color: #4fd1c5; letter-spacing: .12em; }
 .fnode.hot .fnum { color: #ffd23f; }
 .fstage { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 34); line-height: 1.2; color: #fff; margin-top: calc(var(--u) * 10); }
 .fdet { font-size: calc(var(--u) * 24); line-height: 1.38; color: #cdd9ea; margin-top: calc(var(--u) * 12); }
@@ -215,7 +221,7 @@ CSS = {
 .stage { position: absolute; inset: 0; background: #09101c; }
 .shdr { position: absolute; left: 5%; right: 5%; top: 6.5%; text-align: center; }
 .stitle { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 52); color: #fff; opacity: 0; }
-.scols { position: absolute; left: 5%; right: 5%; top: 22%; bottom: 13%; display: grid; grid-template-columns: 1fr calc(var(--u) * 6) 1fr; gap: calc(var(--u) * 34); align-items: stretch; }
+.scols { position: absolute; left: 5%; right: 5%; top: 21%; bottom: 20%; display: grid; grid-template-columns: 1fr calc(var(--u) * 6) 1fr; gap: calc(var(--u) * 34); align-items: stretch; }
 .sdiv { background: linear-gradient(180deg, transparent, #ffd23f, transparent); transform-origin: 50% 0; }
 .scard { padding: calc(var(--u) * 38) calc(var(--u) * 36); border-radius: calc(var(--u) * 22); background: rgba(18,32,52,.9);
   border: calc(var(--u) * 3) solid rgba(79,209,197,.45); display: flex; flex-direction: column; justify-content: flex-start; opacity: 0; }
@@ -310,7 +316,7 @@ def _markup(kind: str, k: int, v: dict) -> str:
         for idx, st in enumerate(steps):
             hot = " hot" if st.get("hot") else ""
             parts.append(
-                f'<div class="fnode{hot}"><div><div class="fnum">STEP {idx + 1:02d}</div>'
+                f'<div class="fnode{hot}"><div><div class="fnum">{_step_no(idx)}</div>'
                 f'<div class="fstage">{_esc(st.get("stage", ""))}</div>'
                 f'<div class="fdet">{_esc(st.get("detail", ""))}</div></div>'
                 + (f'<div class="fmet">{_esc(st.get("metric", ""))}</div>' if st.get("metric") else "") + "</div>"
@@ -752,7 +758,7 @@ def render_still_preview(spec: dict, out_png: Path, width: int = 1280, height: i
                                     fill=(46, 16, 24, 240) if hot else (16, 28, 46, 235),
                                     outline=(255, 77, 90, 255) if hot else (110, 160, 220, 120), width=max(2, int(3 * u)))
                 pad = int(20 * u)
-                d.text((cx0 + pad, cy0 + pad), f"STEP {idx + 1:02d}", font=f_num, fill=(255, 210, 63, 255) if hot else (79, 209, 197, 255))
+                d.text((cx0 + pad, cy0 + pad), _step_no(idx), font=f_num, fill=(255, 210, 63, 255) if hot else (79, 209, 197, 255))
                 yy = cy0 + int(58 * u)
                 for ln in _wrap_text(d, st.get("stage") or "", f_st, card_w - 2 * pad, 2):
                     d.text((cx0 + pad, yy), ln, font=f_st, fill=(255, 255, 255, 255))
@@ -771,13 +777,13 @@ def render_still_preview(spec: dict, out_png: Path, width: int = 1280, height: i
         elif kind == "split_compare":
             t_txt = str(v.get("title") or "")[:55]
             d.text(((width - d.textlength(t_txt, font=f_title)) / 2, int(height * 0.065)), t_txt, font=f_title, fill=(255, 255, 255, 255))
-            d.rectangle((width // 2 - int(3 * u), int(height * 0.22), width // 2 + int(3 * u), int(height * 0.86)), fill=(255, 210, 63, 220))
+            d.rectangle((width // 2 - int(3 * u), int(height * 0.22), width // 2 + int(3 * u), int(height * 0.80)), fill=(255, 210, 63, 220))
             f_h, f_m, f_p = _pil_font(lang, 34 * u, True), _pil_font(lang, 64 * u, True), _pil_font(lang, 26 * u, False)
             for side, x0, x1, default_warn in ((v.get("left") or {}, int(width * 0.05), width // 2 - int(28 * u), False),
                                                (v.get("right") or {}, width // 2 + int(28 * u), int(width * 0.95), True)):
                 warn = (str(side.get("tone")) == "warn") if side.get("tone") else default_warn
                 accent = (255, 77, 90, 255) if warn else (79, 209, 197, 255)
-                d.rounded_rectangle((x0, int(height * 0.22), x1, int(height * 0.86)), radius=int(20 * u),
+                d.rounded_rectangle((x0, int(height * 0.22), x1, int(height * 0.80)), radius=int(20 * u),
                                     fill=(44, 16, 24, 235) if warn else (18, 32, 52, 235), outline=accent, width=max(2, int(3 * u)))
                 px = x0 + int(34 * u)
                 d.text((px, int(height * 0.26)), str(side.get("heading") or "")[:30], font=f_h, fill=accent)
