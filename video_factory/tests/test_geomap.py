@@ -88,3 +88,34 @@ class Geomap(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GraphicsHere(unittest.TestCase):
+    def test_maps_in_one_render_the_rest_one_by_one_and_a_failure_never_raises(self):
+        import tempfile
+        from pathlib import Path
+
+        from app import jobs
+        from app.pipeline import motion
+
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            files = {i: t / f"{i}.png" for i in range(3)}
+            scenes = [{"graphic": {"kind": "map_route_full"}}, {"graphic": {"kind": "chart_bar"}}, {"graphic": {"kind": "map_route_full"}}]
+
+            def stills(specs, outs, *a, **k):
+                for o in outs:
+                    o.write_bytes(b"x")
+                return len(outs)
+
+            drawn = []
+            with mock.patch.object(jobs, "scene_files", side_effect=lambda v, i: (None, files[i])), \
+                    mock.patch.object(jobs, "project_dir", return_value=t), \
+                    mock.patch.object(geomap, "ready", return_value=True), \
+                    mock.patch.object(geomap, "stills", side_effect=stills) as st, \
+                    mock.patch.object(motion, "render_still_preview", side_effect=lambda g, out, *a: (drawn.append(g["kind"]), out.write_bytes(b"x"))):
+                jobs.graphics_here(1, scenes, [0, 1, 2], 1920, 1080, "ja", lambda m: None)
+            self.assertEqual(len(st.call_args[0][0]), 2)
+            self.assertEqual(drawn, ["chart_bar"])
+            with mock.patch.object(jobs, "scene_files", side_effect=RuntimeError("disk")):
+                jobs.graphics_here(1, scenes, [0], 1920, 1080, "ja", lambda m: None)   # said, not raised

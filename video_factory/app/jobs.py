@@ -450,6 +450,31 @@ def written_in_full(prompt: str) -> bool:
     return len(images.positive(prompt or "").split()) >= OWN_WORDS
 
 
+def graphics_here(vid: int, scenes: list[dict], idx: list[int], w: int, h: int, lang: str, log) -> None:
+    """The maps and charts of these scenes drawn by code on this machine: the maps in a few renders (geomap.py), the
+    rest one by one. A failure leaves the scene without its picture (it is said, never raised: the GPU's part goes on)."""
+    from .pipeline import motion
+
+    try:
+        maps = [i for i in idx if scenes[i]["graphic"].get("kind") == "map_route_full"]
+        if maps:
+            from .pipeline import geomap
+
+            try:
+                if geomap.ready():
+                    geomap.stills([scenes[i]["graphic"] for i in maps], [scene_files(vid, i)[1] for i in maps], w, h, lang,
+                                  project_dir(vid) / "motion" / "geostills", log)
+            except Exception as e:  # noqa: BLE001 - one by one below
+                log(f"Bản đồ: chưa dựng cả loạt được ({str(e)[:160]}).")
+        for i in idx:
+            if not scene_files(vid, i)[1].exists():
+                motion.render_still_preview(scenes[i]["graphic"], scene_files(vid, i)[1], w, h, lang, log)
+        if idx:
+            log(f"Bản đồ/biểu đồ: dựng xong {sum(scene_files(vid, i)[1].exists() for i in idx)}/{len(idx)} trên máy này.")
+    except Exception as e:  # noqa: BLE001
+        log(f"Bản đồ/biểu đồ: lỗi khi dựng ({str(e)[:160]}).")
+
+
 def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None, place_look: str = "", era: bool = True, people: bool = True,
                  named: bool = False, body: bool = True, compiled: bool = False, hour: str | None = None,
                  own_words: bool = False) -> str:
@@ -4508,15 +4533,16 @@ def _run_pipeline(vid: int) -> None:
                    lambda i: scene_files(vid, i)[1], lambda i: scene_files(vid, i)[0],
                    lambda sc_, said, anyone: _full_prompt(cfg, said, sb, place_look=sets.place_look(sb, sc_), people=anyone),
                    log, check_cancel=lambda: _check(vid), save=lambda: save_storyboard(vid, sb))
-    if cfg.get("explainer_graphics"):
-        from .pipeline import motion
-
-        for i, sc in enumerate(scenes):
-            if sc.get("graphic") and not scene_files(vid, i)[1].exists():
-                motion.render_still_preview(sc["graphic"], scene_files(vid, i)[1], w, h, cfg.get("language") or "en", log)
+    # the maps and charts are drawn by code on this machine WHILE the GPU draws the pictures, never before them: a rented
+    # card waited 5-10 minutes for 94 maps drawn one by one (2026-12-19)
+    gfx = [i for i, sc in enumerate(scenes) if sc.get("graphic") and not scene_files(vid, i)[1].exists()] if cfg.get("explainer_graphics") else []
+    gfx_run = threading.Thread(target=graphics_here, args=(vid, scenes, gfx, w, h, cfg.get("language") or "en", log), daemon=True,
+                               name=f"graphics-{vid}") if gfx else None
+    if gfx_run:
+        gfx_run.start()
     # followers are cut from their master's picture (_reuse_sync), never drawn here
     _reuse_sync(vid, scenes, grp, log)
-    todo = [] if flowdraw.manual_ext(cfg) else [i for i in range(n) if not scene_files(vid, i)[1].exists() and i not in follows]
+    todo = [] if flowdraw.manual_ext(cfg) else [i for i in range(n) if not scene_files(vid, i)[1].exists() and i not in follows and i not in gfx]
     if qa and todo and cfg.get("brief_review", True) is not False:
         # every picture's words read against the story before any is drawn (preflight.py): a fault found here is a
         # picture not drawn twice (the owner, Tập 4: 7 $ of a rented GPU spent on pictures drawn again and again)
@@ -4568,6 +4594,8 @@ def _run_pipeline(vid: int) -> None:
         if scene_files(vid, i)[1].exists():
             hold_image(i)
             log(f"Cảnh {i + 1}: vẽ lại một lần vẫn sai số người/tỉ lệ người ({bad[:140]}) - giữ ảnh, đánh dấu chờ bạn xem.")
+    if gfx_run:   # the GPU's part is done: the maps' too, before anything counts the pictures
+        gfx_run.join()
     if batched and any(not scene_files(vid, i)[1].exists() for i in range(n)):
         _pictures_gate(vid, ch, sb, log)   # this batch; approved as it is: on to the next one (notes: Again redraws them)
         return run_pipeline(vid)
@@ -6911,19 +6939,7 @@ def _pic_prep(vid: int, log) -> None:
                 todo = [i for i, sc in enumerate(scenes) if sc.get("graphic") and not scene_files(vid, i)[1].exists()]
                 if todo:
                     log(f"Lô ảnh: dựng {len(todo)} bản đồ/biểu đồ trên máy này trước khi thuê GPU.")
-                maps = [i for i in todo if scenes[i]["graphic"].get("kind") == "map_route_full"]
-                if maps:   # the exact maps, all in one render (geomap.py)
-                    from .pipeline import geomap
-
-                    try:
-                        if geomap.ready():
-                            geomap.stills([scenes[i]["graphic"] for i in maps], [scene_files(vid, i)[1] for i in maps], w, h,
-                                          cfg.get("language") or "en", project_dir(vid) / "motion" / "geostills", log)
-                    except Exception as e:  # noqa: BLE001 - one by one below
-                        log(f"Bản đồ: chưa dựng cả loạt được ({str(e)[:160]}).")
-                    todo = [i for i in todo if not scene_files(vid, i)[1].exists()]
-                for i in todo:
-                    motion.render_still_preview(scenes[i]["graphic"], scene_files(vid, i)[1], w, h, cfg.get("language") or "en", log)
+                graphics_here(vid, scenes, todo, w, h, cfg.get("language") or "en", log)
         except Exception as e:  # noqa: BLE001
             err.append(e)
 
