@@ -21,6 +21,11 @@ Kinds (spec as gpu_remote sends it to the rented GPU, plus two of the peers' own
   music   {"prompt", "mood", "seconds", "seed", "stretches"}                  -> file music.mp3
   talk    {"items": [{name, image: {blob, ext}, audio: {blob, ext}, face, preset, seed}]}  -> files <name> (mp4):
           a speaking clip on a drawn picture, LivePortrait + JoyVASA (engine_workers/talk_worker.py, app/rig.py)
+  cmd     {"script", "shell": powershell|python|cmd, "folder", "timeout", "files": [{name, blob, ext}], "fetch": [path]}
+          a command run in tools/peercmd/<folder> (kept between jobs: venvs and models stay), only on a machine that
+          takes commands ("Nhận lệnh từ máy khác"): installing and trying a model no job above knows (the owner,
+          2026-12-19, after the 4090's own AI could not sign in). Its output goes to out/log.txt as it runs (fetch it
+          while it runs); `fetch` (paths in the folder) are copied to out/ at the end -> result {"code", "tail"}
 """
 from __future__ import annotations
 
@@ -37,7 +42,9 @@ from pathlib import Path
 from . import config
 
 VERSION = 1          # what peers.card() says ("jobs"): an older app has no job API at all
-KINDS = ("tts", "sfx", "listen", "music", "talk")
+KINDS = ("tts", "sfx", "listen", "music", "talk", "cmd")
+SHELLS = ("powershell", "python", "cmd")
+CMD_MAX_S = 6 * 3600
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
 EXT_RE = re.compile(r"^\.[A-Za-z0-9]{1,8}$")
@@ -161,7 +168,86 @@ def plan(kind: str, spec: dict) -> int:
             _name(it.get("name"))
         _need([it.get("image") for it in items] + [it.get("audio") for it in items])
         return len(items)
+    if kind == "cmd":
+        if not config.get("peer_commands"):
+            raise Refused("Máy này đang tắt nhận lệnh từ máy khác.")
+        if not str(spec.get("script") or "").strip() or spec.get("shell", "powershell") not in SHELLS:
+            raise JobError("cmd needs a script and a shell (powershell, python or cmd)")
+        if not NAME_RE.match(str(spec.get("folder") or "work")):
+            raise JobError("bad folder")
+        for f in spec.get("files") or []:
+            _name(f.get("name"))
+        for f in spec.get("fetch") or []:
+            _rel(f)
+        _need(spec.get("files") or [])
+        return 1
     raise KeyError(kind)
+
+
+def _rel(path) -> str:
+    """A path inside the command's folder (no drive, no ..)."""
+    p = str(path or "").replace("\\", "/").strip("/")
+    if not p or ":" in p or any(part in ("", ".", "..") for part in p.split("/")):
+        raise JobError(f"bad path {path!r}")
+    return p
+
+
+def _python() -> str:
+    """The app's own Python (python.exe beside a pythonw), else the one on PATH."""
+    import sys
+
+    if not getattr(sys, "frozen", False):
+        exe = Path(sys.executable)
+        con = exe.with_name("python.exe" if exe.suffix.lower() == ".exe" else "python")
+        return str(con if con.exists() else exe)
+    return shutil.which("python") or "python"
+
+
+def cmd_root() -> Path:
+    return config.DATA.parent / "tools" / "peercmd"
+
+
+def _run_cmd(spec: dict, work: Path, out: Path, progress) -> dict:
+    import subprocess
+
+    if not config.get("peer_commands"):   # turned off after it was queued
+        raise RuntimeError("Máy này đang tắt nhận lệnh từ máy khác.")
+    home = cmd_root() / str(spec.get("folder") or "work")
+    home.mkdir(parents=True, exist_ok=True)
+    for f in spec.get("files") or []:
+        shutil.copyfile(_blob(f, work), home / _name(f["name"]))
+    shell = spec.get("shell") or "powershell"
+    ext = {"powershell": ".ps1", "python": ".py", "cmd": ".cmd"}[shell]
+    sf = work / ("job" + ext)
+    sf.write_text(str(spec["script"]), encoding="utf-8-sig" if shell == "powershell" else "utf-8")
+    argv = {"powershell": ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(sf)],
+            "python": [_python(), "-u", str(sf)], "cmd": ["cmd", "/c", str(sf)]}[shell]
+    out.mkdir(parents=True, exist_ok=True)
+    timeout = max(10.0, min(float(spec.get("timeout") or 3600), CMD_MAX_S))
+    tail: list[str] = []
+    with open(out / "log.txt", "w", encoding="utf-8") as lf:
+        proc = subprocess.Popen(argv, cwd=str(home), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, encoding="utf-8", errors="replace", env={**__import__("os").environ, "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"},
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        end = time.time() + timeout
+        reader = threading.Thread(target=lambda: [(lf.write(line), lf.flush(), tail.append(line.rstrip())) for line in proc.stdout], daemon=True)
+        reader.start()
+        try:
+            while proc.poll() is None:
+                progress(0)   # raises when the borrower dropped the job
+                if time.time() > end:
+                    raise RuntimeError(f"lệnh chạy quá {timeout / 60:.0f} phút")
+                time.sleep(1)
+        except BaseException:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True) if __import__("os").name == "nt" else proc.kill()
+            proc.wait()
+            raise
+        reader.join(timeout=10)
+    for f in spec.get("fetch") or []:
+        src = home / _rel(f)
+        if src.is_file():
+            shutil.copyfile(src, out / _rel(f).replace("/", "__"))
+    return {"code": proc.returncode, "tail": tail[-200:]}
 
 
 def _free_card() -> None:
@@ -280,7 +366,7 @@ def _run_talk(spec: dict, work: Path, out: Path, progress) -> dict:
     return {"files": made}
 
 
-RUNNERS = {"tts": _run_tts, "sfx": _run_sfx, "listen": _run_listen, "music": _run_music, "talk": _run_talk}
+RUNNERS = {"tts": _run_tts, "sfx": _run_sfx, "listen": _run_listen, "music": _run_music, "talk": _run_talk, "cmd": _run_cmd}
 
 
 class Store:
@@ -573,3 +659,38 @@ def preflight(name: str, step: str, cfg: dict) -> list[str]:
         probs = [f"máy {p['name']} không trả lời lúc kiểm tra ({str(e)[:120]})"]
     _PRE[key] = (time.time(), probs)
     return probs
+
+
+def command(name: str, script: str, *, shell: str = "powershell", folder: str = "work", files: list[Path] | None = None,
+            fetch: list[str] | None = None, into: Path | None = None, timeout: float = 3600, log=None) -> dict:
+    """Run `script` on the machine `name` around (its "cmd" job, app/peerjob.py): returns {"code", "tail"}; the files
+    in `fetch` are downloaded into `into`. `log` gets the new lines of its output as it runs."""
+    b = box(name, "")
+    spec = {"script": script, "shell": shell, "folder": folder, "timeout": timeout,
+            "files": [{**b.blob(Path(f)), "name": Path(f).name} for f in files or []], "fetch": list(fetch or [])}
+    jid = b.submit("cmd", spec)
+    seen = 0
+
+    def show(j: dict) -> None:
+        nonlocal seen
+        if not log or "log.txt" not in (j.get("files") or []):
+            return
+        try:
+            tmp = Path(__import__("tempfile").gettempdir()) / f"peercmd_{jid}.txt"
+            lines = b.fetch(jid, "log.txt", tmp).read_text(encoding="utf-8", errors="replace").splitlines()
+        except Exception:  # noqa: BLE001
+            return
+        for line in lines[seen:]:
+            log(line)
+        seen = len(lines)
+
+    j = b.wait(jid, show, timeout=timeout + 600)
+    show(j)
+    if into is not None:
+        Path(into).mkdir(parents=True, exist_ok=True)
+        for f in fetch or []:
+            nm = _rel(f).replace("/", "__")
+            if nm in (j.get("files") or []):
+                b.fetch(jid, nm, Path(into) / nm)
+    b.drop(jid)
+    return dict(j.get("result") or {})
