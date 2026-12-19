@@ -11,7 +11,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 
-from . import cast, config, db, flowdraw, jobs, sets, ytprofile
+from . import cast, config, db, flowdraw, jobs, peer_studio, sets, ytprofile
 from .pipeline import facebook, vietsub
 
 router = APIRouter()
@@ -42,6 +42,7 @@ def channel_platforms(ch: dict) -> list[dict]:
     cfg = ch.get("config") or {}
     saved = cfg.get("platforms") if isinstance(cfg.get("platforms"), dict) else {}
     fb = facebook.info(cid)
+    yt_data = ytprofile.load(cid) or {}
     out = []
     for meta in PLATFORMS:
         pid = meta["id"]
@@ -61,14 +62,17 @@ def channel_platforms(ch: dict) -> list[dict]:
             handle = str(entry.get("handle") or "").strip()
             url = str(entry.get("url") or "").strip()
             connected = bool(enabled and (handle or url or entry.get("rss_url")))
+        art_meta = peer_studio.platform_art_info(cid, pid, url=url, ch=ch, fb_info=fb, yt_data=yt_data)
         out.append({
             **meta,
+            **art_meta,
             "connected": connected,
             "enabled": enabled,
             "handle": handle,
             "url": url,
             "mode": str(entry.get("mode") or meta["modes"][0]),
             "notes": str(entry.get("notes") or ""),
+            "suggest": entry.get("suggest") if isinstance(entry.get("suggest"), dict) else None,
         })
     return out
 
@@ -99,12 +103,14 @@ def save_channel_platforms(cid: int, body: dict):
     for pid, val in raw.items():
         if pid not in PLATFORM_IDS or not isinstance(val, dict):
             continue
+        prev_entry = cur.get(pid) if isinstance(cur.get(pid), dict) else {}
         cur[pid] = {
+            **prev_entry,
             "enabled": bool(val.get("enabled")),
             "handle": str(val.get("handle") or "").strip()[:120],
             "url": str(val.get("url") or "").strip()[:300],
             "mode": str(val.get("mode") or "").strip()[:40],
-            "notes": str(val.get("notes") or "").strip()[:240],
+            "notes": str(val["notes"] if "notes" in val else prev_entry.get("notes") or "").strip()[:240],   # ("" clears them)
         }
         if pid == "facebook" and "enabled" in val:
             cfg["fb_publish"] = bool(val["enabled"])
@@ -152,15 +158,35 @@ def opportunity_of(ch: dict, videos: list[dict] | None = None) -> dict:
     if cfg.get("format") == "short":
         rpm_pts = max(6, rpm_pts - 8)
 
-    # 2. Growth & Traction Momentum (0-30)
-    total_views = int(yt.get("views") or 0)
+    # 2. Growth & Traction Momentum (0-30) + Full YouTube & Facebook Social Metrics
+    yt_views = int(yt.get("views") or 0)
     items = yt.get("items") or []
-    if not total_views:
-        total_views = sum(int((v.get("meta") or {}).get("stats", {}).get("viewCount") or 0) for v in vids)
+    if not yt_views:
+        yt_views = sum(int((v.get("meta") or {}).get("stats", {}).get("viewCount") or 0) for v in vids)
+    yt_likes = (
+        sum(int(i.get("likes") or 0) for i in items)
+        if items
+        else int(yt.get("likes") or sum(int((v.get("meta") or {}).get("stats", {}).get("likeCount") or 0) for v in vids))
+    )
+    yt_comments = (
+        sum(int(i.get("comments") or 0) for i in items)
+        if items
+        else int(yt.get("comments") or sum(int((v.get("meta") or {}).get("stats", {}).get("commentCount") or 0) for v in vids))
+    )
+    fb_vids = [v for v in vids if isinstance((v.get("meta") or {}).get("fb"), dict)]
+    fb_views = sum(int(((v["meta"]["fb"].get("stats") or {}).get("views") or v["meta"]["fb"].get("views") or 0)) for v in fb_vids)
+    fb_likes = sum(int(((v["meta"]["fb"].get("stats") or {}).get("likes") or 0)) for v in fb_vids)
+    fb_comments = sum(int(((v["meta"]["fb"].get("stats") or {}).get("comments") or 0)) for v in fb_vids)
+
+    total_views = yt_views + fb_views
+    tot_likes = yt_likes + fb_likes
+    tot_comments = yt_comments + fb_comments
     today_gain = int(gains.get("today") or 0)
     month_gain = int(gains.get("month") or 0)
+    subs = int(yt["subs"]) if yt.get("subs") is not None else None
+    subs_today = int(gains["subs_today"]) if gains.get("subs_today") is not None else None
     pub_count = len(items) or sum(1 for v in vids if v.get("status") == "published")
-    avg_views = (total_views / pub_count) if pub_count else 0.0
+    avg_views = (yt_views / pub_count) if pub_count else 0.0
     momentum_pts = 0
     if today_gain >= 500 or month_gain >= 15000:
         momentum_pts += 16
@@ -178,9 +204,7 @@ def opportunity_of(ch: dict, videos: list[dict] | None = None) -> dict:
         momentum_pts += 8  # Fresh well-defined channel ready to launch
 
     # Engagement bonus
-    tot_likes = sum(int(i.get("likes") or 0) for i in items)
-    tot_comments = sum(int(i.get("comments") or 0) for i in items)
-    eng_rate = ((tot_likes + tot_comments * 4) / max(1, total_views)) if items and total_views else 0.0
+    eng_rate = ((tot_likes + tot_comments * 4) / max(1, total_views)) if total_views else 0.0
     if eng_rate >= 0.04:
         momentum_pts = min(30, momentum_pts + 4)
 
@@ -242,19 +266,33 @@ def opportunity_of(ch: dict, videos: list[dict] | None = None) -> dict:
     else:
         next_action = "Đang sản xuất ổn định"
 
+    avatar_url = next((p.get("avatar_url") for p in plats if p.get("avatar_url")), "")
     return {
         "channel_id": cid,
         "name": ch["name"],
         "language": lang,
         "content_type": cfg.get("content_type") or "facts",
         "format": cfg.get("format") or "long",
+        "avatar_url": avatar_url,
         "score": score,
         "tier": tier,
         "parts": {"rpm": rpm_pts, "momentum": momentum_pts, "strategy": strat_pts, "health": health_pts},
+        "subs": subs,
+        "subs_text": str(yt.get("subs_text") or ""),
+        "subs_today": subs_today,
         "views": total_views,
+        "yt_views": yt_views,
+        "fb_views": fb_views,
         "today_views": today_gain,
         "month_views": month_gain,
         "avg_views": int(round(avg_views)),
+        "likes": tot_likes,
+        "yt_likes": yt_likes,
+        "fb_likes": fb_likes,
+        "comments": tot_comments,
+        "yt_comments": yt_comments,
+        "fb_comments": fb_comments,
+        "fb_videos": len(fb_vids),
         "videos": len(vids),
         "waiting": waiting,
         "running": running,
@@ -888,3 +926,160 @@ async def ext_upload_result(
         return {"ok": True, "saved": str(target)}
 
     raise HTTPException(400, "kind phải là cast | scene | clip | thumbnail.")
+
+
+# ------------------------------------------------------------------ 5. Peer GPU Lease & Prompt Studio (/api/studio/peers/*)
+@router.get("/api/studio/peers/catalog")
+def studio_peer_catalog():
+    return {
+        "workflows": peer_studio._workflow_entries(),
+        "styles": peer_studio.PROMPT_STYLES,
+        "aspects": peer_studio.ASPECT_PRESETS,
+        "leases": peer_studio.list_leases(),
+    }
+
+
+@router.get("/api/studio/peers/leases")
+def studio_peer_leases():
+    return {"leases": peer_studio.list_leases()}
+
+
+@router.post("/api/studio/peers/borrow")
+def studio_peer_borrow(body: dict):
+    try:
+        lease = peer_studio.borrow_peer(str(body.get("url") or body.get("name") or ""), float(body.get("hours") or 2.0))
+        return {"ok": True, "lease": lease, "leases": peer_studio.list_leases()}
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+
+
+@router.post("/api/studio/peers/release")
+def studio_peer_release(body: dict):
+    res = peer_studio.return_peer(str(body.get("url") or body.get("name") or ""))
+    return {**res, "leases": peer_studio.list_leases()}
+
+
+@router.get("/api/studio/peers/models")
+def studio_peer_models(url: str = ""):
+    if not url:
+        return peer_studio.probe_comfy_models(str(config.get("comfy_url") or "http://127.0.0.1:8188"))
+    return peer_studio.peer_models(url)
+
+
+@router.post("/api/studio/peers/enhance-prompt")
+def studio_peer_enhance_prompt(body: dict):
+    try:
+        return peer_studio.enhance_prompt(
+            str(body.get("prompt") or ""),
+            style_id=str(body.get("style") or "raw"),
+            cid=int(body.get("cid") or 0),
+        )
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+
+
+@router.get("/api/studio/peers/draws")
+def studio_peer_draws(limit: int = 24):
+    return {"draws": peer_studio.list_peer_draws(limit=max(1, min(80, int(limit or 24))))}
+
+
+@router.post("/api/studio/peers/draw")
+def studio_peer_draw(body: dict):
+    try:
+        return peer_studio.start_peer_draw(body or {})
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+
+
+@router.get("/api/studio/peers/draws/{draw_id}/image")
+def studio_peer_draw_image(draw_id: str, dl: int = 0):
+    from fastapi.responses import FileResponse
+
+    p = peer_studio.draw_image_path(draw_id)
+    if not p:
+        raise HTTPException(404, "Không tìm thấy ảnh này.")
+    return FileResponse(p, filename=f"vf_peer_{draw_id}.png" if dl else None, headers={"Cache-Control": "max-age=3600"})
+
+
+@router.delete("/api/studio/peers/draws/{draw_id}")
+def studio_peer_draw_delete(draw_id: str):
+    return peer_studio.delete_peer_draw(draw_id)
+
+
+# ------------------------------------------------------------------ 6. Platform Branding: AI Suggest & Avatar/Cover Gen
+@router.post("/api/studio/channels/{cid}/platforms/{pid}/suggest")
+def studio_platform_suggest(cid: int, pid: str):
+    if pid not in PLATFORM_IDS:
+        raise HTTPException(404, "Nền tảng không hợp lệ.")
+    meta = next((p for p in PLATFORMS if p["id"] == pid), {})
+    try:
+        sug = peer_studio.ai_suggest_platform(cid, pid, platform_name=meta.get("name", pid))
+        return {"ok": True, "suggest": sug}
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+
+
+@router.post("/api/studio/channels/{cid}/platforms/{pid}/art/generate")
+def studio_platform_art_generate(cid: int, pid: str, body: dict):
+    if pid not in PLATFORM_IDS:
+        raise HTTPException(404, "Nền tảng không hợp lệ.")
+    try:
+        return peer_studio.start_platform_art(cid, pid, body or {})
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+
+
+@router.get("/api/studio/platforms/art/tasks/{tid}")
+def studio_platform_art_task(tid: str):
+    return peer_studio.get_platform_art_task(tid)
+
+
+@router.post("/api/studio/channels/{cid}/platforms/{pid}/art/upload")
+async def studio_platform_art_upload(
+    cid: int,
+    pid: str,
+    kind: str = Form("cover"),
+    apply_all: int = Form(0),
+    push_youtube: int = Form(0),
+    draw_id: str = Form(""),
+    data_url: str = Form(""),
+    file: UploadFile | None = File(None),
+):
+    if pid not in PLATFORM_IDS:
+        raise HTTPException(404, "Nền tảng không hợp lệ.")
+    raw = b""
+    if file is not None:
+        raw = await file.read(peer_studio.MAX_UPLOAD + 1)
+        if len(raw) > peer_studio.MAX_UPLOAD:
+            raise HTTPException(400, "Ảnh quá lớn (tối đa 20 MB).")
+    elif draw_id:
+        dp = peer_studio.draw_image_path(draw_id)
+        if dp:
+            raw = dp.read_bytes()
+    elif data_url:
+        raw = _decode_data_url(data_url)
+    if not raw:
+        raise HTTPException(400, "Chưa có dữ liệu ảnh để lưu.")
+    try:
+        res = peer_studio.save_platform_art_bytes(
+            cid=cid,
+            pid=pid,
+            kind=kind,
+            raw_bytes=raw,
+            apply_all=bool(apply_all),
+            push_youtube=bool(push_youtube),
+        )
+        return {**res, "platforms": channel_platforms(db.get_channel(cid))}
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+
+
+@router.post("/api/studio/channels/{cid}/platforms/{pid}/art/sync")
+def studio_platform_art_sync(cid: int, pid: str, body: dict | None = None):
+    if pid not in PLATFORM_IDS:
+        raise HTTPException(404, "Nền tảng không hợp lệ.")
+    try:
+        res = peer_studio.sync_platform_art(cid, pid, url=str((body or {}).get("url") or ""))
+        return {**res, "platforms": channel_platforms(db.get_channel(cid))}
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, str(e)) from None
