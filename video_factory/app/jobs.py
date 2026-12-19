@@ -4087,10 +4087,10 @@ def _run_pipeline(vid: int) -> None:
     beside = (not _ahead_only() and not rig.on(cfg) and not flowdraw.on(cfg)   # (3D cut-outs speak their lines: voices first)
               and any(not scene_files(vid, i)[1].exists() for i in range(n))
               and any(not scene_files(vid, i)[0].exists() for i in range(n)))
-    # Lô ảnh (picbatch.py; owner, 2026-12-19): the videos of a batch wait here, script approved, until all of them
-    # are; then every one is prepared without the GPU and their pictures are drawn back to back on one rental, the
-    # voices, sound and music after
-    if picbatch.member(vid) and not pictures_first(db.get_video(vid)):
+    # Lô (picbatch.py; owner, 2026-12-19): the videos whose pictures a batch draws wait where their pictures begin
+    # (here, before their voices, when the batch does not read them: pictures first; else just after them) until all
+    # of them are there; then every one is prepared without the GPU and their pictures are drawn in turns on one machine
+    if picbatch.pictures_before_voice(vid) and not pictures_first(db.get_video(vid)):
         picbatch.arrive(vid, log, prep=_pic_prep)
         sb = load_storyboard(vid)   # (prepared in another thread: the shared pictures' plan, the maps and charts)
         scenes = sb["scenes"]
@@ -4105,7 +4105,7 @@ def _run_pipeline(vid: int) -> None:
         _voices_beside(vid, cfg, lambda: read_voices(late=True), log) if beside else read_voices()
     elif first:
         defer_voice = False
-        log("Lô ảnh: vẽ ảnh trước, xen kẽ với các video khác của lô; giọng, tiếng động và nhạc làm sau khi cả lô vẽ xong.")
+        log("Lô: vẽ ảnh trước, xen kẽ với các video khác của lô; giọng đọc là bước riêng, làm sau.")
     elif pictures_only(db.get_video(vid)):
         defer_voice = False
         log("Chỉ vẽ ảnh: giọng đọc để sau, không thuê GPU.")
@@ -4115,6 +4115,11 @@ def _run_pipeline(vid: int) -> None:
         defer_voice = False
         _voices_beside(vid, cfg, lambda: read_voices(late=True), log) if beside else read_voices()
 
+    if picbatch.member(vid) and not pictures_first(db.get_video(vid)):   # its voices read: it waits for its batch
+        _join_voices(vid)   # (read beside: finished first, a failure is the video's)
+        picbatch.arrive(vid, log, prep=_pic_prep)
+        sb = load_storyboard(vid)
+        scenes = sb["scenes"]
     if _ahead_only():   # the pictures need the GPU: this video waits for it, first in line
         return _ahead_stop(vid, log, "kịch bản và giọng đọc")
     # 2b. ask the owner for reference images before any image is generated (can be switched off per channel)
@@ -4958,11 +4963,16 @@ def _run_pipeline(vid: int) -> None:
         # 5. sound, then render -------------------------------------------------------
         # The sound effects, the place's air and the music come first and take a while (the music is made on the GPU): a
         # step of its own, so the portal does not say "rendering" for half an hour before the render starts.
-        steps.before(vid, "sound", cfg, log)
-        stage("sound", 0.72)
+        # the sound effects, then the music: steps of their own (owner, 2026-12-19), each on its own machine, each
+        # with a stop before it (a picture batch's audio half holds the videos here, picbatch.audio_arrive)
+        on_sfx = cfg.get("sfx", True) is not False
+        picbatch.audio_arrive(vid, "sfx" if on_sfx else "sound", log)
+        if on_sfx:
+            steps.before(vid, "sfx", cfg, log)
+            stage("sfx", 0.71)
         fps = int(config.get("fps") or 30)
         # the sounds first: a scene whose sound was not found (or not heard well enough to play alone) keeps no silence for it
-        chosen, sure = _sound_effects(proj, scenes, log, bool(cfg.get("sfx_api")), sb) if cfg.get("sfx", True) else ({}, set())
+        chosen, sure = _sound_effects(proj, scenes, log, bool(cfg.get("sfx_api")), sb) if on_sfx else ({}, set())
         full_f = proj / "storyboard.full.json"
         if db.get_video(vid)["meta"].get("trial") and full_f.exists() and cfg.get("sfx", True):
             # a trial of the first scenes (storyboard.json holds those, storyboard.full.json the whole script): the sounds of
@@ -5023,6 +5033,10 @@ def _run_pipeline(vid: int) -> None:
         events = subtitles.build_events(timeline, cfg["language"], cfg["format"], cfg.get("subtitle_style") or "page")
         subtitles.write_ass(events, proj / "subs.ass", cfg, w, h, hook=hook)
         subtitles.write_srt(events, proj / "subs.srt")
+        if on_sfx:   # the music: a step of its own after the sound effects (its own stop, its own machine)
+            picbatch.audio_arrive(vid, "sound", log)
+        steps.before(vid, "sound", cfg, log)
+        stage("sound", 0.73)
         track = _music(vid, proj, cfg, sb, t, log, timeline)
         if cfg.get("sfx", True):
             for i, path in chosen.items():
@@ -6538,7 +6552,7 @@ def resume_now() -> None:
 
 
 STAGE_NAMES = {"script": "viết kịch bản", "voice": "đọc giọng", "refs": "ảnh tham khảo", "images": "vẽ ảnh", "sheets": "duyệt ảnh mẫu", "thumbnail": "làm thumbnail",
-               "sound": "tiếng động và nhạc nền", "render": "dựng video", "check": "kiểm tra file video", "download": "tải video gốc", "transcribe": "nghe lời thoại", "translate": "dịch phụ đề", "burn": "ghép phụ đề"}
+               "sfx": "tiếng động", "sound": "nhạc nền", "render": "dựng video", "check": "kiểm tra file video", "download": "tải video gốc", "transcribe": "nghe lời thoại", "translate": "dịch phụ đề", "burn": "ghép phụ đề"}
 
 
 def _where(vid: int) -> str:
@@ -6732,7 +6746,7 @@ def _batch_turn() -> bool:
 
 # the steps in the order a video meets them, and from which of them each stage on (what is still ahead of it)
 _STEP_ORDER = ["voice", "image", "clip", "image", "music"]
-_STAGE_AT = {"": 0, "research": 0, "script": 0, "voice": 0, "refs": 1, "images": 1, "sheets": 1, "handoff": 2, "clips": 2, "thumbnail": 3, "sound": 4}
+_STAGE_AT = {"": 0, "research": 0, "script": 0, "voice": 0, "refs": 1, "images": 1, "sheets": 1, "handoff": 2, "clips": 2, "thumbnail": 3, "sfx": 4, "sound": 4}
 _STEP_FEATS = {"voice": {"tts", "align"}, "image": {"images"}, "clip": {"clips"}, "music": {"music", "sfx"}}
 
 
@@ -6752,7 +6766,7 @@ def _gpu_wanted() -> bool:
     step still ahead of it, or one waiting whose script is written and that has a rented step."""
     if picbatch.keeps_rental():   # a picture batch keeps its one rented machine until its last video is drawn
         return True
-    if _worker["vid"]:
+    if _worker["vid"] and not picbatch.audio_pending(_worker["vid"]):   # (a batch's sound half not begun: no GPU waits)
         v = db.get_video(_worker["vid"]) or {}
         if (v.get("stage") or "") not in ("", "research", "script") and _rent_ahead(v):
             return True
@@ -6760,7 +6774,8 @@ def _gpu_wanted() -> bool:
         # paused by hand: a waiting video starts no GPU step until the owner resumes (Tập 4, 2026-12-07: the queue paused
         # before the clips to redraw pictures kept the rented 4090 paid and idle; it had to be given back by hand)
         return False
-    return any(x["status"] == "queued" and load_storyboard(x["id"]) and _rent_ahead({**x, "stage": ""}) for x in db.list_videos())
+    return any(x["status"] == "queued" and not picbatch.audio_pending(x["id"]) and load_storyboard(x["id"]) and _rent_ahead({**x, "stage": ""})
+               for x in db.list_videos())
 
 
 _rent_seen = {"at": 0.0}
@@ -6877,22 +6892,27 @@ def _pic_prep(vid: int, log) -> None:
 
 
 def _batch_pictures_stop(vid: int, stepwise: bool) -> None:
-    """A batch video's pictures are drawn: it waits at its voice step (the owner picks its machine then), the batch is
-    told, and the rented machine goes on to the next video of the batch."""
+    """A batch video's pictures are drawn: its run stops here (the batch's other videos still draw). It waits at its
+    next step not let run (its voices when they are not read, else the next step that applies), or is queued again at
+    once for one the batch let run (its run's stop does it: steps.waiting_confirmed)."""
     steps.done(vid, "images")
+    v = db.get_video(vid) or {}
+    ch = db.get_channel(v.get("channel_id") or 0) or {}
+    cfg = ch.get("config") or {}
+    sb = load_storyboard(vid) or {}
+    voiced = all(scene_files(vid, i)[0].exists() for i in range(len(sb.get("scenes") or [])))
     with steps._lock:
         meta = {k: x for k, x in ((db.get_video(vid) or {}).get("meta") or {}).items() if k != "pictures_first"}
-        if stepwise:
-            meta["step_wait"] = {"step": "voice", "at": time.time()}
+        nxt = "voice" if not voiced else next((s for s in steps.ORDER[steps.ORDER.index("images") + 1:]
+                                              if steps.applies(s, cfg, config.load_settings())), "")
+        if stepwise and nxt and not steps.confirmed(meta, nxt):
+            meta["step_wait"] = {"step": nxt, "at": time.time()}
         db.update_video(vid, meta=meta)
-    on = picbatch.goes_on()
-    last = picbatch.drawn(vid)   # the last one drawn: every video of the batch goes on to its voices, sound and music
-    if not on:   # pictures only: the machine is given back, the voices wait for the owner
-        raise (steps.StepStop if stepwise else gates.GateStop)(
-            "Lô ảnh (chỉ vẽ ảnh): đã vẽ xong ảnh. Giọng, tiếng động và nhạc chờ bạn: chọn máy cho bước Giọng rồi bấm Chạy.")
+    picbatch.drawn(vid)
+    goes = stepwise and nxt and steps.confirmed(meta, nxt)
     raise (steps.StepStop if stepwise else gates.GateStop)(
-        "Lô ảnh: đã vẽ xong ảnh của cả lô; giờ tới giọng, tiếng động và nhạc." if last else
-        "Lô ảnh: đã vẽ xong ảnh của video này; chờ các video khác trong lô vẽ xong rồi làm tiếng động và nhạc cả lô.")
+        "Lô: đã vẽ xong ảnh. " + (f"Đi tiếp bước {steps.TITLE[nxt]} khi cả lô vẽ xong." if goes else
+                                   f"Chờ bạn cho chạy bước {steps.TITLE.get(nxt, nxt)}." if nxt else ""))
 
 
 def _pictures_stop(vid: int) -> None:

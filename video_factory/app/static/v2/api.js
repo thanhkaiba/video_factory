@@ -49,7 +49,8 @@ export const STAGE_LABELS = {
   images: "Vẽ ảnh cảnh",
   clips: "Tạo clip AI",
   thumbnail: "Làm thumbnail",
-  sound: "Âm thanh & nhạc nền",
+  sfx: "Tiếng động",
+  sound: "Nhạc nền & trộn âm",
   render: "Dựng video 1080p",
   check: "Kiểm tra file cuối",
 };

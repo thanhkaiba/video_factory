@@ -2208,14 +2208,13 @@ def api_picbatch():
 
 @app.post("/api/picbatch")
 def api_picbatch_create(body: dict):
-    """{"videos": [...], "machine": "rent", "music": [...]}: these videos' pictures are drawn on one machine in turns
-    once all their scripts are approved; then their voices, sound and music; the "music" videos (already drawn) have
-    their music made again on that machine meanwhile (owner, 2026-12-19)."""
+    """{"videos": [...], "machine": "rent" | "local" | "peer:<name>", "steps": ["images", "voice", "sfx", "sound",
+    "render"]}: these videos run the chosen steps together, the GPU ones on that machine taken once (picbatch.py)."""
     from . import picbatch
 
     try:
         return picbatch.create([int(x) for x in body.get("videos") or []], str(body.get("machine") or "rent"),
-                               [int(x) for x in body.get("music") or []], body.get("then", True) is not False)
+                               [str(x) for x in body.get("steps") or ["images"]])
     except ValueError as e:
         _fail(e)
 

@@ -169,10 +169,10 @@ const STATUS = {
   queued: ["Đang chờ", ""], script_review: ["Chờ duyệt kịch bản", "warn"], refs: ["Chờ bạn: ảnh tham khảo", "warn"], music: ["Chờ duyệt nhạc", "warn"], gate: ["Dừng chờ bạn duyệt", "warn"], running: ["Đang làm", "run"], review: ["Chờ duyệt", "warn"], uploading: ["Đang upload", "run"],
   scheduled: ["Đã hẹn giờ", "ok"], published: ["Đã đăng", "ok"], error: ["Lỗi", "bad"], cancelled: ["Đã huỷ", ""],
 };
-const ORDER = ["research", "script", "voice", "frame", "images", "clips", "thumbnail", "sound", "render"];
+const ORDER = ["research", "script", "voice", "frame", "images", "clips", "thumbnail", "sfx", "sound", "render"];
 const VORDER = ["download", "transcribe", "translate", "thumbnail", "render"];  // stages of a Vietsub video
 const orderOf = (v) => (VORDER.includes(v.stage) || v.meta?.source ? VORDER : ORDER);
-const STAGE = { download: "tải video nguồn", transcribe: "nhận dạng lời nói", translate: "dịch phụ đề", research: "AI chọn chủ đề, tìm hiểu hoặc lên dàn ý", script: "viết và duyệt kịch bản", voice: "đọc giọng", frame: "dựng khung (dàn cảnh, kịch bản hình ảnh)", images: "sinh ảnh", sheets: "duyệt ảnh mẫu", clips: "tạo clip AI", thumbnail: "làm thumbnail", sound: "làm tiếng động và nhạc nền", render: "dựng video", check: "kiểm tra file video" };
+const STAGE = { download: "tải video nguồn", transcribe: "nhận dạng lời nói", translate: "dịch phụ đề", research: "AI chọn chủ đề, tìm hiểu hoặc lên dàn ý", script: "viết và duyệt kịch bản", voice: "đọc giọng", frame: "dựng khung (dàn cảnh, kịch bản hình ảnh)", images: "sinh ảnh", sheets: "duyệt ảnh mẫu", clips: "tạo clip AI", thumbnail: "làm thumbnail", sfx: "làm tiếng động", sound: "làm nhạc nền và trộn âm", render: "dựng video", check: "kiểm tra file video" };
 const MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down"];
 // the picture's camera move, shown as an icon (owner, 2026-12-09: the names meant nothing)
 const MOTION_ICON = { zoom_in: "🔍＋", zoom_out: "🔍－", pan_left: "⬅️", pan_right: "➡️", pan_up: "⬆️", pan_down: "⬇️" };
@@ -267,8 +267,8 @@ async function gateSend(id, action) {
 let gateShown = "";
 // The stops before each step (app/steps.py): "Bước tiếp theo" with what the last step made, the machine for the next
 // one (online, engine installed, estimate) and the video's auto switch
-const STEP_TITLE = { topic: "Chủ đề", script: "Kịch bản", voice: "Giọng", frame: "Dựng khung", images: "Ảnh", clips: "Clip", sound: "Tiếng động/Nhạc", render: "Ghép video", thumb: "Thumbnail+Short", publish: "Đăng" };
-const STEP_ART = { frame: "board", thumb: "short" };
+const STEP_TITLE = { topic: "Chủ đề", script: "Kịch bản", voice: "Giọng", frame: "Dựng khung", images: "Ảnh", clips: "Clip", sfx: "Tiếng động", sound: "Nhạc nền", render: "Ghép video", thumb: "Thumbnail+Short", publish: "Đăng" };
+const STEP_ART = { frame: "board", thumb: "short", sfx: "sound" };
 const stepArt = (k) => `/static/art/steps/${STEP_ART[k] || k}.webp`;
 const STEP_STATE = { done: ["xong", "ok"], running: ["đang chạy", "run"], queued: ["chờ lượt", ""], confirmed: ["đã cho chạy", ""], waiting: ["chờ bạn", "warn"], skip: ["không có", ""], todo: ["", ""] };
 const stepWaitKey = (v) => (v.meta?.steps ? `${v.meta.step_wait?.step || ""}:${!!v.meta.steps_auto?.on}` : "");
@@ -286,7 +286,7 @@ const optSub = (o) => {
   if (o.usd != null) bits.push(o.usd ? estUsd(o.usd) : "miễn phí");
   return bits.join(" · ");
 };
-const RAIL_T = { frame: "Khung", sound: "Âm thanh", render: "Ghép", thumb: "Short" };
+const RAIL_T = { frame: "Khung", sfx: "Tiếng động", sound: "Nhạc", render: "Ghép", thumb: "Short" };
 const optLabel = (opts, id) => opts.find((o) => o.id === id)?.label || (id === "rent" ? "GPU thuê" : id === "local" ? "máy này" : String(id || "").replace(/^peer:/, ""));
 // The video's steps (app/steps.py). At a stop the owner first reviews what the step before made, big and in the
 // middle (the topic and why, the script's title, hook and chapters, pictures, the video...), approves it, and only then
@@ -303,7 +303,7 @@ function reviewBody(sm, vid) {
     <div class="rv-facts">${sm.scenes || 0} cảnh${sm.minutes ? ` · ~${sm.minutes} phút` : ""}</div>`;
   if (k === "images" || k === "clips") return `${(sm.pics || []).length ? `<div class="rv-pics">${sm.pics.map((u) => `<img src="${u}" alt="" loading="lazy" decoding="async">`).join("")}</div>` : ""}
     <div class="rv-facts">${k === "clips" ? `${sm.clips || 0} clip` : `${sm.scenes || 0} cảnh`}</div>`;
-  if (k === "voice" || k === "sound") return `<div class="rv-facts">${sm.scenes || 0} cảnh · nghe từng cảnh trước khi duyệt</div>`;
+  if (k === "voice" || k === "sfx" || k === "sound") return `<div class="rv-facts">${sm.scenes || 0} cảnh · nghe từng cảnh trước khi duyệt</div>`;
   if (k === "frame") return `<div class="rv-facts">${sm.scenes || 0} cảnh · ${sm.places || 0} bối cảnh</div>`;
   if (k === "render") return sm.video ? `<video class="rv-video" src="${sm.video}" controls preload="metadata" playsinline></video>` : "";
   if (k === "thumb") return `${sm.thumb ? `<img class="rv-thumb" src="${sm.thumb}" alt="Ảnh bìa">` : ""}${sm.short ? `<video class="rv-short" src="${sm.short}" controls preload="none" playsinline></video>` : ""}`;
@@ -347,7 +347,7 @@ function stepsPanel(s, v) {
     hero = `<div class="sp-kicker">Duyệt</div><div class="sp-title">${esc(prev.title)}</div>`;
     body = `<div class="rv-box">${reviewBody(prev.summary || { step: prev.step }, v?.id)}</div>
       <div class="rv-acts"><button class="btn primary sp-go" id="st-ok" data-step="${esc(prev.step)}">Duyệt ${esc(prev.title)}</button>
-      ${rv.href ? `<a class="btn sp-more" href="${rv.href}">${prev.step === "voice" || prev.step === "sound" ? "Nghe" : "Xem"} từng cảnh ›</a>` : ""}</div>
+      ${rv.href ? `<a class="btn sp-more" href="${rv.href}">${["voice", "sfx", "sound"].includes(prev.step) ? "Nghe" : "Xem"} từng cảnh ›</a>` : ""}</div>
       ${prev.marks ? `<div class="sp-warn">${prev.marks} cảnh bạn đánh dấu sẽ được làm lại trước.</div>` : ""}`;
   } else if (w) {
     hero = `<div class="sp-kicker">${prev.step ? `✓ Đã duyệt ${esc(prev.title)} · ` : ""}Bước tiếp</div><div class="sp-title">${esc(w.title)}</div>`;

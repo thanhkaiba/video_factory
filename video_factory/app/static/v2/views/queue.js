@@ -41,7 +41,7 @@ export function renderQueue(root, nav) {
         <div class="muted">Tách rõ việc cần bạn duyệt, video đang chạy, chờ lượt và lịch hẹn giờ.</div>
       </div>
       <div class="row">
-        <button class="btn small primary" id="q-batch-btn" title="Chọn nhiều video, chọn một máy: vẽ ảnh xen kẽ, xong cả lô thì làm tiếng động và nhạc">🖼 Vẽ ảnh nhiều video</button>
+        <button class="btn small primary" id="q-batch-btn" title="Chọn nhiều video, chọn bước và máy: chạy cả lô một lần">🖼 Chạy theo lô</button>
         <button class="btn small" id="q-refresh">↻ Làm mới</button>
       </div>
     </div>
@@ -119,64 +119,78 @@ export function renderQueue(root, nav) {
   $("#q-refresh", root).onclick = () => runAction(async () => { await refreshLive(); draw(); }, "Đã cập nhật hàng đợi.");
 }
 
-/* Lô ảnh (app/picbatch.py; owner, 2026-12-19): several videos of the queue, one machine; their pictures drawn in
-   turns (one picture of each video, then the next round); once all are drawn, each video's voices, sound and music,
-   then its film. A video still writing its script joins when it gets there. */
-const BATCH_STATE = { waiting: "Chờ đủ video tới bước ảnh", preparing: "Đang chuẩn bị (chưa thuê máy)", drawing: "Đang vẽ xen kẽ", done: "Đã vẽ xong, đang làm giọng/tiếng động/nhạc", cancelled: "Đã huỷ" };
+/* Lô (app/picbatch.py; owner, 2026-12-19): several videos of the queue, the steps to run for all of them (Ảnh,
+   Giọng, Tiếng động, Nhạc nền, Dựng phim) and one machine for the GPU ones. Pictures are drawn in turns (one picture
+   of each video, then the next round); the sound effects and music run one video after the other once every video is
+   there; a rented machine is taken once and never waits for a voice. */
+const BATCH_STATE = { waiting: "Chờ đủ video tới bước ảnh", preparing: "Đang chuẩn bị (chưa dùng máy)", drawing: "Đang vẽ xen kẽ", done: "Đã vẽ xong ảnh", none: "", cancelled: "Đã huỷ" };
+const AUDIO_STATE = { waiting: "Chờ đủ video tới bước tiếng động/nhạc", running: "Đang làm tiếng động/nhạc lần lượt", cancelled: "Đã huỷ", none: "" };
+const STEP_KEYS = ["images", "voice", "sfx", "sound", "render"];
+const STEP_NAMES = { images: "Ảnh", voice: "Giọng", sfx: "Tiếng động", sound: "Nhạc nền", render: "Dựng phim" };
 const machineName = (m) => (m === "rent" ? "GPU thuê" : m === "local" ? "Máy này" : String(m || "").replace(/^peer:/, ""));
-
-function batchWhen(c) {
-  if (c.ready) return ["Sẵn sàng vẽ", "ok"];
-  if (c.status === "script_review") return ["Chờ bạn duyệt kịch bản", "warn"];
-  return ["Chưa tới bước ảnh: tới nơi thì vào lô", "info"];
-}
+const batchSteps = new Set(["images"]);
 
 async function drawBatch(p) {
   p.innerHTML = '<div class="tiny">Đang tải…</div>';
   let b = {}, peers = null;
   try { b = await api("/api/picbatch"); } catch { b = {}; }
-  if (["waiting", "preparing", "drawing"].includes(b.state)) {
-    p.innerHTML = `<div class="between"><h3 style="margin:0">Lô ảnh · ${esc(BATCH_STATE[b.state] || b.state)}</h3>
+  if (b.active) {
+    const a = b.audio || {};
+    const st = [BATCH_STATE[b.state], AUDIO_STATE[a.state]].filter(Boolean).join(" · ");
+    p.innerHTML = `<div class="between"><h3 style="margin:0">Lô · ${esc(st)}</h3>
         <div class="row"><button class="btn small" id="qb-reload">↻</button><button class="btn small danger" id="qb-cancel">Huỷ lô</button></div></div>
-      <div class="tiny" style="margin:6px 0">Máy vẽ: <b>${esc(machineName(b.machine))}</b> · vẽ xen kẽ từng ảnh; ${b.then === false ? "chỉ vẽ ảnh, xong trả máy." : "vẽ xong cả lô thì làm giọng, tiếng động, nhạc."}</div>
-      ${(b.rows || []).map((r) => `<div class="between" style="padding:4px 0;border-top:1px solid var(--line, #2a2f3a)"><span>#${r.id} ${esc(String(r.title).slice(0, 70))}</span>
-        <span class="badge ${r.drawn ? "ok" : r.arrived ? "info" : "warn"}">${r.drawn ? "Đã vẽ xong" : b.state === "drawing" ? "Trong lô" : r.arrived ? "Đã tới bước ảnh" : "Chưa tới bước ảnh"}</span></div>`).join("")}
-      ${(b.music_rows || []).map((r) => `<div class="between" style="padding:4px 0;border-top:1px solid var(--line, #2a2f3a)"><span>#${r.id} ${esc(String(r.title).slice(0, 70))}</span><span class="badge">Làm lại nhạc sau lô</span></div>`).join("")}`;
+      <div class="tiny" style="margin:6px 0">Máy: <b>${esc(machineName(b.machine))}</b> · bước: ${(b.steps || []).map((k) => esc(STEP_NAMES[k] || k)).join(", ")}</div>
+      ${(b.rows || []).map((r) => {
+        const tag = r.drawn ? ["Đã vẽ xong", "ok"] : b.state === "drawing" && r.steps.includes("images") ? ["Đang vẽ", "info"]
+          : r.arrived ? ["Đã tới bước ảnh", "info"] : r.audio_arrived ? ["Đã tới bước âm thanh", "info"] : ["Chưa tới nơi", "warn"];
+        return `<div class="between" style="padding:4px 0;border-top:1px solid var(--line, #2a2f3a)"><span>#${r.id} ${esc(String(r.title).slice(0, 60))}
+          <span class="tiny">(${r.steps.map((k) => esc(STEP_NAMES[k] || k)).join(", ")})</span></span><span class="badge ${tag[1]}">${tag[0]}</span></div>`;
+      }).join("")}`;
     $("#qb-reload", p).onclick = () => drawBatch(p);
-    $("#qb-cancel", p).onclick = () => runAction(async () => { await api("/api/picbatch", "DELETE"); await refreshLive(); await drawBatch(p); }, "Đã huỷ lô ảnh.");
+    $("#qb-cancel", p).onclick = () => runAction(async () => { await api("/api/picbatch", "DELETE"); await refreshLive(); await drawBatch(p); }, "Đã huỷ lô.");
     return;
   }
   try { peers = await api("/api/peers"); } catch { peers = null; }
-  const all = (b.choices || []).sort((a, c) => a.id - c.id);
-  const draw = all.filter((c) => !c.why);
-  const music = all.filter((c) => c.why && !c.music_why);
+  const all = (b.choices || []).sort((x, y) => x.id - y.id);
   const others = (peers?.machines || []).filter((m) => m.lend !== false);
   const chName = (c) => esc(channelById(c.channel_id)?.name || "");
-  p.innerHTML = `<h3 style="margin:0 0 4px">Vẽ ảnh nhiều video trên một máy</h3>
-    <div class="tiny" style="margin-bottom:8px">Chọn video, chọn máy: máy vẽ xen kẽ, mỗi video một ảnh rồi tới video sau (ảnh này đang được duyệt thì ảnh video kia đang vẽ). GPU thuê: thuê một lần cho cả lô.
-      Vẽ xong hết ảnh thì làm giọng, tiếng động, nhạc từng video rồi dựng phim; dừng ở bước thumbnail như thường. Video còn đang viết kịch bản sẽ vào lô khi tới bước ảnh.</div>
-    ${b.state === "done" ? `<div class="tiny" style="margin-bottom:6px">Lô trước: ${esc(BATCH_STATE.done)} (${(b.rows || []).map((r) => "#" + r.id).join(", ")}).</div>` : ""}
-    ${draw.length ? draw.map((c) => { const [t, k] = batchWhen(c); return `<label class="between" style="padding:4px 0;cursor:pointer">
-        <span><input type="checkbox" name="qb-v" value="${c.id}"> #${c.id} · ${chName(c)} · ${esc(String(c.title).slice(0, 60))}</span>
-        <span class="badge ${k}">${esc(t)}</span></label>`; }).join("") : '<div class="tiny">Không có video nào đang chờ vẽ ảnh.</div>'}
-    ${music.length ? `<div class="tiny" style="margin:10px 0 4px"><b>Làm lại nhạc nền kèm lô</b> (video đã vẽ xong ảnh: nhạc làm lại trên máy của lô sau khi vẽ, rồi dựng lại phim)</div>
-      ${music.map((c) => `<label style="display:block;padding:3px 0;cursor:pointer"><input type="checkbox" name="qb-music" value="${c.id}"> #${c.id} · ${chName(c)} · ${esc(String(c.title).slice(0, 60))}</label>`).join("")}` : ""}
+  const render = () => {
+    const sel = [...batchSteps];
+    const rows = all.map((c) => {
+      const can = sel.filter((k) => !c.fits[k]);
+      const no = sel.filter((k) => c.fits[k]).map((k) => `${STEP_NAMES[k]}: ${c.fits[k]}`);
+      return { c, can, no };
+    }).filter((r) => r.can.length);
+    $("#qb-list", p).innerHTML = rows.length ? rows.map(({ c, can, no }) => `<label class="between" style="padding:4px 0;cursor:pointer;gap:8px">
+        <span><input type="checkbox" name="qb-v" value="${c.id}"> #${c.id} · ${chName(c)} · ${esc(String(c.title).slice(0, 55))}</span>
+        <span class="tiny" style="text-align:right">${can.map((k) => STEP_NAMES[k]).join(", ")}${no.length ? ` <span class="muted">(không: ${esc(no.join("; "))})</span>` : ""}${c.wait ? ` · đang chờ bước ${esc(STEP_NAMES[c.wait] || c.wait)}` : c.status === "script_review" ? " · chờ duyệt kịch bản" : ""}</span></label>`).join("")
+      : '<div class="tiny">Không có video nào chạy được các bước đã chọn.</div>';
+    $("#qb-go", p).disabled = !rows.length;
+  };
+  p.innerHTML = `<h3 style="margin:0 0 4px">Chạy nhiều video theo lô</h3>
+    <div class="tiny" style="margin-bottom:8px">Chọn bước, chọn video, chọn máy. Ảnh: vẽ xen kẽ, mỗi video một ảnh rồi tới video sau. Tiếng động / Nhạc: chờ đủ video rồi làm lần lượt trên cùng một máy.
+      Giọng là bước riêng, không giữ máy GPU. Video dừng ở bước đầu tiên không chọn. Video chưa tới nơi sẽ vào lô khi tới.</div>
+    <div class="row" style="gap:14px;flex-wrap:wrap;margin-bottom:6px">${STEP_KEYS.map((k) => `<label><input type="checkbox" name="qb-s" value="${k}" ${batchSteps.has(k) ? "checked" : ""}> ${STEP_NAMES[k]}</label>`).join("")}</div>
+    <div id="qb-list"></div>
     <div class="row" style="margin:10px 0 6px;gap:14px;flex-wrap:wrap">
+      <span class="tiny">Máy cho Ảnh / Tiếng động / Nhạc:</span>
       <label><input type="radio" name="qb-m" value="rent" checked> GPU thuê</label>
       <label><input type="radio" name="qb-m" value="local"> Máy này${peers?.me?.name ? ` (${esc(peers.me.name)})` : ""}</label>
       ${others.map((m) => `<label><input type="radio" name="qb-m" value="peer:${esc(m.name)}"> ${esc(m.name)}${m.working ? " (đang bận)" : ""}</label>`).join("")}
     </div>
-    <label style="display:block;margin:4px 0 8px"><input type="checkbox" id="qb-then"> Vẽ xong thì làm luôn giọng, tiếng động, nhạc khi máy còn thuê (mặc định: chỉ vẽ ảnh, xong trả máy; giọng là bước riêng)</label>
-    <button class="btn primary" id="qb-go" ${draw.length ? "" : "disabled"}>Vẽ ảnh cả lô</button>`;
+    <button class="btn primary" id="qb-go">Chạy lô</button>`;
+  p.querySelectorAll('input[name="qb-s"]').forEach((x) => { x.onchange = () => { x.checked ? batchSteps.add(x.value) : batchSteps.delete(x.value); render(); }; });
+  render();
   $("#qb-go", p).onclick = () => runAction(async () => {
     const videos = [...p.querySelectorAll('input[name="qb-v"]:checked')].map((x) => Number(x.value));
-    const musicIds = [...p.querySelectorAll('input[name="qb-music"]:checked')].map((x) => Number(x.value));
+    const steps = STEP_KEYS.filter((k) => batchSteps.has(k));
     const machine = p.querySelector('input[name="qb-m"]:checked')?.value || "rent";
+    if (!steps.length) throw new Error("Chọn ít nhất một bước.");
     if (!videos.length) throw new Error("Chọn ít nhất một video.");
-    if (machine === "rent" && !window.confirm(`Thuê GPU một lần để vẽ ảnh cho ${videos.length} video${musicIds.length ? ` và làm lại nhạc ${musicIds.length} video` : ""}? Tính tiền theo giờ, kể cả lúc khởi động máy.`)) return;
-    const then = !!p.querySelector("#qb-then")?.checked;
-    await api("/api/picbatch", "POST", { videos, machine, music: then ? musicIds : [], then });
+    const gpu = steps.some((k) => ["images", "sfx", "sound"].includes(k));
+    if (gpu && machine === "rent" && !window.confirm(`Thuê GPU một lần cho ${videos.length} video (${steps.map((k) => STEP_NAMES[k]).join(", ")})? Tính tiền theo giờ, kể cả lúc khởi động máy.`)) return;
+    await api("/api/picbatch", "POST", { videos, machine, steps });
     await refreshLive();
     await drawBatch(p);
-  }, "Đã lập lô ảnh.");
+  }, "Đã lập lô.");
 }

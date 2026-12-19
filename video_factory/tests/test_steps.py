@@ -39,7 +39,7 @@ def _meta(vid: int) -> dict:
 class Order(unittest.TestCase):
     def test_the_owners_order(self):
         self.assertEqual([steps.TITLE[s] for s in steps.ORDER],
-                         ["Chủ đề", "Kịch bản", "Giọng", "Dựng khung", "Ảnh", "Clip", "Tiếng động/Nhạc", "Ghép video",
+                         ["Chủ đề", "Kịch bản", "Giọng", "Dựng khung", "Ảnh", "Clip", "Tiếng động", "Nhạc nền", "Ghép video",
                           "Thumbnail+Short", "Đăng"])
 
     def test_the_pipeline_meets_its_stops_in_that_order(self):
@@ -47,7 +47,7 @@ class Order(unittest.TestCase):
         import inspect
 
         src = inspect.getsource(jobs._run_pipeline)
-        at = [src.index(f'steps.before(vid, "{s}"') for s in ("topic", "script", "voice", "frame", "images", "clips", "sound", "render", "thumb")]
+        at = [src.index(f'steps.before(vid, "{s}"') for s in ("topic", "script", "voice", "frame", "images", "clips", "sfx", "sound", "render", "thumb")]
         self.assertEqual(at, sorted(at))
         self.assertLess(src.index('steps.before(vid, "render"'), src.index("render.assemble("))
         self.assertLess(src.index("render.assemble("), src.index('steps.before(vid, "thumb"'))

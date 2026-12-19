@@ -1,5 +1,5 @@
 """A video stops before each of its steps (the owner, 2026-12-09): Chủ đề -> Kịch bản -> Giọng -> Dựng khung -> Ảnh ->
-Clip -> Tiếng động/Nhạc -> Ghép video -> Thumbnail+Short -> Đăng. At each stop the owner sees what the step before made,
+Clip -> Tiếng động -> Nhạc nền -> Ghép video -> Thumbnail+Short -> Đăng. At each stop the owner sees what the step before made,
 picks the machine for the next one (this machine, one of his other machines by name, the rented GPU, or the API the
 channel uses for it) and presses "Chạy bước này". A video in auto mode (its own switch, off by default) runs the steps
 left one after another on machines chosen ahead (the channel's Xưởng by default), with nobody looking in between.
@@ -21,27 +21,29 @@ import time
 
 from . import config, db, gates
 
-ORDER = ["topic", "script", "voice", "frame", "images", "clips", "sound", "render", "thumb", "publish"]
+# "sfx" and "sound" (the music, and the mix) are steps of their own (owner, 2026-12-19: "tách ra giọng riêng, music
+# riêng, fx riêng"): each may run on its own machine, in a batch of its own (picbatch.py)
+ORDER = ["topic", "script", "voice", "frame", "images", "clips", "sfx", "sound", "render", "thumb", "publish"]
 TITLE = {"topic": "Chủ đề", "script": "Kịch bản", "voice": "Giọng", "frame": "Dựng khung", "images": "Ảnh", "clips": "Clip",
-         "sound": "Tiếng động/Nhạc", "render": "Ghép video", "thumb": "Thumbnail+Short", "publish": "Đăng"}
+         "sfx": "Tiếng động", "sound": "Nhạc nền", "render": "Ghép video", "thumb": "Thumbnail+Short", "publish": "Đăng"}
 # what each step makes, said at the next stop ("Bước trước đã làm: ...")
 MADE = {"topic": "chủ đề và tư liệu", "script": "kịch bản", "voice": "giọng đọc các cảnh", "frame": "dàn cảnh và kịch bản hình ảnh",
-        "images": "ảnh các cảnh", "clips": "clip động", "sound": "tiếng động và nhạc nền", "render": "video đã ghép",
+        "images": "ảnh các cảnh", "clips": "clip động", "sfx": "tiếng động các cảnh", "sound": "nhạc nền", "render": "video đã ghép",
         "thumb": "thumbnail (và Short)", "publish": "video đã đăng"}
 # the channel's Xưởng key ("where") a step's machine is written to, for config.use_step and everything under it
-WHERE_KEY = {"voice": "voice", "images": "image", "clips": "clip", "sound": "music", "thumb": "image"}
+WHERE_KEY = {"voice": "voice", "images": "image", "clips": "clip", "sfx": "music", "sound": "music", "thumb": "image"}
 # the stages of app/estimate.py a step's time and money come from
 EST = {"topic": ["research"], "script": ["script"], "voice": ["voice"], "frame": [], "images": ["images"],
-       "clips": ["clips", "lipsync"], "sound": ["sound"], "render": ["render"], "thumb": ["thumbnail"], "publish": ["upload"]}
+       "clips": ["clips", "lipsync"], "sfx": [], "sound": ["sound"], "render": ["render"], "thumb": ["thumbnail"], "publish": ["upload"]}
 # the pipeline's stage (videos.stage) -> the step it belongs to
 STAGE_STEP = {"research": "topic", "script": "script", "voice": "voice", "frame": "frame", "refs": "images", "images": "images",
-              "sheets": "images", "handoff": "images", "clips": "clips", "sound": "sound", "render": "render",
+              "sheets": "images", "handoff": "images", "clips": "clips", "sfx": "sfx", "sound": "sound", "render": "render",
               "thumbnail": "thumb", "upload": "publish", "short": "publish"}
-GPU_STEPS = ("voice", "images", "clips", "sound", "thumb")   # the steps whose machine is a real choice
+GPU_STEPS = ("voice", "images", "clips", "sfx", "sound", "thumb")   # the steps whose machine is a real choice
 # the scene-by-scene review page (scenereview.py, /review/<video>?step=) of what a step made
-REVIEW = {"voice": "voice", "images": "images", "clips": "clips", "sound": "sound", "render": "final"}
+REVIEW = {"voice": "voice", "images": "images", "clips": "clips", "sfx": "sound", "render": "final"}
 # the step of app/preflight_steps.py checked at a step's stop, on the machine chosen for it
-PRE = {"voice": "voice", "images": "image", "clips": "clip", "sound": "music", "render": "render", "thumb": "image"}
+PRE = {"voice": "voice", "images": "image", "clips": "clip", "sfx": "music", "sound": "music", "render": "render", "thumb": "image"}
 
 
 class StepStop(gates.GateStop):
@@ -260,6 +262,13 @@ def before(vid: int, step: str, cfg: dict, log=lambda m: None) -> str:
     m = _meta(vid)
     if not stepwise(m):
         return ""
+    if step == "sfx" and not (m.get("steps") or {}).get("sfx") and ((m.get("steps") or {}).get("sound") or {}).get("confirmed_at"):
+        # let run before the sound effects were a step of their own (one "Tiếng động/Nhạc" step): the same go for both
+        with _lock:
+            st = dict(_meta(vid).get("steps") or {})
+            st["sfx"] = {k: x for k, x in st["sound"].items() if k in ("machine", "confirmed_at", "auto", "by")}
+            _save(vid, steps=st)
+        m = _meta(vid)
     cur = (m.get("steps") or {}).get(step) or {}
     if not cur.get("started_at") and (cur.get("confirmed_at") or auto_on(m)):
         # checked at the stop, once: a step taken up again after a restart is not stopped for what it no longer needs
@@ -445,6 +454,8 @@ def applies(step: str, cfg: dict, settings: dict) -> bool:
         return bool(cfg.get("owner_gates") or cfg.get("gates_auto")) and img == "comfyui"
     if step == "clips":
         return int(cfg.get("ai_clips") or 0) > 0 and img == "comfyui"
+    if step == "sfx":
+        return cfg.get("sfx", True) is not False
     return True
 
 
@@ -473,11 +484,16 @@ def needs(step: str, cfg: dict, settings: dict) -> dict:
         return {"kinds": ["api"], "engine": img, "api": img, "peer_job": []}
     if step == "clips":
         return {"kinds": ["local", "peer", "rent"], "engine": "wan", "api": "", "peer_job": []}
+    if step == "sfx":
+        if cfg.get("sfx_api"):
+            return {"kinds": ["local"], "engine": "sfx_api", "api": "", "peer_job": []}
+        return {"kinds": ["local", "peer", "rent"], "engine": "mmaudio", "api": "", "peer_job": ["sfx", "listen"]}
     if step == "sound":
-        jobs_ = (["sfx", "listen"] if cfg.get("sfx", True) else []) + (["music"] if music == "comfyui" else [])
-        if music not in ("comfyui", "library", "none") and not cfg.get("sfx", True):
+        if music not in ("comfyui", "library", "none"):
             return {"kinds": ["api"], "engine": music, "api": music, "peer_job": []}
-        return {"kinds": ["local", "peer", "rent"], "engine": "mmaudio" if cfg.get("sfx", True) else music, "api": "", "peer_job": jobs_}
+        if music != "comfyui":   # a library track or none: only the mix, here
+            return {"kinds": ["local"], "engine": music, "api": "", "peer_job": []}
+        return {"kinds": ["local", "peer", "rent"], "engine": music, "api": "", "peer_job": ["music"]}
     return {"kinds": ["local"], "engine": "", "api": "", "peer_job": []}
 
 
@@ -723,7 +739,7 @@ def summary(vid: int, step: str) -> dict:
                 break
         out.update(pics=pics, scenes=len(scenes),
                    clips=sum(1 for i in range(len(scenes)) if (proj / "motion" / f"{i:03d}.mp4").exists()))
-    elif step in ("voice", "sound"):
+    elif step in ("voice", "sfx", "sound"):
         out.update(scenes=len(scenes))
     elif step == "render":
         if (proj / "final.mp4").exists():
