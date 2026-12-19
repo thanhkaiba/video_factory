@@ -44,6 +44,32 @@ class ScoredAgain(unittest.TestCase):
         self.assertEqual((sb["review"]["initial_score"], sb["review"]["score"], sb["review"]["passed"]), (6, 8, True))
 
 
+class ReviseHolds(unittest.TestCase):
+    def test_a_line_with_no_spoken_is_shown_as_the_voice_reads_it(self):
+        # #135: shown "spoken: " empty, the reviewer called the opening a line the voice skips (high), twice
+        text = script._script_text({"title": "t", "scenes": [{"narration": "Ana ține un cozonac.", "image_prompt": "p"}]})
+        self.assertIn("spoken: Ana ține un cozonac.", text)
+
+    def test_a_group_whose_answer_fails_is_asked_note_by_note(self):
+        notes = [{"scene": i, "severity": "medium", "problem": "p", "fix": "f"} for i in range(3)]
+        sb = {"scenes": [{"narration": f"n{i}", "image_prompt": "p"} for i in range(3)]}
+        calls = []
+
+        def ask(system, content, schema, **k):
+            calls.append(content)
+            if content.count("- scene ") > 1:
+                raise ValueError("answer cut off")
+            i = int(content.split("- scene ")[1].split()[0])
+            return {"scenes": [{"index": i, "action": "edit", "narration": f"new{i}", "spoken": f"new{i}", "image_prompt": "q"}]}
+
+        with mock.patch.object(script, "_ask", side_effect=ask), mock.patch.object(script, "_system", return_value=""):
+            got = script.revise({"config": {}}, sb, notes)
+        self.assertEqual(got, 3)
+        self.assertEqual([sc["narration"] for sc in sb["scenes"]], ["new0", "new1", "new2"])
+        self.assertEqual(sb["_revise_left"], 0)
+        self.assertIn("is about every one of them", calls[0])
+
+
 class OwedSteps(unittest.TestCase):
     def test_a_script_written_before_the_map_step_owes_it(self):
         # #133: written before the map and data step was in the app - 251 AI pictures and no map

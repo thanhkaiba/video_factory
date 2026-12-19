@@ -53,7 +53,7 @@ class ReviseBatchTest(unittest.TestCase):
 
     def test_every_group_failing_raises(self):
         with self.assertRaises(RuntimeError):
-            self.run_revise([RuntimeError("x"), RuntimeError("y")])
+            self.run_revise([RuntimeError("x")] * 30)   # (each failed group's notes are asked again one by one)
 
 
 if __name__ == "__main__":

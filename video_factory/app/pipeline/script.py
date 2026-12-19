@@ -766,9 +766,11 @@ REVISE_SCHEMA = {
 
 
 def _script_text(sb: dict) -> str:
+    # a scene with no `spoken` is read from its narration (jobs: sc.get("spoken") or sc["narration"]): shown so. Shown
+    # empty, the reviewer took it for a line the voice would skip and held #135 (2026-12-19) under 7 for it twice
     head = {k: sb.get(k) for k in ("title", "title_options", "description", "tags", "thumbnail_lines", "thumbnail_highlight")}
     scenes = "\n".join(
-        f"[{i}]{' (' + sc['chapter'] + ')' if sc.get('chapter') else ''}\n  narration: {sc['narration']}\n  spoken: {sc.get('spoken', '')}\n  image_prompt: {sc['image_prompt']}"
+        f"[{i}]{' (' + sc['chapter'] + ')' if sc.get('chapter') else ''}\n  narration: {sc['narration']}\n  spoken: {sc.get('spoken') or sc['narration']}\n  image_prompt: {sc['image_prompt']}"
         for i, sc in enumerate(sb["scenes"])
     )
     return json.dumps(head, ensure_ascii=False, indent=1) + "\n\nSCENES\n" + scenes
@@ -921,14 +923,18 @@ def revise(ch: dict, sb: dict, issues: list[dict], small_too: bool = False) -> i
     scenes = sb["scenes"]
     edits, cuts, adds, err, ok = {}, set(), {}, None, 0
     text = _script_text(sb)
-    for group in _revise_batches(todo):
+    groups, failed = list(_revise_batches(todo)), 0
+    while groups:
+        group = groups.pop(0)
         notes = "\n".join(f"- scene {i['scene']} [{i['severity']}]: {i['problem']} -> {i['fix']}" for i in group)
         try:
             out = _ask(
                 _system(ch),
                 "An editor reviewed your script and asked for the changes below. Apply them and nothing else: change as few "
                 "scenes as you can (the ones a note names, and any other only where it must change for the story to stay "
-                "consistent); every other line stays word for word. A rewrite of the whole script brings in new problems.\n\n"
+                "consistent); every other line stays word for word. A rewrite of the whole script brings in new problems. "
+                "A note that names several scenes (\"[95], [209]\", \"prompts 139-172\") is about every one of them: change "
+                "them all, or the editor finds the same fault again.\n\n"
                 f"EDITOR NOTES (scene -1 means the title, description, thumbnail or the whole script)\n{notes}\n\nYOUR SCRIPT\n{text}\n\n"
                 "Return the title, description, thumbnail_lines and thumbnail_highlight (unchanged if no note concerns them), "
                 "and in `scenes` ONLY the scenes you touch, each with its `index` (the number in brackets of the current script) "
@@ -940,6 +946,12 @@ def revise(ch: dict, sb: dict, issues: list[dict], small_too: bool = False) -> i
             )
         except Exception as e:  # noqa: BLE001 - this group's notes are left out, the others still go in
             err = e
+            if len(group) > 1 and not isinstance(e, llm.QuotaError):
+                # an answer too long to come back whole (a note on 30 scenes): its notes asked one by one (#134/#135,
+                # 2026-12-19: the reviewer found the same faults "chưa sửa" after the fix)
+                groups[:0] = [[i] for i in group]
+            else:
+                failed += len(group)
             continue
         ok += 1
         for key in ("title", "description", "thumbnail_lines", "thumbnail_highlight"):
@@ -962,6 +974,7 @@ def revise(ch: dict, sb: dict, issues: list[dict], small_too: bool = False) -> i
                 edits[idx] = fields
     if err is not None and not ok:
         raise err
+    sb["_revise_left"] = failed   # notes no answer came back for (review_loop says so)
     if len(cuts) >= len(scenes):
         cuts = set()   # never the whole script
     for idx, fields in edits.items():
@@ -1093,7 +1106,8 @@ def review_loop(ch: dict, sb: dict, topic: str, log=print, research_text: str = 
     if todo:
         _step(log, f"Kịch bản: đang sửa theo {len(todo)} góp ý ({result['score']}/10)")
         changed = revise(ch, sb, todo, small_too=bool(need and result["score"] < need))
-        log(f"Đã sửa {changed} cảnh theo {len(todo)} góp ý. Xong bước duyệt.")
+        left = sb.pop("_revise_left", 0)
+        log(f"Đã sửa {changed} cảnh theo {len(todo)} góp ý" + (f" ({left} góp ý AI không trả lời được, chưa sửa)" if left else "") + ". Xong bước duyệt.")
         # checked again after the fix: a story always, any script under the channel's minimum (#133, an explainer,
         # 2026-12-19: fixed at 6/10 and never scored again, so the minimum could not be met)
         if changed and (ch["config"].get("content_type") in STORY_KINDS or (need and result["score"] < need)):
