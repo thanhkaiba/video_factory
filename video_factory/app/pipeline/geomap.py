@@ -1,0 +1,539 @@
+"""Exact animated maps for the explainer channels (map_route_full), owner 2026-12-19: "bản đồ thì dùng bản đồ
+opensource", then "triển hết cho đẹp": D3-geo on Natural Earth's vectors (world-atlas, 10 m coastlines and borders),
+the real sea lanes (searoute), the 10 m shaded relief underneath, drawn by HyperFrames (HTML + GSAP) frame by frame:
+
+    0.0-2.4 s  a globe turns from afar and closes in on the region
+    2.1-2.8 s  the globe gives way to the flat map of the region (relief, coastlines, borders)
+    2.6-5.0 s  the route is drawn along the real sea lane, stop by stop, each named
+    4.6-9.0 s  oil flows along it and small ships sail it; the chokepoint pulses; the camera pushes in slowly
+
+The scene's still (the picture on the review page) is the last moment of the same drawing (stills: many in one render).
+Nothing here may stop a video: motion.py falls back to its own map when this cannot draw.
+"""
+from __future__ import annotations
+
+import json
+import math
+import shutil
+from pathlib import Path
+
+from . import motion
+
+FRAMES = 270   # 9 s at motion.FPS
+JS = ("gsap/dist/gsap.min.js", "d3-array/dist/d3-array.min.js", "d3-geo/dist/d3-geo.min.js",
+      "topojson-client/dist/topojson-client.min.js")
+TOPO = {"countries-10m.json": "world-atlas/countries-10m.json", "countries-50m.json": "world-atlas/countries-50m.json"}
+RELIEF_TIF = "NE1_HR_LC_SR_W.tif"   # Natural Earth I, 10 m, shaded relief (21600 x 10800)
+TILE_DEG = 10
+
+
+def _mods() -> Path:
+    return motion.root() / "node_modules"
+
+
+def geo_dir() -> Path:
+    return motion.root() / "geo"
+
+
+def ready() -> bool:
+    return motion.ready() and all((_mods() / f).exists() for f in (*JS, *TOPO.values()))
+
+
+# ---------------------------------------------------------------------------------------------- the route
+def _unwrap(coords: list[list[float]]) -> list[list[float]]:
+    out: list[list[float]] = []
+    for lon, lat in coords:
+        if out:
+            while lon - out[-1][0] > 180:
+                lon -= 360
+            while lon - out[-1][0] < -180:
+                lon += 360
+        out.append([lon, lat])
+    return out
+
+
+def sea_leg(a: dict, b: dict) -> list[list[float]]:
+    """[lon, lat] along the real sea lanes from a to b (searoute, Eurostat's maritime network); a straight leg where it
+    cannot find one. Starts and ends at the stops themselves."""
+    pa, pb = [float(a["lon"]), float(a["lat"])], [float(b["lon"]), float(b["lat"])]
+    try:
+        import searoute as sr
+
+        got = sr.searoute(pa, pb).geometry["coordinates"]
+        if len(got) >= 2:
+            return _unwrap([pa, *[[float(x), float(y)] for x, y in got], pb])
+    except Exception:  # noqa: BLE001 - a straight leg
+        pass
+    return _unwrap([pa, pb])
+
+
+def _toward(name: str) -> bool:
+    n = (name or "").strip().lower()
+    return n.endswith(("へ", "方面", "向け")) or n.startswith(("to ", "toward", "nach ", "vers ", "do ", "spre ", "towards"))
+
+
+def legs_of(stops: list[dict], fan: bool | None = None) -> list[tuple[int, int]]:
+    """Which stops the lanes join: one after the other, or (a flow that splits: "...へ", "to ...") a chain up to the
+    last place the flow passes, then a branch from it to each destination."""
+    dest = [i for i, s in enumerate(stops) if _toward(s.get("name", ""))]
+    if fan is None:
+        fan = len(dest) >= 2
+    if not fan:
+        return [(i, i + 1) for i in range(len(stops) - 1)]
+    chain = [i for i in range(len(stops)) if i not in dest] or [0]
+    root = chain[-1]
+    return [(a, b) for a, b in zip(chain, chain[1:])] + [(root, i) for i in range(len(stops)) if i not in chain]
+
+
+def sea_route(stops: list[dict]) -> list[list[float]]:
+    """The stops joined one after the other along the sea lanes, as one line."""
+    coords: list[list[float]] = []
+    for a, b in zip(stops, stops[1:]):
+        seg = sea_leg(a, b)
+        coords += seg if not coords else seg[1:]
+    return _unwrap(coords)
+
+
+def frame_box(stops: list[dict], route: list[list[float]], w: int, h: int) -> dict:
+    """The region shown, in degrees around a central meridian (clon): lon0..lon1 relative to it, lat0..lat1, with room
+    for the labels and the title, cut to the frame's shape (equirectangular: degrees are linear)."""
+    pts = route + [[float(s["lon"]), float(s["lat"])] for s in stops]
+    pts = _unwrap(pts)
+    lons, lats = [p[0] for p in pts], [p[1] for p in pts]
+    clon = (min(lons) + max(lons)) / 2
+    lo0, lo1 = min(lons) - clon, max(lons) - clon
+    la0, la1 = min(lats), max(lats)
+    sx, sy = max(lo1 - lo0, 4.0), max(la1 - la0, 2.5)
+    lo0, lo1 = lo0 - sx * 0.2, lo1 + sx * 0.2
+    la0, la1 = la0 - sy * 0.22, la1 + sy * 0.34   # (the title sits at the top)
+    want = w / h
+    span_x, span_y = lo1 - lo0, la1 - la0
+    if span_x / span_y < want:
+        extra = span_y * want - span_x
+        lo0, lo1 = lo0 - extra / 2, lo1 + extra / 2
+    else:
+        extra = span_x / want - span_y
+        la0, la1 = la0 - extra / 2, la1 + extra / 2
+    if la1 > 84:
+        la0, la1 = la0 - (la1 - 84), 84.0
+    if la0 < -84:
+        la1, la0 = la1 + (-84 - la0), -84.0
+    clat = (la0 + la1) / 2
+    return {"clon": clon, "clat": clat, "lon0": lo0, "lon1": lo1, "lat0": la0, "lat1": la1}
+
+
+# ---------------------------------------------------------------------------------------------- the relief
+RELIEF_URL = "https://naciscdn.org/naturalearth/10m/raster/NE1_HR_LC_SR_W.zip"   # public domain, ~320 MB
+
+
+def fetch_relief(log=print) -> bool:
+    """The 10 m shaded relief, downloaded once (the 50 m one stands in until then)."""
+    if (geo_dir() / RELIEF_TIF).exists() or (geo_dir() / "tiles10m" / "done").exists():
+        return True
+    import urllib.request
+    import zipfile
+
+    try:
+        geo_dir().mkdir(parents=True, exist_ok=True)
+        tmp = geo_dir() / "relief.zip"
+        log("Tải bản đồ nền Natural Earth 10 m (khoảng 320 MB, một lần)...")
+        req = urllib.request.Request(RELIEF_URL, headers={"User-Agent": "VideoFactory"})
+        with urllib.request.urlopen(req, timeout=1800) as r, open(tmp, "wb") as o:
+            shutil.copyfileobj(r, o, 1 << 20)
+        with zipfile.ZipFile(tmp) as z:
+            name = next(n for n in z.namelist() if n.lower().endswith(".tif"))
+            with z.open(name) as src, open(geo_dir() / RELIEF_TIF, "wb") as dst:
+                shutil.copyfileobj(src, dst, 1 << 20)
+        tmp.unlink(missing_ok=True)
+        return True
+    except Exception as e:  # noqa: BLE001
+        log(f"Chưa tải được bản đồ nền 10 m: {str(e)[:160]}")
+        return False
+
+
+def _tiles(log=print) -> Path | None:
+    """The 10 m relief cut once into 10-degree JPEG tiles (the whole picture is 0.7 GB in memory); the 50 m one
+    (overlays.basemap) when the 10 m is not downloaded."""
+    d = geo_dir() / "tiles10m"
+    if (d / "done").exists():
+        return d
+    tif = geo_dir() / RELIEF_TIF
+    if not tif.exists():
+        return None
+    try:
+        from PIL import Image
+
+        Image.MAX_IMAGE_PIXELS = None
+        log("Bản đồ nền 10 m: cắt ô lần đầu (một lần)...")
+        im = Image.open(tif).convert("RGB")
+        ppd = im.width / 360
+        d.mkdir(parents=True, exist_ok=True)
+        for lat in range(90, -90, -TILE_DEG):
+            for lon in range(-180, 180, TILE_DEG):
+                x0, y0 = round((lon + 180) * ppd), round((90 - lat) * ppd)
+                im.crop((x0, y0, x0 + round(TILE_DEG * ppd), y0 + round(TILE_DEG * ppd))).save(d / f"{lat}_{lon}.jpg", quality=90)
+        (d / "done").write_text(str(ppd), encoding="utf-8")
+        return d
+    except Exception as e:  # noqa: BLE001
+        log(f"Chưa cắt được bản đồ nền 10 m: {str(e)[:160]}")
+        return None
+
+
+def relief(box: dict, w: int, h: int, log=print):
+    """The shaded relief of the box, w x h (None: the map draws without it)."""
+    from PIL import Image
+
+    lon_a, lon_b = box["clon"] + box["lon0"], box["clon"] + box["lon1"]
+    lat_a, lat_b = box["lat0"], box["lat1"]
+    d = _tiles(log)
+    if d:
+        Image.MAX_IMAGE_PIXELS = None
+        ppd = float((d / "done").read_text(encoding="utf-8") or 60)
+        ppd = ppd * min(1.0, 2.0 * w / max(1.0, (lon_b - lon_a) * ppd))   # (a wide region: no more pixels than it shows)
+        t = round(TILE_DEG * ppd)
+        lat_top, lon_left = math.ceil(lat_b / TILE_DEG) * TILE_DEG, math.floor(lon_a / TILE_DEG) * TILE_DEG
+        lat_bot, lon_right = math.floor(lat_a / TILE_DEG) * TILE_DEG, math.ceil(lon_b / TILE_DEG) * TILE_DEG
+        nx, ny = int((lon_right - lon_left) / TILE_DEG), int((lat_top - lat_bot) / TILE_DEG)
+        canvas = Image.new("RGB", (nx * t, ny * t), (12, 22, 38))
+        for j in range(ny):
+            for i in range(nx):
+                lat, lon = lat_top - j * TILE_DEG, lon_left + i * TILE_DEG
+                wl = ((lon + 180) % 360) - 180
+                f = d / f"{min(90, max(-80, lat))}_{wl}.jpg"
+                if f.exists():
+                    tile = Image.open(f)
+                    canvas.paste(tile if tile.width == t else tile.resize((t, t), Image.LANCZOS), (i * t, j * t))
+        x0, y0 = (lon_a - lon_left) * ppd, (lat_top - lat_b) * ppd
+        crop = canvas.crop((round(x0), round(y0), round(x0 + (lon_b - lon_a) * ppd), round(y0 + (lat_b - lat_a) * ppd)))
+        return crop.resize((w, h), Image.LANCZOS)
+    from . import overlays
+
+    f = overlays.basemap(log)
+    if not f:
+        return None
+    if overlays._world["im"] is None:
+        Image.MAX_IMAGE_PIXELS = None
+        overlays._world["im"] = Image.open(f).convert("RGB")
+    world = overlays._world["im"]
+    ppd = world.width / 360
+    wide = Image.new("RGB", (world.width * 2, world.height))
+    wide.paste(world, (0, 0))
+    wide.paste(world, (world.width, 0))
+    x0 = ((lon_a + 180) % 360) * ppd
+    crop = wide.crop((round(x0), round((90 - lat_b) * ppd), round(x0 + (lon_b - lon_a) * ppd), round((90 - lat_a) * ppd)))
+    return crop.resize((w, h), Image.LANCZOS)
+
+
+# ---------------------------------------------------------------------------------------------- the page
+CSS = """
+.stage { position: absolute; inset: 0; background: #07101d; overflow: hidden; }
+.cam { position: absolute; inset: 0; transform-origin: 50% 50%; opacity: 0; }
+.relief { position: absolute; inset: 0; width: 100%; height: 100%; filter: brightness(.62) saturate(.55) contrast(1.08); }
+.tint { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8,18,34,.42), rgba(6,12,24,.28)); }
+.flat, .globe, .over { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.coast { fill: none; stroke: rgba(140,205,255,.55); stroke-width: calc(var(--u) * 1.6); filter: url(#glow); }
+.border { fill: none; stroke: rgba(255,255,255,.22); stroke-width: calc(var(--u) * 1); stroke-dasharray: calc(var(--u) * 4) calc(var(--u) * 3); }
+.hotland { fill: rgba(230,57,70,.14); stroke: rgba(255,120,120,.6); stroke-width: calc(var(--u) * 1.4); }
+.rglow { fill: none; stroke: rgba(255,210,63,.45); stroke-width: calc(var(--u) * 16); stroke-linecap: round; stroke-linejoin: round; filter: url(#blur); }
+.rline { fill: none; stroke: #ff4d5a; stroke-width: calc(var(--u) * 6); stroke-linecap: round; stroke-linejoin: round; }
+.rflow { fill: none; stroke: #ffe08a; stroke-width: calc(var(--u) * 3.2); stroke-linecap: round; opacity: 0; }
+.ship { fill: #f4f7fb; stroke: #0a1424; stroke-width: 1.4; opacity: 0; }
+.sphere { fill: url(#ocean); }
+.gland { fill: #1d3049; stroke: rgba(150,200,255,.45); stroke-width: .6; }
+.grat { fill: none; stroke: rgba(150,190,255,.12); stroke-width: .6; }
+.atmo { fill: none; stroke: rgba(110,180,255,.35); }
+.stop { position: absolute; width: calc(var(--u) * 24); height: calc(var(--u) * 24); margin: calc(var(--u) * -12) 0 0 calc(var(--u) * -12);
+  border-radius: 50%; background: #ffd23f; border: calc(var(--u) * 4) solid #fff; box-shadow: 0 0 calc(var(--u) * 18) rgba(255,210,63,.85); transform: scale(0); }
+.stop.hot { background: #e63946; box-shadow: 0 0 calc(var(--u) * 24) rgba(230,57,70,.95); }
+.ring { position: absolute; width: calc(var(--u) * 28); height: calc(var(--u) * 28); margin: calc(var(--u) * -14) 0 0 calc(var(--u) * -14);
+  border-radius: 50%; border: calc(var(--u) * 4) solid #ff4d5a; opacity: 0; }
+.lbl { position: absolute; padding: calc(var(--u) * 6) calc(var(--u) * 16); background: rgba(7,12,22,.9); border: 1px solid rgba(255,255,255,.25);
+  border-radius: calc(var(--u) * 8); font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 28); white-space: nowrap; opacity: 0; }
+.lbl.hot { border-color: #ff4d5a; color: #ffd23f; }
+.vig { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 52%, rgba(0,0,0,0) 45%, rgba(3,7,14,.78) 100%); pointer-events: none; }
+.hdr { position: absolute; left: 4.5%; top: 4.5%; max-width: 64%; display: flex; align-items: stretch; opacity: 0; }
+.bar { width: calc(var(--u) * 10); background: #e63946; }
+.tbox { padding: calc(var(--u) * 14) calc(var(--u) * 26); background: rgba(7,12,22,.86); border: 1px solid rgba(255,255,255,.12); }
+.title { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 46); line-height: 1.15; color: #fff; }
+.sub { font-size: calc(var(--u) * 25); color: #ffd23f; margin-top: calc(var(--u) * 6); font-weight: 700; }
+.src { position: absolute; right: 3.5%; bottom: 3%; font-size: calc(var(--u) * 20); color: rgba(215,225,240,.75); background: rgba(7,12,22,.72);
+  padding: calc(var(--u) * 5) calc(var(--u) * 14); border-radius: calc(var(--u) * 6); }
+"""
+
+SCRIPT = r"""
+const TOPO = {};
+function topo(name) {
+  if (!TOPO[name]) { const x = new XMLHttpRequest(); x.open("GET", "assets/" + name, false); x.send(); TOPO[name] = JSON.parse(x.responseText); }
+  return TOPO[name];
+}
+const SHIP = "M -1 -0.32 L 0.55 -0.32 L 1 0 L 0.55 0.32 L -1 0.32 Z";
+function card(k, d, start, secs, still) {
+  const box = document.getElementById("c" + k), q = (s) => box.querySelector(s), qa = (s) => box.querySelectorAll(s);
+  const W = d.w, H = d.h, U = Math.min(W, H) / 1080, R = Math.PI / 180, B = d.box;
+  const scale = W / ((B.lon1 - B.lon0) * R);
+  const flat = d3.geoEquirectangular().rotate([-B.clon, 0]).scale(scale).translate([-scale * B.lon0 * R, scale * B.lat1 * R]);
+  const c10 = topo("countries-10m.json"), countries = topojson.feature(c10, c10.objects.countries);
+  const land = topojson.merge(c10, c10.objects.countries.geometries);
+  const borders = topojson.mesh(c10, c10.objects.countries, (a, b) => a !== b);
+  const fpath = d3.geoPath(flat);
+  q(".coast").setAttribute("d", fpath(land));
+  q(".border").setAttribute("d", fpath(borders));
+  const hot = (d.hot_countries || []);
+  q(".hotland").setAttribute("d", fpath({type: "FeatureCollection", features: countries.features.filter(f => hot.includes(f.properties.name))}));
+  const NL = d.legs.length, lines = [], lens = [];
+  d.legs.forEach((leg, j) => {
+    const rd = fpath({type: "LineString", coordinates: leg}) || "";
+    for (const p of qa(".l" + j)) p.setAttribute("d", rd);
+    const rl = q(".rline.l" + j), L = rl.getTotalLength() || 1;
+    lines.push(rl); lens.push(L);
+    for (const p of qa(".rglow.l" + j + ", .rline.l" + j)) { p.style.strokeDasharray = L + " " + L; p.style.strokeDashoffset = still ? 0 : L; }
+  });
+  const fls = qa(".rflow"); fls.forEach(fl => fl.style.strokeDasharray = (14 * U) + " " + (34 * U));
+  // the stops and their names, placed where they do not cover each other, the route's dots or the title
+  const taken = [[W * 0.03, H * 0.03, W * 0.66, H * 0.2]];
+  const pts = d.stops.map(s => flat([s.lon, s.lat]));
+  pts.forEach(([x, y]) => taken.push([x - 16 * U, y - 16 * U, x + 16 * U, y + 16 * U]));
+  const hit = (a) => taken.some(b => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]);
+  d.stops.forEach((s, i) => {
+    const [x, y] = pts[i];
+    const dot = q(".stop.s" + i); dot.style.left = x + "px"; dot.style.top = y + "px";
+    const ring = q(".ring.s" + i); if (ring) { ring.style.left = x + "px"; ring.style.top = y + "px"; }
+    const lb = q(".lbl.s" + i);
+    const cjk = /[　-鿿가-힯]/.test(s.name);
+    const tw = s.name.length * 28 * U * (cjk ? 1.02 : 0.6) + 32 * U, th = 46 * U;
+    const tries = [[x - tw / 2, y + 22 * U], [x - tw / 2, y - 22 * U - th], [x + 22 * U, y - th / 2], [x - 22 * U - tw, y - th / 2],
+                   [x + 18 * U, y + 18 * U], [x - tw - 18 * U, y - th - 18 * U], [x - tw / 2, y + 70 * U], [x - tw / 2, y - 70 * U - th]];
+    let at = tries[0];
+    for (const t of tries) {
+      const a = [Math.max(8, Math.min(W - tw - 8, t[0])), Math.max(8, Math.min(H - th - 8, t[1]))];
+      if (!hit([a[0], a[1], a[0] + tw, a[1] + th])) { at = a; break; }
+    }
+    at = [Math.max(8, Math.min(W - tw - 8, at[0])), Math.max(8, Math.min(H - th - 8, at[1]))];
+    taken.push([at[0], at[1], at[0] + tw, at[1] + th]);
+    lb.style.left = at[0] + "px"; lb.style.top = at[1] + "px";
+  });
+  const ships = qa(".ship");
+  function sail(t) {   // t: seconds since the ships set out
+    ships.forEach((sh, j) => {
+      const li = j % NL, rl = lines[li], L = lens[li], per = Math.ceil(ships.length / NL), nth = Math.floor(j / NL);
+      const f = ((t * 90 * U / L + nth / per + li * 0.37) % 1 + 1) % 1, a = rl.getPointAtLength(f * L), b = rl.getPointAtLength(Math.min(L, f * L + 2));
+      const ang = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+      sh.setAttribute("transform", `translate(${a.x},${a.y}) rotate(${ang}) scale(${13 * U})`);
+      sh.style.opacity = f < 0.03 || f > 0.97 ? 0 : 1;
+    });
+  }
+  if (still) {
+    q(".cam").style.opacity = 1; q(".hdr").style.opacity = 1; q(".globe").style.opacity = 0;
+    qa(".stop").forEach(e => e.style.transform = "scale(1)"); qa(".lbl").forEach(e => e.style.opacity = 1);
+    qa(".ring").forEach(e => e.style.opacity = 0.5);
+    fls.forEach(fl => { fl.style.opacity = 0.9; fl.style.strokeDashoffset = 0; }); sail(2.3);
+    return;
+  }
+  // the globe
+  const g50 = topo("countries-50m.json"), gland = topojson.feature(g50, g50.objects.countries);
+  const grat = d3.geoGraticule10();
+  const gs = q(".globe"), gsph = gs.querySelector(".sphere"), gl = gs.querySelector(".gland"), gg = gs.querySelector(".grat"), ga = gs.querySelector(".atmo");
+  const clat = B.clat, clon = B.clon;
+  const s0 = H * 0.42, s1 = scale / Math.max(0.35, Math.cos(clat * R)) * 0.92;
+  const proxy = {g: 0};
+  function globe() {
+    const e = proxy.g, sc = s0 * Math.pow(s1 / s0, e);
+    const pr = d3.geoOrthographic().rotate([-(clon + 70 * (1 - e)), -(clat - 18 * (1 - e)), 0]).scale(sc).translate([W / 2, H / 2]).clipAngle(90);
+    const gp = d3.geoPath(pr);
+    gsph.setAttribute("d", gp({type: "Sphere"})); gl.setAttribute("d", gp(gland)); gg.setAttribute("d", gp(grat));
+    ga.setAttribute("d", gp({type: "Sphere"})); ga.style.strokeWidth = Math.max(2, 22 * U * (1 - e));
+  }
+  globe();
+  tl.to(proxy, {g: 1, duration: 2.5, ease: "power2.inOut", onUpdate: globe}, start);
+  tl.to(gs, {opacity: 0, duration: 0.7, ease: "power1.in"}, start + 2.1);
+  tl.to(q(".cam"), {opacity: 1, duration: 0.7, ease: "power1.out"}, start + 2.1);
+  tl.fromTo(q(".cam"), {scale: 1}, {scale: 1.07, duration: secs - 2.2, ease: "none"}, start + 2.2);
+  tl.to(q(".hdr"), {opacity: 1, duration: 0.5}, start + 0.35);
+  // the lanes drawn in the order they come (a branch with its siblings), each stop when its lane reaches it
+  const order = d.lane_at, span = 2.4, steps = Math.max(1, Math.max(...order) + 1), each = span / steps;
+  const shown = {};
+  d.legs.forEach((leg, j) => {
+    const t0 = start + 2.6 + order[j] * each;
+    qa(".rglow.l" + j + ", .rline.l" + j).forEach(p => tl.to(p, {strokeDashoffset: 0, duration: each, ease: "power1.inOut"}, t0));
+    const [a, b] = d.leg_stops[j];
+    if (!(a in shown)) shown[a] = t0;
+    shown[b] = Math.min(shown[b] ?? 1e9, t0 + each);
+  });
+  d.stops.forEach((s, i) => {
+    const at = shown[i] ?? (start + 2.6);
+    tl.to(q(".stop.s" + i), {scale: 1, duration: 0.35, ease: "back.out(2)"}, at);
+    tl.to(q(".lbl.s" + i), {opacity: 1, duration: 0.35}, at + 0.1);
+    const ring = q(".ring.s" + i);
+    if (ring) tl.fromTo(ring, {scale: 0.6, opacity: 0.9}, {scale: 3, opacity: 0, duration: 1.1, repeat: Math.ceil((secs - (at - start)) / 1.1), ease: "power1.out"}, at);
+  });
+  fls.forEach(fl => {
+    tl.to(fl, {opacity: 0.9, duration: 0.4}, start + 4.8);
+    tl.fromTo(fl, {strokeDashoffset: 0}, {strokeDashoffset: -48 * U * 6, duration: secs - 4.8, ease: "none"}, start + 4.8);
+  });
+  const sp = {t: 0};
+  tl.to(sp, {t: secs - 4.6, duration: secs - 4.6, ease: "none", onUpdate: () => sail(sp.t)}, start + 4.6);
+}
+"""
+
+
+def _card_html(k: int, d: dict) -> str:
+    stops = d["stops"]
+    dots = "".join(f'<div class="stop s{i}{" hot" if s.get("hot") else ""}"></div>' + (f'<div class="ring s{i}"></div>' if s.get("hot") else "")
+                   + f'<div class="lbl s{i}{" hot" if s.get("hot") else ""}">{motion._esc(s.get("name", ""))}</div>' for i, s in enumerate(stops))
+    hdr = (f'<div class="hdr"><div class="bar"></div><div class="tbox"><div class="title">{motion._esc(d.get("title", ""))}</div>'
+           + (f'<div class="sub">{motion._esc(d.get("subtitle", ""))}</div>' if d.get("subtitle") else "") + "</div></div>") if d.get("title") else ""
+    src = f'<div class="src">{motion._esc(d.get("source", ""))}</div>' if d.get("source") else ""
+    defs = ('<defs><filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.2" result="b"/>'
+            '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>'
+            '<filter id="blur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="6"/></filter>'
+            '<radialGradient id="ocean" cx="45%" cy="40%" r="65%"><stop offset="0%" stop-color="#16345a"/><stop offset="100%" stop-color="#060f1e"/></radialGradient></defs>')
+    ships = "".join(f'<path class="ship" vector-effect="non-scaling-stroke" d="{SHIP_D}"/>' for _ in range(max(3, len(d["legs"]))))
+    lanes = "".join(f'<path class="rglow l{j}"/>' for j in range(len(d["legs"]))) + "".join(f'<path class="rline l{j}"/>' for j in range(len(d["legs"]))) \
+        + "".join(f'<path class="rflow l{j}"/>' for j in range(len(d["legs"])))
+    return (f'<div class="stage"><div class="cam">'
+            + f'<img class="relief" src="assets/relief_{k}.jpg" alt="">'
+            + f'<div class="tint"></div><svg class="flat">{defs}<path class="hotland"/><path class="coast"/><path class="border"/>'
+            f'{lanes}{ships}</svg>{dots}</div>'
+            f'<svg class="globe">{defs}<path class="atmo"/><path class="sphere"/><path class="grat"/><path class="gland"/></svg>'
+            f'<div class="vig"></div>{hdr}{src}</div>')
+
+
+SHIP_D = "M -1 -0.34 L 0.45 -0.34 Q 0.85 -0.3 1.15 0 Q 0.85 0.3 0.45 0.34 L -1 0.34 Z"
+
+
+def page(cards: list[dict], w: int, h: int, still: bool) -> str:
+    secs = (1 / motion.FPS) if still else FRAMES / motion.FPS
+    total = secs * len(cards)
+    u = min(w, h) / 1080
+    clips = "\n".join(f'<div id="c{k}" class="clip" data-start="{k * secs:.4f}" data-duration="{secs:.4f}" data-track-index="1" '
+                      f'data-layout-allow-overflow data-layout-allow-overlap>{_card_html(k, d)}</div>' for k, d in enumerate(cards))
+    data = json.dumps([{**d, "w": w, "h": h} for d in cards], ensure_ascii=False)
+    scripts = "".join(f'<script src="assets/{Path(f).name}"></script>' for f in JS)
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width={w}, height={h}">
+{scripts}
+<style>
+@font-face {{ font-family: VFHead; src: url(assets/fonts/head.ttf); }}
+@font-face {{ font-family: VFBody; src: url(assets/fonts/body.ttf); }}
+html, body {{ margin: 0; background: #07101d; }}
+#root {{ position: relative; width: {w}px; height: {h}px; overflow: hidden; --u: {u:.4f}px; font-family: VFBody, sans-serif; color: #fff; }}
+.clip {{ position: absolute; inset: 0; }}
+{CSS}
+</style></head>
+<body>
+<div id="root" data-composition-id="geomap" data-start="0" data-duration="{total:.4f}" data-width="{w}" data-height="{h}" data-fps="{motion.FPS}">
+{clips}
+</div>
+<script>
+window.__timelines = window.__timelines || {{}};
+const tl = gsap.timeline({{ paused: true }});
+{SCRIPT}
+const CARDS = {data};
+CARDS.forEach((d, k) => card(k, d, k * {secs:.6f}, {secs:.6f}, {"true" if still else "false"}));
+tl.set({{}}, {{}}, {total:.4f});
+window.__timelines["geomap"] = tl;
+</script>
+</body></html>"""
+
+
+def card_data(spec: dict, w: int, h: int, log=print) -> dict | None:
+    """What one map needs: its stops, the sea lane, the box, the hot country."""
+    stops = []
+    for s in (spec or {}).get("stops") or []:
+        try:
+            lat, lon = float(s["lat"]), float(s["lon"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if -82 <= lat <= 82 and -180 <= lon <= 180:
+            stops.append({"name": str(s.get("name") or "")[:32], "lat": lat, "lon": lon, "hot": bool(s.get("hot"))})
+    if len(stops) < 2:
+        return None
+    pairs = legs_of(stops, spec.get("fan"))
+    legs = [sea_leg(stops[a], stops[b]) for a, b in pairs]
+    lane_at, reach = [], {pairs[0][0] if pairs else 0: 0}
+    for a, b in pairs:   # a lane starts when its first stop is reached (branches from one place start together)
+        lane_at.append(reach.get(a, 0))
+        reach[b] = reach.get(a, 0) + 1
+    box = frame_box(stops, [p for leg in legs for p in leg], w, h)
+    for s in stops:   # (the stops on the route's side of the meridian)
+        while s["lon"] - box["clon"] > 180:
+            s["lon"] -= 360
+        while s["lon"] - box["clon"] < -180:
+            s["lon"] += 360
+    return {"title": str(spec.get("title") or ""), "subtitle": str(spec.get("subtitle") or ""), "source": str(spec.get("source") or ""),
+            "stops": stops, "legs": legs, "leg_stops": pairs, "lane_at": lane_at, "box": box, "hot_countries": [str(x) for x in spec.get("hot_countries") or []]}
+
+
+def _project(work: Path, lang: str) -> Path:
+    p = motion._project(work, "geomap", lang)
+    for f in (*JS, *TOPO.values()):
+        shutil.copyfile(_mods() / f, p / "assets" / Path(f).name)
+    return p
+
+
+def _render(specs: list[dict], work: Path, w: int, h: int, lang: str, still: bool, log=print) -> tuple[Path | None, list[int]]:
+    """One HyperFrames render of these maps. Returns the frames folder and which specs came in (in order)."""
+    if not ready():
+        return None, []
+    cards, keep = [], []
+    for i, spec in enumerate(specs):
+        d = card_data(spec, w, h, log)
+        if d:
+            cards.append(d)
+            keep.append(i)
+    if not cards:
+        return None, []
+    html = page(cards, w, h, still) + f"<!-- {lang} -->"
+    proj = work / "geomap"
+    n = (1 if still else FRAMES) * len(cards)
+    try:   # drawn before (a render resumed): its frames are used again
+        if (proj / "index.html").read_text(encoding="utf-8") == html and len(list((proj / "frames").glob("frame_*.png"))) >= n:
+            return proj / "frames", keep
+    except OSError:
+        pass
+    proj = _project(work, lang)
+    from PIL import Image
+
+    for k, d in enumerate(cards):
+        im = relief(d["box"], w, h, log)
+        (im if im is not None else Image.new("RGB", (w, h), (12, 22, 38))).save(proj / "assets" / f"relief_{k}.jpg", quality=92)
+    (proj / "index.html").write_text(html, encoding="utf-8")
+    return motion._run(proj, n, log), keep
+
+
+def _frames(fdir: Path) -> list[Path]:
+    return sorted(fdir.glob("frame_*.png"))
+
+
+def stills(specs: list[dict], outs: list[Path], w: int, h: int, lang: str, work: Path, log=print) -> int:
+    """The maps' last moment as the scenes' pictures, all in one render. Returns how many were written."""
+    fdir, keep = _render(specs, work, w, h, lang, True, log)
+    if not fdir:
+        return 0
+    from PIL import Image
+
+    got = _frames(fdir)
+    done = 0
+    for k, i in enumerate(keep):
+        if k < len(got):
+            outs[i].parent.mkdir(parents=True, exist_ok=True)
+            Image.open(got[k]).convert("RGB").save(outs[i])
+            done += 1
+    return done
+
+
+def clip(spec: dict, work: Path, w: int, h: int, fps: int, frames: int, lang: str, out_mp4: Path, log=print) -> bool:
+    """The animated map as the scene's clip (held on its last frame when the scene is longer)."""
+    from .. import config
+    from . import render as _render_mod
+
+    fdir, keep = _render([spec], work, w, h, lang, False, log)
+    if not fdir or not keep:
+        return False
+    got = _frames(fdir)
+    pattern = str(fdir / (got[0].name.rsplit("_", 1)[0] + "_%0" + str(len(got[0].stem.rsplit("_", 1)[1])) + "d.png"))
+    extra_s = max(0.0, frames / max(1, fps) - FRAMES / motion.FPS)
+    vf = f"fps={fps},scale={w}:{h}:flags=lanczos" + (f",tpad=stop_mode=clone:stop_duration={extra_s + 0.5:.3f}" if extra_s > 0 else "") + ",format=yuv420p"
+    _render_mod.run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-framerate", str(motion.FPS), "-i", pattern, "-vf", vf,
+                     "-frames:v", str(frames), *_render_mod._venc(16), "-an", str(out_mp4)])
+    return out_mp4.exists() and out_mp4.stat().st_size > 0

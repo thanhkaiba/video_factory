@@ -635,6 +635,15 @@ def render_still_preview(spec: dict, out_png: Path, width: int = 1280, height: i
     """Render a crisp editorial 16:9 infographic PNG for a `graphic` spec (for review UI and non-HyperFrames fallback)."""
     from PIL import Image, ImageDraw
 
+    if str((spec or {}).get("kind")) == "map_route_full":   # the last moment of the animated map (geomap.py)
+        from . import geomap
+
+        try:
+            if geomap.ready() and geomap.stills([spec], [out_png], width, height, lang, out_png.parent / f"_geo_{out_png.stem}", log):
+                shutil.rmtree(out_png.parent / f"_geo_{out_png.stem}", ignore_errors=True)
+                return out_png
+        except Exception as e:  # noqa: BLE001 - the plain map below
+            log(f"Bản đồ chưa dựng được ({str(e)[:160]}): dùng bản đồ thường.")
     kind, v, _ = _prepare_full_spec(spec, width, height, None, log=log)
     if not kind:
         return None
@@ -789,6 +798,14 @@ def render_full_scene(spec: dict, work: Path, width: int, height: int, fps: int,
     from . import render as _render
 
     work.mkdir(parents=True, exist_ok=True)
+    if str((spec or {}).get("kind")) == "map_route_full":   # the exact animated map (geomap.py): globe, sea lanes, ships
+        from . import geomap
+
+        try:
+            if geomap.ready() and geomap.clip(spec, work, width, height, fps, frames, lang, out_mp4, log):
+                return True
+        except Exception as e:  # noqa: BLE001 - the plain map below
+            log(f"Bản đồ động chưa dựng được ({str(e)[:160]}): dùng bản đồ thường.")
     tile_out = work / "tile.png"
     kind, v, tile_path = _prepare_full_spec(spec, width, height, tile_out, log=log)
     if not kind:

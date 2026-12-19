@@ -1,0 +1,47 @@
+"""Exact animated maps (geomap.py): the sea lanes, the branches, the box, the page."""
+import unittest
+from unittest import mock
+
+from app.pipeline import geomap
+
+STOPS = [{"name": "ペルシャ湾", "lat": 26.5, "lon": 52.5, "hot": False}, {"name": "ホルムズ海峡", "lat": 26.57, "lon": 56.25, "hot": True},
+         {"name": "紅海へ", "lat": 12.6, "lon": 43.3, "hot": False}, {"name": "アジアへ", "lat": 1.3, "lon": 103.8, "hot": False}]
+
+
+class Geomap(unittest.TestCase):
+    def test_a_flow_that_splits_branches_from_the_last_place_it_passes(self):
+        self.assertEqual(geomap.legs_of(STOPS), [(0, 1), (1, 2), (1, 3)])
+        self.assertEqual(geomap.legs_of(STOPS, fan=False), [(0, 1), (1, 2), (2, 3)])
+        plain = [{"name": "Rotterdam"}, {"name": "Suez"}, {"name": "Singapore"}]
+        self.assertEqual(geomap.legs_of(plain), [(0, 1), (1, 2)])
+
+    def test_the_box_holds_every_stop_and_has_the_frames_shape(self):
+        b = geomap.frame_box(STOPS, [[s["lon"], s["lat"]] for s in STOPS], 1920, 1080)
+        self.assertAlmostEqual((b["lon1"] - b["lon0"]) / (b["lat1"] - b["lat0"]), 1920 / 1080, places=3)
+        for s in STOPS:
+            self.assertTrue(b["lon0"] < s["lon"] - b["clon"] < b["lon1"] and b["lat0"] < s["lat"] < b["lat1"])
+
+    def test_a_lane_across_the_date_line_stays_in_one_piece(self):
+        self.assertEqual(geomap._unwrap([[170, 0], [-175, 1], [-160, 2]]), [[170, 0], [185, 1], [200, 2]])
+
+    def test_without_the_sea_lanes_a_leg_is_straight(self):
+        with mock.patch.dict("sys.modules", {"searoute": None}):
+            self.assertEqual(geomap.sea_leg(STOPS[0], STOPS[1]), [[52.5, 26.5], [56.25, 26.57]])
+
+    def test_the_page_has_every_lane_stop_and_name(self):
+        with mock.patch.object(geomap, "sea_leg", side_effect=lambda a, b: [[a["lon"], a["lat"]], [b["lon"], b["lat"]]]):
+            d = geomap.card_data({"title": "石油", "stops": STOPS}, 1920, 1080)
+        self.assertEqual(d["leg_stops"], [(0, 1), (1, 2), (1, 3)])
+        self.assertEqual(d["lane_at"], [0, 1, 1])   # the two branches are drawn together
+        html = geomap.page([d], 1920, 1080, still=False)
+        for k in range(3):
+            self.assertIn(f'class="rline l{k}"', html)
+        self.assertIn("紅海へ", html)
+        self.assertIn('window.__timelines["geomap"]', html)
+
+    def test_one_place_is_no_map(self):
+        self.assertIsNone(geomap.card_data({"title": "x", "stops": STOPS[:1]}, 1920, 1080))
+
+
+if __name__ == "__main__":
+    unittest.main()

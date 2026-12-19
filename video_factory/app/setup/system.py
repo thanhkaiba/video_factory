@@ -509,7 +509,8 @@ def install_motion(log) -> None:
         (root / "package.json").write_text('{"name": "vf-motion", "private": true}', encoding="utf-8")
     log(f"Cài HyperFrames {motion.HF_VERSION} và GSAP {motion.GSAP_VERSION}...")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    p = subprocess.run([str(motion.node()), str(npm), "install", "--no-audit", "--no-fund", f"hyperframes@{motion.HF_VERSION}", f"gsap@{motion.GSAP_VERSION}"],
+    p = subprocess.run([str(motion.node()), str(npm), "install", "--no-audit", "--no-fund", f"hyperframes@{motion.HF_VERSION}", f"gsap@{motion.GSAP_VERSION}",
+                        "d3-geo@3", "d3-array@3", "topojson-client@3", "world-atlas@2"],   # (the exact maps: geomap.py)
                        cwd=root, env=motion.env(), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800, creationflags=flags)
     if p.returncode != 0:
         raise RuntimeError(f"npm install lỗi: {(p.stderr or p.stdout)[-400:]}")
@@ -518,6 +519,13 @@ def install_motion(log) -> None:
                        encoding="utf-8", errors="replace", timeout=1800, creationflags=flags)
     if p.returncode != 0:
         raise RuntimeError(f"Chưa tải được trình duyệt: {(p.stderr or p.stdout)[-400:]}")
+    try:   # the real sea lanes for the maps (geomap.py); the maps draw straight lanes without it
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "searoute"], capture_output=True, timeout=900, creationflags=flags)
+    except Exception:  # noqa: BLE001
+        pass
+    from ..pipeline import geomap
+
+    geomap.fetch_relief(log)
     log("Dựng thử một thẻ chương...")
     motion.self_test(log)
 

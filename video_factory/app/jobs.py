@@ -6895,6 +6895,17 @@ def _pic_prep(vid: int, log) -> None:
                 todo = [i for i, sc in enumerate(scenes) if sc.get("graphic") and not scene_files(vid, i)[1].exists()]
                 if todo:
                     log(f"Lô ảnh: dựng {len(todo)} bản đồ/biểu đồ trên máy này trước khi thuê GPU.")
+                maps = [i for i in todo if scenes[i]["graphic"].get("kind") == "map_route_full"]
+                if maps:   # the exact maps, all in one render (geomap.py)
+                    from .pipeline import geomap
+
+                    try:
+                        if geomap.ready():
+                            geomap.stills([scenes[i]["graphic"] for i in maps], [scene_files(vid, i)[1] for i in maps], w, h,
+                                          cfg.get("language") or "en", project_dir(vid) / "motion" / "geostills", log)
+                    except Exception as e:  # noqa: BLE001 - one by one below
+                        log(f"Bản đồ: chưa dựng cả loạt được ({str(e)[:160]}).")
+                    todo = [i for i in todo if not scene_files(vid, i)[1].exists()]
                 for i in todo:
                     motion.render_still_preview(scenes[i]["graphic"], scene_files(vid, i)[1], w, h, cfg.get("language") or "en", log)
         except Exception as e:  # noqa: BLE001
