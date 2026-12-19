@@ -158,6 +158,11 @@ class FigureStyle(unittest.TestCase):
         close = jobs._full_prompt({"figure_style": "painterly"}, "Ana sits.", {}, named=True, body=False)
         self.assertIn("soft and simplified", close)
         self.assertIn("painterly illustration", jobs._full_prompt({"figure_style": "painterly"}, "An empty kitchen", {}, people=False))
+        far = jobs._full_prompt({"style_prompt": "cinematic film still", "figure_style": "distant"}, "An old woman waits at the gate", {})
+        self.assertIn("from behind, from the side or turned away", far)
+        self.assertNotIn("well-shaped face", far)
+        self.assertEqual(figure_style.look({"figure_style": "distant"}), "")   # the channel's own photographic look
+        self.assertIn("never a close view of a face", figure_style.rule({"figure_style": "distant"}))
         plain = jobs._full_prompt({"style_prompt": "oil"}, "A tall man stands by the window", {})
         self.assertIn("well-shaped face", plain)
         self.assertNotIn("silhouette", plain)
