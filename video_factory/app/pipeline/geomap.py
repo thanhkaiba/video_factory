@@ -526,27 +526,46 @@ def _frames(fdir: Path) -> list[Path]:
 STILLS_PER_RENDER = 20
 
 
+def _blank(f: Path) -> bool:
+    from PIL import Image, ImageStat
+
+    return ImageStat.Stat(Image.open(f).convert("L")).mean[0] < 5
+
+
 def stills(specs: list[dict], outs: list[Path], w: int, h: int, lang: str, work: Path, log=print) -> int:
-    """The maps' last moment as the scenes' pictures, a few renders of up to 20. Returns how many were written."""
+    """The maps' last moment as the scenes' pictures, a few renders of up to 20. Returns how many were written.
+    The renderer's parallel workers each take their first frame before the relief picture has loaded: that frame comes
+    out black (#133, 2026-12-19: 5 of 94 maps, wherever a worker's share began). A black one is drawn again, alone."""
     from PIL import Image
 
-    done = 0
-    for a in range(0, len(specs), STILLS_PER_RENDER):
-        part, dest = specs[a:a + STILLS_PER_RENDER], outs[a:a + STILLS_PER_RENDER]
-        # a render's first frame is taken before its relief picture has loaded (black, #133 2026-12-19: one map in
-        # every render of 20): the first map drawn twice, its first frame thrown away
-        fdir, keep = _render(part[:1] + part, work / f"part{a // STILLS_PER_RENDER}", w, h, lang, True, log)
-        if not fdir:
-            continue
-        got = _frames(fdir)
-        for k, j in enumerate(keep):
-            if j == 0 or k >= len(got):
+    def render(idx: list[int], tag: str, pad: int = 1) -> list[int]:
+        """Draws these maps (the first `pad` frames thrown away); returns those that came out black."""
+        black = []
+        for a in range(0, len(idx), STILLS_PER_RENDER):
+            part = idx[a:a + STILLS_PER_RENDER]
+            fdir, keep = _render([specs[i] for i in part[:1] * pad + part], work / f"{tag}{a // STILLS_PER_RENDER}", w, h, lang, True, log)
+            if not fdir:
                 continue
-            i = j - 1
-            dest[i].parent.mkdir(parents=True, exist_ok=True)
-            Image.open(got[k]).convert("RGB").save(dest[i])
-            done += 1
-    return done
+            got = _frames(fdir)
+            for k, j in enumerate(keep):
+                if j < pad or k >= len(got):
+                    continue
+                i = part[j - pad]
+                if _blank(got[k]):
+                    black.append(i)
+                    continue
+                outs[i].parent.mkdir(parents=True, exist_ok=True)
+                Image.open(got[k]).convert("RGB").save(outs[i])
+        return black
+
+    left = render(list(range(len(specs))), "part")
+    for r in range(3):
+        if not left:
+            break
+        left = [b for i in left for b in render([i], f"again{r}_{i}_", pad=3)]   # (alone: the worker's first frames padded)
+    if left:
+        log(f"Bản đồ: {len(left)} bản đồ dựng ra khung đen, chưa dùng được.")
+    return sum(1 for i in range(len(specs)) if i not in left and outs[i].exists())
 
 
 def clip(spec: dict, work: Path, w: int, h: int, fps: int, frames: int, lang: str, out_mp4: Path, log=print) -> bool:

@@ -67,20 +67,28 @@ class Geomap(unittest.TestCase):
             d = geomap.card_data({"title": "x", "land": True, "stops": stops}, 1920, 1080)
         self.assertEqual(d["legs"], [[[49.68, 25.94], [38.06, 24.09]]])
 
-    def test_a_renders_first_frame_is_thrown_away(self):   # it comes out black (#133: 5 of 94 maps)
+    def test_a_black_frame_is_drawn_again_alone(self):   # #133: one black map wherever a render worker began
         import tempfile
         from pathlib import Path
         from PIL import Image
 
         with tempfile.TemporaryDirectory() as t:
             t = Path(t)
-            for k, c in enumerate([(0, 0, 0), (0, 0, 0), (9, 9, 9), (7, 7, 7)]):
-                Image.new("RGB", (4, 4), c).save(t / f"frame_{k + 1:06d}.png")
+            calls = []
+
+            def render(specs, work, *a, **k):
+                calls.append(list(specs))
+                work.mkdir(parents=True, exist_ok=True)
+                shades = {1: [(9, 9, 9), (9, 9, 9), (0, 0, 0), (7, 7, 7)], 2: [(0, 0, 0), (8, 8, 8), (0, 0, 0), (8, 8, 8)]}[len(calls)]
+                for n, c in enumerate(shades):
+                    Image.new("RGB", (4, 4), c).save(work / f"frame_{n + 1:06d}.png")
+                return work, list(range(len(specs)))
+
             outs = [t / "a.png", t / "b.png", t / "c.png"]
-            with mock.patch.object(geomap, "_render", return_value=(t, [0, 1, 2, 3])) as r:
+            with mock.patch.object(geomap, "_render", side_effect=render):
                 self.assertEqual(geomap.stills(["A", "B", "C"], outs, 4, 4, "ja", t), 3)
-            self.assertEqual(r.call_args[0][0], ["A", "A", "B", "C"])
-            self.assertEqual([Image.open(o).getpixel((0, 0)) for o in outs], [(0, 0, 0), (9, 9, 9), (7, 7, 7)])
+            self.assertEqual(calls, [["A", "A", "B", "C"], ["B", "B", "B", "B"]])
+            self.assertEqual([Image.open(o).getpixel((0, 0)) for o in outs], [(9, 9, 9), (8, 8, 8), (7, 7, 7)])
 
     def test_one_place_is_no_map(self):
         self.assertIsNone(geomap.card_data({"title": "x", "stops": STOPS[:1]}, 1920, 1080))
