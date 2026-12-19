@@ -319,8 +319,14 @@ def drawing_on(prefer_helper: bool = False, cancel=None, who=None):
         _waiting_by[who] = _waiting_by.get(who, 0) + 1
         try:
             while True:
-                free = [u for u in helpers() if u not in _leased and _helper_free(u)]
+                lent = helpers()
+                free = [u for u in lent if u not in _leased and _helper_free(u)]
                 order = free if peer_only else (free + [own]) if prefer_helper else ([own] + free)
+                if free or any(u in _leased for u in lent):
+                    # a machine busy with our own pictures (another video of the batch) is no machine missing: the
+                    # wait counts only while none is there for us (#133, 2026-12-19: a JP picture waited its turn behind
+                    # RO and PL for 30 minutes on the one lent 4090 and the step stopped, "no machine free")
+                    since = time.time()
                 if peer_only and not free and time.time() - since > PEER_WAIT:
                     raise RuntimeError("Bước vẽ ảnh chạy trên máy khác của bạn nhưng không có máy nào rảnh và cho mượn (Cài đặt → Máy xung quanh).")
                 pick = next((u for u in order if u not in _leased), None)

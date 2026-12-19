@@ -74,6 +74,32 @@ class PeerStepTest(unittest.TestCase):
                     pass
         self.assertIn("máy", str(e.exception))
 
+    def test_a_peer_busy_with_our_own_pictures_is_waited_for_not_given_up(self):   # #133 2026-12-19
+        import threading
+        import time as _t
+
+        peer = "http://100.1.1.1:8188"
+        vals = {"peer_only": True, "comfy_url": "http://127.0.0.1:8188", "gpu_rent": False}
+        got, err = [], []
+        with mock.patch.object(config, "get", side_effect=lambda k: vals.get(k, config.DEFAULTS.get(k))), \
+                mock.patch.object(images, "helpers", return_value=[peer]), \
+                mock.patch.object(images, "_helper_free", return_value=True), mock.patch.object(images, "PEER_WAIT", 0.3):
+            with images.drawing_on(who=136):   # another video of the batch holds the one peer for longer than PEER_WAIT
+
+                def second():
+                    try:
+                        with images.drawing_on(who=133) as pick:
+                            got.append(pick)
+                    except RuntimeError as e:
+                        err.append(e)
+
+                t = threading.Thread(target=second)
+                t.start()
+                _t.sleep(0.8)
+            t.join(5)
+        self.assertEqual(err, [])
+        self.assertEqual(got, [peer])
+
     def test_the_character_sheets_go_to_a_free_peer_too(self):
         """sets._gen drew on this machine's own ComfyUI: on the 1660 (none) every sheet would have failed."""
         from contextlib import contextmanager
