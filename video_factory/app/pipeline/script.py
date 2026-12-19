@@ -1094,7 +1094,9 @@ def review_loop(ch: dict, sb: dict, topic: str, log=print, research_text: str = 
         _step(log, f"Kịch bản: đang sửa theo {len(todo)} góp ý ({result['score']}/10)")
         changed = revise(ch, sb, todo, small_too=bool(need and result["score"] < need))
         log(f"Đã sửa {changed} cảnh theo {len(todo)} góp ý. Xong bước duyệt.")
-        if changed and ch["config"].get("content_type") in STORY_KINDS:
+        # checked again after the fix: a story always, any script under the channel's minimum (#133, an explainer,
+        # 2026-12-19: fixed at 6/10 and never scored again, so the minimum could not be met)
+        if changed and (ch["config"].get("content_type") in STORY_KINDS or (need and result["score"] < need)):
             previous = result
             log("Đối chiếu các lỗi đã sửa với kịch bản mới...")
             result = review(ch, sb, topic, research_text, todo)

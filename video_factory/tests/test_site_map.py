@@ -100,26 +100,24 @@ class SiteMap(unittest.TestCase):
 
 
 class ReviewRestages(unittest.TestCase):
-    def test_a_staging_fault_goes_back_to_the_director_with_its_note(self):
+    def test_a_staging_note_is_logged_and_not_sent_back_to_the_director(self):
+        # owner, 2026-12-13: the review fixes what it finds and is done; Tập 6 spent an hour restaging 184 scenes for
+        # one note (review_and_restage)
         from app import jobs
 
         sb = {"scenes": [{"narration": "x"}, {"narration": "y"}]}
-        calls = []
+        said = []
 
         def review(ch, sb_, log):
-            if not calls:
-                sb_["scenes"][0]["restage_note"] = "look west toward the bamboo fence to the back garden"
+            sb_["scenes"][0]["restage_note"] = "look west toward the bamboo fence to the back garden"
             return 1
 
-        def stage(ch, sb_, log, aspect=0, notes=None):
-            calls.append(notes)
-            return 2
-
-        with mock.patch.object(sets, "review", side_effect=review) as rv, mock.patch.object(sets, "stage", side_effect=stage):
-            jobs.review_and_restage({"config": {}}, sb, lambda *_: None)
-        self.assertEqual(calls, [{0: "look west toward the bamboo fence to the back garden"}])
-        self.assertEqual(rv.call_count, 2)                    # looked at once more after the new staging
+        with mock.patch.object(sets, "review", side_effect=review) as rv, mock.patch.object(sets, "stage") as st:
+            jobs.review_and_restage({"config": {}}, sb, said.append)
+        st.assert_not_called()
+        self.assertEqual(rv.call_count, 1)
         self.assertNotIn("restage_note", sb["scenes"][0])
+        self.assertIn("không dàn lại", said[-1])
 
 
 class SketchNotes(unittest.TestCase):

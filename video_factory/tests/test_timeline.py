@@ -10,8 +10,16 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-TMP = Path(tempfile.mkdtemp(prefix="vf_tl_"))
-os.environ["VF_DATA_DIR"] = str(TMP)
+from tests import isolate  # noqa: E402
+
+# (setting VF_DATA_DIR here came too late once conftest.py had imported the app: the shots were looked for elsewhere)
+TMP = isolate.data("vf_tl_")
+
+
+def setup_module():
+    # other test modules imported after this one moved the app to their own folders: this one's again, at its start
+    global TMP
+    TMP = isolate.data("vf_tl_")
 
 from PIL import Image  # noqa: E402
 
@@ -137,7 +145,14 @@ def test_api_serves_only_its_files():
     bad = c.get(f"/api/timeline/{VID}/file", params={"p": str(TMP / "projects" / str(VID) / "storyboard.json")})
     assert bad.status_code == 403, "a file the timeline does not name is never served"
     r = c.post(f"/api/timeline/{VID}/shot/c002/upload", data={"kind": "picture"}, files={"file": ("x.jpg", open(TMP / "p.png", "rb"), "image/jpeg")})
-    assert r.status_code == 200 and "picture" in r.json()["shots"][1]["layers"] and r.json()["shots"][1]["top_play"]
+    sh = r.json()["shots"][1]
+    assert r.status_code == 200 and sh["has_picture"]
+    # one layer shown unless the owner puts one over the other (owner, 2026-12-13: a clip shot on the Video row, a
+    # picture shot on the Ảnh row); both chosen: the upper one is played too
+    doc = T.get(VID)
+    both = {**T.shot(doc, sh["id"]), "layers": ["clip", "picture"]}   # (a copy: the later tests keep the default)
+    up = T.top(both, doc)
+    assert up is None or timeline_api._play(VID, both, up[0], up[1])
     assert c.get(f"/api/timeline/{VID}/thumb/c002").status_code == 200
 
 

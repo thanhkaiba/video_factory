@@ -215,14 +215,17 @@ class RegionsTest(unittest.TestCase):
 
         scenes = [{"place": "yard"} for _ in range(70)]
         by = lambda o: {int(x.get("index", -1)): x for x in o.get("shots") or []}   # noqa: E731
-        out = sets._plan_parts(ask, scenes, by, "BROKE RULE h): {}.\n\n", lambda m: None)
+        said = []
+        out = sets._plan_parts(ask, scenes, by, "BROKE RULE h): {}.\n\n", said.append)
         self.assertEqual(sorted(by(out)), list(range(70)))
         self.assertEqual(out["places"], [{"name": "yard"}])
         self.assertEqual(len(out["fixes"]), 3)
-        self.assertEqual(sets.side_breaks(scenes, by(out)), [])   # the parts that swapped sides were staged again
+        # a part that swaps sides is said, not asked again (owner, 2026-12-13: no back-and-forth): one call a part
+        self.assertEqual(len(calls), 1 + 3)
+        self.assertTrue(any("sai trục 180°" in m for m in said), said)
         self.assertIn("HOW THE SCENES BEFORE THIS PART ARE STAGED", calls[2])
         self.assertIn("29: place=yard", calls[2])
-        self.assertTrue(any("BROKE RULE h" in c for c in calls))
+        self.assertFalse(any("BROKE RULE h" in c for c in calls))   # (never asked again)
 
     def test_the_review_corrects_scenes_and_keeps_their_blocking(self):
         from unittest import mock

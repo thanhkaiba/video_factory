@@ -30,6 +30,20 @@ class ExplainerReview(unittest.TestCase):
         self.assertNotIn("MAP AND DATA EXPLAINER", self._system({}))
 
 
+class ScoredAgain(unittest.TestCase):
+    def test_an_explainer_under_the_minimum_is_scored_again_after_the_fix(self):
+        # #133: fixed at 6/10 and never scored again, so the channel's minimum could not be met
+        scores = iter([6, 8])
+        issue = {"scene": 1, "severity": "medium", "problem": "p", "fix": "f"}
+        rev = lambda *a, **k: {"score": next(scores), "summary": "s", "issues": [issue], "verdict": "revise", "fact_checks": []}   # noqa: E731
+        ch = {"config": {"content_type": "facts", "script_min_score": 8}}
+        sb = {}
+        with mock.patch.object(script, "review", side_effect=rev) as rv, mock.patch.object(script, "revise", return_value=3):
+            script.review_loop(ch, sb, "t", lambda *_: None)
+        self.assertEqual(rv.call_count, 2)
+        self.assertEqual((sb["review"]["initial_score"], sb["review"]["score"], sb["review"]["passed"]), (6, 8, True))
+
+
 class OwedSteps(unittest.TestCase):
     def test_a_script_written_before_the_map_step_owes_it(self):
         # #133: written before the map and data step was in the app - 251 AI pictures and no map
