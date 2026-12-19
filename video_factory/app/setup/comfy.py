@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import shlex
 import subprocess
+import threading
 import time
 from pathlib import Path
 from urllib.parse import urlparse
@@ -112,6 +113,14 @@ def ensure_running(log=print, features: set[str] | None = None) -> None:
         return
     if config.get("peer_only"):   # the step is drawn on the owner's other machines, never here: their ComfyUI is started
         return                    # by lending (peers.lease) and each picture waits for one (images.drawing_on)
+    with _start_lock:   # several videos drawing side by side (a picture batch) start this machine's ComfyUI once
+        _ensure_local(log)
+
+
+_start_lock = threading.Lock()
+
+
+def _ensure_local(log) -> None:
     if images.comfy_alive():
         return
     if not installed():

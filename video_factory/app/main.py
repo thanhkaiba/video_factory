@@ -2208,12 +2208,14 @@ def api_picbatch():
 
 @app.post("/api/picbatch")
 def api_picbatch_create(body: dict):
-    """{"videos": [...], "machine": "rent"}: these videos' pictures are drawn on one rented GPU once all their scripts
-    are approved; their voices, sound and music after (owner, 2026-12-19)."""
+    """{"videos": [...], "machine": "rent", "music": [...]}: these videos' pictures are drawn on one machine in turns
+    once all their scripts are approved; then their voices, sound and music; the "music" videos (already drawn) have
+    their music made again on that machine meanwhile (owner, 2026-12-19)."""
     from . import picbatch
 
     try:
-        return picbatch.create([int(x) for x in body.get("videos") or []], str(body.get("machine") or "rent"))
+        return picbatch.create([int(x) for x in body.get("videos") or []], str(body.get("machine") or "rent"),
+                               [int(x) for x in body.get("music") or []])
     except ValueError as e:
         _fail(e)
 

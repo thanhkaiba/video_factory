@@ -640,6 +640,10 @@ def _owed_new_steps(cfg: dict, sb: dict) -> list[str]:
     if cfg.get("explainer_graphics") and cfg.get("format") != "short" and not sb.get("explainer_planned") \
             and not any(sc.get("graphic") for sc in sb.get("scenes") or []) and len(sb.get("scenes") or []) >= 4:
         owed.append("explainer")
+    # the date and place on screen, turned on after the script was written (owner, 2026-12-19: RO/PL true crime)
+    if cfg.get("history_marks") and not sb.get("marks_planned") and not any(sc.get("mark") for sc in sb.get("scenes") or []) \
+            and len(sb.get("scenes") or []) >= 4:
+        owed.append("marks")
     return owed
 
 
@@ -747,7 +751,10 @@ def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: st
     step("shots", True, lambda: script.revise_shots(ch, sb, log), "Bỏ qua bước duyệt kế hoạch góc máy")
     step("market", bool(cfg.get("marketing", True)), lambda: script.market(ch, sb, log), "Bỏ qua bước marketing (tiêu đề, thumbnail)")
     step("hook", bool(cfg.get("marketing", True)), lambda: script.keep_promise(ch, sb, log), "Bỏ qua bước kiểm câu mở đầu")   # the first minute keeps the title's promise
-    step("marks", bool(cfg.get("history_marks")), lambda: script.history_marks(ch, sb, log), "Bỏ qua bước đánh dấu thời gian và địa điểm")
+    def marks():
+        script.history_marks(ch, sb, log)
+        sb["marks_planned"] = True   # (marked, even when no scene moved in time or place: not owed again)
+    step("marks", bool(cfg.get("history_marks")), marks, "Bỏ qua bước đánh dấu thời gian và địa điểm")
     # the edit's rhythm, planned from the whole story: how tense each scene is, a second camera position at the peaks,
     # the facts worth reading on screen, the journeys worth a map (long videos; a channel setting)
     step("rhythm", cfg.get("edit_rhythm", True) is not False and cfg.get("format") != "short", lambda: script.rhythm_pass(ch, sb, log), "Bỏ qua bước lên nhịp dựng")
@@ -4083,11 +4090,15 @@ def _run_pipeline(vid: int) -> None:
     # Lô ảnh (picbatch.py; owner, 2026-12-19): the videos of a batch wait here, script approved, until all of them
     # are; then every one is prepared without the GPU and their pictures are drawn back to back on one rental, the
     # voices, sound and music after
-    if picbatch.member(vid) and not pictures_first(db.get_video(vid)) and any(not scene_files(vid, i)[1].exists() for i in range(n)):
+    if picbatch.member(vid) and not pictures_first(db.get_video(vid)):
         picbatch.arrive(vid, log, prep=_pic_prep)
         sb = load_storyboard(vid)   # (prepared in another thread: the shared pictures' plan, the maps and charts)
         scenes = sb["scenes"]
     first = pictures_first(db.get_video(vid))
+    if first and not picbatch.drawing_now(vid):   # a mark left from a batch that is over: its voices are read as usual
+        with steps._lock:
+            db.update_video(vid, meta={k: x for k, x in (db.get_video(vid) or {}).get("meta", {}).items() if k != "pictures_first"})
+        first = False
     if stepwise and not first:   # the voices are a step of their own: read now, on the machine the owner chose for them
         defer_voice = False
         steps.before(vid, "voice", cfg, log)
@@ -6476,6 +6487,10 @@ def _facebook_loop() -> None:
 
 
 def _loop() -> None:
+    try:   # a picture batch stopped while being prepared (a restart) is prepared again
+        picbatch.resume()
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
     while True:
         try:
             _work_once()
@@ -6695,7 +6710,7 @@ def _batch_turn() -> bool:
         return False
     if _pause["until"] > time.time() or not license.status()["valid"]:
         return False
-    for x in b.get("videos", []):
+    for x in b.get("order") or []:
         with _take_lock:
             v = db.get_video(x) or {}
             if v.get("status") != "queued" or not pictures_first(v) or x == _worker["vid"] or x in _tails or _ahead["vid"] == x:
@@ -6735,7 +6750,7 @@ def _rent_ahead(v: dict) -> bool:
 def _gpu_wanted() -> bool:
     """"GPU thuê": does a video want the rented GPU now or next? One in its GPU steps (past its script) with a rented
     step still ahead of it, or one waiting whose script is written and that has a rented step."""
-    if picbatch.drawing_left():   # a picture batch keeps its one machine until its last video is drawn
+    if picbatch.keeps_rental():   # a picture batch keeps its one rented machine until its last video is drawn
         return True
     if _worker["vid"]:
         v = db.get_video(_worker["vid"]) or {}
@@ -6939,7 +6954,10 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
         try:
             from . import rent
 
-            if rent.live() and not picbatch.drawing_left() and not any(x["id"] != vid and x["status"] == "queued" for x in db.list_videos()):
+            # (kept while a picture batch still draws on it, or when this video is queued again at once: a step the
+            # owner confirmed meanwhile, the batch's second half)
+            if rent.live() and not picbatch.keeps_rental() and not (steps.waiting_confirmed(vid) and not picbatch.holding(vid)) \
+                    and not any(x["id"] != vid and x["status"] == "queued" for x in db.list_videos()):
                 rent.stop_now()
                 rent.destroy("dừng ở bước duyệt")
         except Exception as e2:  # noqa: BLE001 - the idle timer gives it back anyway
@@ -7003,7 +7021,8 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
     finally:
         if gated:   # the owner answered "go" in the moment the stop was being made: it is taken now
             ans = ((db.get_video(vid) or {}).get("meta") or {}).get("gate_answer") or {}
-            if ans.get("action") == "go" or steps.waiting_confirmed(vid):
+            # (never one waiting for its picture batch: it would be run again and stopped again every few seconds)
+            if (ans.get("action") == "go" or steps.waiting_confirmed(vid)) and not picbatch.holding(vid):
                 enqueue(vid)
         else:   # stopped for another reason (cancel, error, quota, the queue held): no review left open on the page
             gates.clear(vid)

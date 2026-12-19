@@ -3,8 +3,9 @@ their pictures are drawn there one video after the other (owner, 2026-12-19: "đ
 trong hàng đợi, sau đó chọn gen trên ... thì gen trên đó luôn, vẫn lần lượt"; "1 lần thuê ... gen ảnh xong hết thì
 audio, sound, music tính sau").
 
-  create(videos, machine)  the batch is set up; the videos already waiting past their script have arrived, and when
-                   every one has, the batch starts at once
+  create(videos, machine, music)  the batch is set up; the videos already waiting past their script have arrived,
+                   and when every one has, the batch starts at once. `music`: videos already drawn whose music is made
+                   again in the second half on the batch's machine (#129, its music made on a CPU when the 4090 was off)
   arrive(vid)      called by a video's run once its script is approved, where its voices would be read: it waits there
                    (GateStop) until every video of the batch has arrived. The last one to arrive prepares all of them
                    with no GPU (the shared pictures' plan, the maps and charts), marks them `pictures_first` with their
@@ -16,7 +17,8 @@ audio, sound, music tính sau").
                    every video's voices, sound and music (and its film) on the machine still up, one video after the
                    other; each then stops at its thumbnail as usual
 
-The state is one small file (data/picbatch.json), so a restart picks the batch up where it was.
+States: waiting -> preparing -> drawing -> done (or cancelled). The state is one small file (data/picbatch.json): a
+restart in "preparing" prepares again (resume), in "drawing" the queue runs the marked videos again.
 """
 from __future__ import annotations
 
@@ -45,16 +47,37 @@ def _save(b: dict) -> None:
 
 
 def waiting_past_script(v: dict) -> bool:
-    """The video stopped after its approved script, before or at its pictures (its voices, the storyboard, the
-    reference pictures): it can join a batch at once."""
+    """The video stopped after its approved script, before its pictures (its voices, the reference pictures): it can
+    join a batch at once."""
     m = v.get("meta") or {}
     if v.get("status") == "refs":
         return True
-    return v.get("status") == "gate" and (m.get("step_wait") or {}).get("step") in ("voice", "frame", "images")
+    return v.get("status") == "gate" and (m.get("step_wait") or {}).get("step") in ("voice", "images")
+
+
+def _cfg(v: dict) -> dict:
+    return (db.get_channel(v.get("channel_id") or 0) or {}).get("config") or {}
+
+
+def _kind_no(v: dict) -> str:
+    """Why this video's channel cannot draw in a batch ("" = it can): only the plain drawn way, whose pictures need no
+    voice, and no review stop between the script and the pictures."""
+    from . import rig, steps
+
+    cfg = _cfg(v)
+    if not steps.stepwise(v.get("meta") or {}):
+        return "video cũ chạy liền, không có bước dừng"
+    if cfg.get("content_type") in ("vietsub", "audiostory") or cfg.get("picture_source") == "footage":
+        return "kênh không vẽ ảnh"
+    if rig.on(cfg):
+        return "kênh 3D/cắt ghép cần giọng trước khi dựng cảnh"
+    if gates.on(cfg):
+        return "kênh có bước duyệt ảnh mẫu/bảng cảnh"
+    return ""
 
 
 def candidate(v: dict) -> str:
-    """"" when the video may join a batch, else why not (said on the page)."""
+    """"" when the video may join a batch to be drawn, else why not (said on the page)."""
     if v.get("status") in ("published", "scheduled", "uploading", "cancelled", "review"):
         return "đã xong"
     m = v.get("meta") or {}
@@ -63,56 +86,109 @@ def candidate(v: dict) -> str:
         return "đã qua bước ảnh"
     if v.get("status") == "running" and (v.get("stage") or "") not in ("", "research", "script"):
         return "đang chạy bước sau kịch bản"
+    return _kind_no(v)
+
+
+def music_candidate(v: dict) -> str:
+    """"" when the video's music may be made again in the batch's second half: its pictures drawn, not running."""
+    from . import steps
+
+    if v.get("status") in ("published", "scheduled", "uploading", "cancelled", "running", "queued"):
+        return "đang chạy hoặc đã đăng"
+    m = v.get("meta") or {}
+    if not steps.stepwise(m) or not ((m.get("steps") or {}).get("images") or {}).get("done_at"):
+        return "chưa vẽ xong ảnh"
     return ""
 
 
-def create(videos: list[int], machine: str = "rent", start=None) -> dict:
-    """The batch of these videos on `machine`. `start(b)` is called (in a thread) when every video has already
-    arrived: the batch begins without waiting for a run to reach it."""
+def _left(b: dict) -> list[int]:
+    """The batch's videos still to arrive (a deleted, cancelled or failed one is not waited for)."""
+    return [x for x in b.get("videos", []) if x not in (b.get("arrived") or [])
+            and (db.get_video(x) or {}).get("status") not in ("cancelled", "error", None)]
+
+
+def create(videos: list[int], machine: str = "rent", music: list[int] | None = None) -> dict:
+    """The batch of these videos on `machine`; the videos of `music` have their music made again after the pictures.
+    When every video has already arrived, the batch begins at once (a thread: no run has to reach it)."""
     from . import steps
 
     if not steps.valid_machine(machine):
         raise ValueError("Chọn máy vẽ ảnh cho lô.")
-    vids, why = [], []
+    vids, why, again = [], [], []
     for x in dict.fromkeys(int(v) for v in videos):
         v = db.get_video(x)
-        if not v:
+        no = candidate(v) if v else "không còn"
+        (why.append(f"#{x} {no}") if no else vids.append(x))
+    for x in dict.fromkeys(int(v) for v in music or []):
+        if x in vids:
             continue
-        no = candidate(v)
+        v = db.get_video(x)
+        no = music_candidate(v) if v else "không còn"
         if no:
-            why.append(f"#{x} {no}")
+            why.append(f"#{x} (nhạc) {no}")
         else:
-            vids.append(x)
+            again.append(x)
     if not vids:
         raise ValueError("Không có video nào vẽ ảnh được" + (f" ({'; '.join(why)})" if why else "") + ".")
     with _lock:
-        b = load()
-        if b.get("state") == "drawing" and any((db.get_video(x) or {}).get("status") in ("queued", "running") for x in b.get("videos", [])):
-            raise ValueError("Một lô ảnh đang vẽ: chờ nó xong rồi lập lô mới.")
+        old = load()
+        if old.get("state") in ("preparing", "drawing"):
+            raise ValueError("Một lô ảnh đang chạy: chờ nó xong (hoặc huỷ nó) rồi lập lô mới.")
+        if old.get("state") == "waiting":
+            _release(old)
         arrived = [x for x in vids if waiting_past_script(db.get_video(x) or {})]
-        b = {"videos": vids, "machine": machine, "state": "waiting", "arrived": arrived, "at": time.time(), "skipped": why}
+        b = {"videos": vids, "music": again, "machine": machine, "state": "waiting", "arrived": arrived, "at": time.time(), "skipped": why}
         _save(b)
     for v in vids:
         db.log(v, f"Lô ảnh: vẽ ảnh xen kẽ trên {steps.label(machine)} cùng {', '.join('#' + str(x) for x in vids if x != v) or 'video này thôi'}; "
                   "vẽ xong cả lô thì làm giọng, tiếng động và nhạc.")
-    if len(arrived) == len(vids):
-        threading.Thread(target=lambda: _start(vids[0], print, start), daemon=True, name="picbatch-start").start()
+    for v in again:
+        db.log(v, f"Lô ảnh: nhạc của video này được làm lại trên {steps.label(machine)} sau khi lô vẽ xong ảnh, rồi dựng lại phim.")
+    if arrived and not _left(b):
+        threading.Thread(target=lambda: _start(arrived[0], print), daemon=True, name="picbatch-start").start()
     return b
+
+
+def _release(b: dict) -> None:
+    """A batch given up: its videos go on the usual way (each stops before its voices), none keeps the batch's marks."""
+    from . import jobs, steps
+
+    for x in b.get("videos", []):
+        v = db.get_video(x) or {}
+        with steps._lock:
+            m = dict((db.get_video(x) or {}).get("meta") or {})
+            if m.pop("pictures_first", None) and v.get("status") != "running":
+                db.update_video(x, meta=m)
+        if v.get("status") == "gate" and x in (b.get("arrived") or []) and not m.get("step_wait"):
+            jobs.enqueue(x)   # it waited for the batch: on to its voices' stop
 
 
 def cancel() -> dict:
     with _lock:
         b = load()
-        if b:
+        if b and b.get("state") not in ("done", "cancelled"):
             b["state"] = "cancelled"
             b["ended"] = time.time()
             _save(b)
+            _release(b)
         return b
 
 
 def member(vid: int) -> bool:
     b = load()
-    return b.get("state") in ("waiting", "drawing") and int(vid) in b.get("videos", [])
+    return b.get("state") in ("waiting", "preparing", "drawing") and int(vid) in b.get("videos", [])
+
+
+def holding(vid: int) -> bool:
+    """The video waits for the batch (arrived, not yet started): its run's stop must not queue it again."""
+    b = load()
+    return b.get("state") in ("waiting", "preparing") and int(vid) in (b.get("arrived") or [])
+
+
+def drawing_now(vid: int) -> bool:
+    """The batch draws now and this video is one of those it draws."""
+    b = load()
+    return b.get("state") == "drawing" and int(vid) in (b.get("order") or [])
 
 
 def _mark(vid: int, machine: str) -> None:
@@ -123,11 +199,10 @@ def _mark(vid: int, machine: str) -> None:
         m = dict((db.get_video(vid) or {}).get("meta") or {})
         m["pictures_first"] = True
         m["refs_done"] = True   # the batch is the owner's go for the pictures: no stop to ask for reference images
-        if steps.stepwise(m):
-            st = dict(m.get("steps") or {})
-            st["images"] = {"machine": machine, "confirmed_at": time.time(), "auto": False, "by": "lô ảnh"}
-            m["steps"] = st
-            m.pop("step_wait", None)
+        st = dict(m.get("steps") or {})
+        st["images"] = {"machine": machine, "confirmed_at": time.time(), "auto": False, "by": "lô ảnh"}
+        m["steps"] = st
+        m.pop("step_wait", None)
         db.update_video(vid, meta=m)
 
 
@@ -136,10 +211,15 @@ def arrive(vid: int, log=print, prep=None) -> None:
     the last one prepares every video (`prep(vid, log)`, no GPU), queues the others and returns: it draws first."""
     with _lock:
         b = load()
-        if b.get("state") != "waiting" or int(vid) not in b.get("videos", []):
+        if int(vid) not in b.get("videos", []):
+            return
+        if b.get("state") == "preparing" and int(vid) in (b.get("order") or []):
+            log("Lô ảnh đang chuẩn bị: video này vào hàng vẽ khi chuẩn bị xong.")
+            raise gates.GateStop("Chờ lô ảnh chuẩn bị xong.")
+        if b.get("state") != "waiting":
             return
         b["arrived"] = sorted(set(b.get("arrived") or []) | {int(vid)})
-        left = [x for x in b["videos"] if x not in b["arrived"] and (db.get_video(x) or {}).get("status") not in ("cancelled", "error", None)]
+        left = _left(b)
         _save(b)
         if left:
             log(f"Lô ảnh: kịch bản đã duyệt. Chờ {', '.join('#' + str(x) for x in left)} tới bước ảnh rồi vẽ cả lô "
@@ -148,17 +228,16 @@ def arrive(vid: int, log=print, prep=None) -> None:
     _start(int(vid), log, prep, going=True)
 
 
-def _start(first: int, log=print, prep=None, going: bool = False) -> None:
-    """Every video of the batch is prepared with no GPU, marked to draw first on the batch's machine and queued (the
-    `first` one goes on in its own run when `going`)."""
+def _start(first: int, log=print, prep=None, going: bool = False, again: bool = False) -> None:
+    """Every arrived video is prepared with no GPU, marked to draw first on the batch's machine and queued (the
+    `first` one goes on in its own run when `going`). The state says "preparing" meanwhile: no machine is rented yet."""
     with _lock:
         b = load()
-        if b.get("state") != "waiting":
+        if b.get("state") not in (("waiting", "preparing") if again else ("waiting",)):
             return
-        b["state"] = "drawing"
-        b["started"] = time.time()
+        order = b.get("order") if again and b.get("order") else [first] + [x for x in b["videos"] if x != first and x in (b.get("arrived") or [])]
+        b.update(state="preparing", order=order, started=time.time())
         _save(b)
-    order = [first] + [x for x in b["videos"] if x != first and x in b.get("arrived", [])]
     if prep is None:
         from .jobs import _pic_prep as prep
     for x in order:   # everything that needs no GPU first: no rented minute waits for Claude or a chart
@@ -166,13 +245,18 @@ def _start(first: int, log=print, prep=None, going: bool = False) -> None:
             db.log(x, m)
         try:
             prep(x, note)
-        except gates.GateStop:
-            raise
         except Exception as e:  # noqa: BLE001 - made in the run instead, as without a batch
             note(f"Lô ảnh: chưa chuẩn bị trước được ({str(e)[:200]}); làm trong lúc vẽ.")
         _mark(x, b.get("machine") or "rent")
+    with _lock:
+        cur = load()
+        if cur.get("state") != "preparing" or cur.get("at") != b.get("at"):   # cancelled meanwhile
+            return
+        cur["state"] = "drawing"
+        _save(cur)
     for x in (order[1:] if going else order):
-        db.update_video(x, status="queued", error="")
+        if (db.get_video(x) or {}).get("status") != "running":
+            db.update_video(x, status="queued", error="")
     log(f"Lô ảnh đủ {len(order)} video: vẽ xen kẽ từng ảnh của {', '.join('#' + str(x) for x in order)} trên cùng một máy; "
         "vẽ xong cả lô thì làm giọng, tiếng động và nhạc.")
     try:
@@ -183,41 +267,88 @@ def _start(first: int, log=print, prep=None, going: bool = False) -> None:
         pass
 
 
+def resume() -> None:
+    """At start: a batch stopped while it was being prepared is prepared again (each step keeps what it made)."""
+    b = load()
+    if b.get("state") == "preparing" and b.get("order"):
+        threading.Thread(target=lambda: _start(b["order"][0], print, again=True), daemon=True, name="picbatch-start").start()
+
+
 def drawing_left() -> bool:
     """The batch is drawing and one of its videos still waits or runs with its pictures to draw."""
     b = load()
     if b.get("state") != "drawing":
         return False
-    for x in b.get("videos", []):
+    for x in b.get("order") or []:
         v = db.get_video(x) or {}
         if v.get("status") in ("queued", "running") and (v.get("meta") or {}).get("pictures_first"):
             return True
     return False
 
 
-AFTER = ("voice", "sound", "render")   # the batch's second half: each video's voices, sound and music, then its film
+def keeps_rental() -> bool:
+    """The rented machine is the batch's and pictures are still to come on it: never given back meanwhile."""
+    return (load().get("machine") or "rent") == "rent" and drawing_left()
+
+
+AFTER = ("voice", "clips", "sound", "render")   # the second half: voices, any clips, sound and music, then the film
+
+
+def _finished(b: dict, x: int) -> bool:
+    v = db.get_video(x)
+    return x in (b.get("done") or []) or not v or v.get("status") in ("cancelled", "error") \
+        or not (v.get("meta") or {}).get("pictures_first")
 
 
 def drawn(vid: int) -> bool:
     """A video of the batch has its pictures. When it is the last, the batch's second half starts: every video's
     voices, sound and music are confirmed (sound on the batch's machine) and each video goes back to the queue, one
-    after the other, while the machine is still up. True when this was the last."""
+    after the other, while the machine is still up; the music videos too. True when this was the last."""
     with _lock:
         b = load()
-        if b.get("state") != "drawing" or int(vid) not in b.get("videos", []):
+        if b.get("state") != "drawing" or int(vid) not in (b.get("order") or []):
             return False
         b.setdefault("done", [])
         if int(vid) not in b["done"]:
             b["done"].append(int(vid))
-        last = all(x in b["done"] or (db.get_video(x) or {}).get("status") in ("cancelled", "error") for x in b["videos"])
+        last = all(_finished(b, x) for x in b["order"])
         if last:
             b["state"] = "done"
             b["ended"] = time.time()
         _save(b)
     if last:
+        machine = b.get("machine") or "rent"
+        for x in b["order"]:
+            if x not in b["done"]:   # failed or cancelled in the batch: run again later without its mark
+                _unmark(x)
         for x in b["done"]:
-            _go_on(x, b.get("machine") or "rent")
+            _go_on(x, machine)
+        for x in b.get("music") or []:
+            try:
+                _music_again(x, machine)
+            except Exception as e:  # noqa: BLE001 - the batch's own videos go on whatever happens to it
+                db.log(x, f"Lô ảnh: chưa làm lại nhạc được ({str(e)[:200]}).")
     return last
+
+
+def _unmark(vid: int) -> None:
+    from . import steps
+
+    with steps._lock:
+        m = dict((db.get_video(vid) or {}).get("meta") or {})
+        if m.pop("pictures_first", None):
+            db.update_video(vid, meta=m)
+
+
+def _confirm(m: dict, cfg: dict, machine: str, names, fresh: bool = False) -> dict:
+    from . import steps
+
+    st = dict(m.get("steps") or {})
+    for k in names:
+        if fresh or not (st.get(k) or {}).get("confirmed_at"):
+            st[k] = {"machine": machine if k in ("clips", "sound") else steps.default_machine(cfg, k), "confirmed_at": time.time(),
+                     "auto": False, "by": "lô ảnh"}
+    return st
 
 
 def _go_on(vid: int, machine: str) -> None:
@@ -225,19 +356,11 @@ def _go_on(vid: int, machine: str) -> None:
     from . import steps
 
     v = db.get_video(vid) or {}
-    ch = db.get_channel(v.get("channel_id") or 0) or {}
-    cfg = ch.get("config") or {}
     with steps._lock:
         m = dict((db.get_video(vid) or {}).get("meta") or {})
-        if not steps.stepwise(m):
-            return
-        st = dict(m.get("steps") or {})
-        for k in AFTER:
-            if not (st.get(k) or {}).get("confirmed_at"):
-                st[k] = {"machine": machine if k == "sound" else steps.default_machine(cfg, k), "confirmed_at": time.time(),
-                         "auto": False, "by": "lô ảnh"}
-        m["steps"] = st
+        m["steps"] = _confirm(m, _cfg(v), machine, AFTER)
         m.pop("step_wait", None)
+        m.pop("pictures_first", None)
         db.update_video(vid, meta=m)
     if (db.get_video(vid) or {}).get("status") == "gate":   # stopped earlier: queued now (the one stopping now: its run's stop does it)
         from . import jobs
@@ -245,13 +368,48 @@ def _go_on(vid: int, machine: str) -> None:
         jobs.enqueue(vid)
 
 
+def _music_again(vid: int, machine: str) -> None:
+    """A drawn video's music made again on the batch's machine, then its film again: the old music is put aside (the
+    music director's plan is kept), its sound, render and thumbnail steps start over; its sound effects are kept."""
+    from . import jobs, steps
+
+    v = db.get_video(vid) or {}
+    if music_candidate(v):
+        return
+    proj = jobs.project_dir(vid)
+    for name in ("music.mp3", "mix.wav"):
+        f = proj / name
+        if f.exists():
+            f.replace(proj / f"{f.stem}.before_batch{f.suffix}")
+    with steps._lock:
+        m = dict((db.get_video(vid) or {}).get("meta") or {})
+        st = dict(m.get("steps") or {})
+        for k in ("sound", "render", "thumb", "publish"):
+            st.pop(k, None)
+        m["steps"] = _confirm({"steps": st}, _cfg(v), machine, ("sound", "render"), fresh=True)
+        m.pop("step_wait", None)
+        db.update_video(vid, meta=m, stage="sound")
+    db.log(vid, "Lô ảnh: làm lại nhạc nền trên máy của lô, rồi dựng lại phim.")
+    jobs.enqueue(vid)
+
+
+def choices() -> list[dict]:
+    """Every video the page may offer: to draw in a batch (`why` "" = it can) or to have its music made again."""
+    out = []
+    for v in db.list_videos():
+        if v.get("status") in ("published", "cancelled"):
+            continue
+        out.append({"id": v["id"], "channel_id": v.get("channel_id"), "title": v.get("title") or v.get("topic") or "",
+                    "status": v.get("status"), "why": candidate(v), "music_why": music_candidate(v), "ready": waiting_past_script(v)})
+    return out
+
+
 def view() -> dict:
+    """The batch for the page: its videos and how far each is; while none is under way, the videos it may take."""
     b = load()
-    if not b:
-        return {}
-    rows = []
-    for x in b.get("videos", []):
-        v = db.get_video(x) or {}
-        rows.append({"id": x, "title": v.get("title") or v.get("topic") or "", "status": v.get("status"),
-                     "arrived": x in (b.get("arrived") or []), "drawn": x in (b.get("done") or [])})
-    return {**b, "rows": rows}
+    rows = [{"id": x, "title": (db.get_video(x) or {}).get("title") or (db.get_video(x) or {}).get("topic") or "",
+             "status": (db.get_video(x) or {}).get("status"), "arrived": x in (b.get("arrived") or []),
+             "drawn": x in (b.get("done") or [])} for x in b.get("videos", [])]
+    music = [{"id": x, "title": (db.get_video(x) or {}).get("title") or ""} for x in b.get("music") or []]
+    active = b.get("state") in ("waiting", "preparing", "drawing")
+    return {**b, "rows": rows, "music_rows": music, "choices": [] if active else choices()}

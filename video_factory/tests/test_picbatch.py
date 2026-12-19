@@ -130,8 +130,8 @@ class Batch(unittest.TestCase):
         done = threading.Event()
         real = picbatch._start
 
-        def start(first, log, prep, going=False):
-            real(first, log, lambda x, log: prepared.append(x), going)
+        def start(first, log=print, prep=None, going=False, again=False):
+            real(first, log, lambda x, log: prepared.append(x), going, again)
             done.set()
         with mock.patch.object(picbatch, "_start", side_effect=start):
             picbatch.create(vids, "peer:may-4090")
@@ -151,6 +151,96 @@ class Batch(unittest.TestCase):
         b = picbatch.create([v, self.vids[0]])
         self.assertEqual(b["videos"], [self.vids[0]])
         self.assertTrue(b["skipped"])
+
+    def test_channels_that_need_voices_or_review_stops_first_are_left_out(self):
+        for cfg, why in (({"rig3d": "cutout"}, "3D"), ({"picture_source": "footage"}, "không vẽ"), ({"content_type": "vietsub"}, "không vẽ")):
+            cid = db.save_channel(None, f"Kênh {why} {len(cfg)}", cfg)
+            v = db.create_video(cid, "x")
+            steps.begin(v)
+            with mock.patch.object(picbatch.gates, "on", return_value=False):
+                self.assertIn(why, picbatch.candidate(db.get_video(v)), cfg)
+        with mock.patch.object(picbatch.gates, "on", return_value=True):
+            self.assertIn("duyệt", picbatch.candidate(db.get_video(self.vids[0])))
+
+    def test_a_failed_video_does_not_hold_the_batch(self):
+        a, b, c = self.vids
+        db.update_video(c, status="error")
+        with self.assertRaises(gates.GateStop):
+            picbatch.arrive(a, prep=lambda x, log: None)
+        picbatch.arrive(b, prep=lambda x, log: None)       # c failed: not waited for
+        self.assertEqual(picbatch.load()["order"], [b, a])
+        db.update_video(a, status="running")
+        with self.assertRaises(steps.StepStop):
+            jobs._batch_pictures_stop(a, True)
+        db.update_video(a, status="gate")
+        db.update_video(b, status="error")                 # failed while drawing: the batch still ends
+        with mock.patch.object(picbatch, "_finished", wraps=picbatch._finished):
+            self.assertTrue(picbatch.drawn(a) or picbatch.load()["state"] == "done")
+        self.assertEqual(picbatch.load()["state"], "done")
+        self.assertNotIn("pictures_first", db.get_video(b)["meta"])   # run again later, it reads its voices as usual
+
+    def test_a_video_waiting_for_its_batch_is_not_queued_again_and_cancel_lets_it_go_on(self):
+        a = self.vids[0]
+        with self.assertRaises(gates.GateStop):
+            picbatch.arrive(a)
+        db.update_video(a, status="gate")
+        self.assertTrue(picbatch.holding(a))
+        picbatch.cancel()
+        self.assertFalse(picbatch.holding(a))
+        self.assertEqual(db.get_video(a)["status"], "queued")
+        self.assertFalse(picbatch.member(a))
+
+    def test_the_rental_is_kept_only_for_a_batch_on_the_rented_machine(self):
+        for v in self.vids[:2]:
+            with self.assertRaises(gates.GateStop):
+                picbatch.arrive(v)
+        picbatch.arrive(self.vids[2])
+        self.assertTrue(picbatch.keeps_rental())
+        b = picbatch.load()
+        picbatch._save({**b, "machine": "local"})
+        self.assertTrue(picbatch.drawing_left())
+        self.assertFalse(picbatch.keeps_rental())
+
+    def test_a_batch_stopped_while_preparing_is_prepared_again(self):
+        b = picbatch.load()
+        picbatch._save({**b, "state": "preparing", "arrived": self.vids, "order": self.vids})
+        a = self.vids[1]
+        with self.assertRaises(gates.GateStop):   # run again after the restart: waits for the batch
+            picbatch.arrive(a)
+        picbatch._start(self.vids[0], prep=lambda x, log: None, again=True)
+        self.assertEqual(picbatch.load()["state"], "drawing")
+        self.assertTrue(all(db.get_video(v)["meta"].get("pictures_first") for v in self.vids))
+        self.assertTrue(all(db.get_video(v)["status"] == "queued" for v in self.vids))
+
+    def test_a_drawn_videos_music_is_made_again_after_the_pictures(self):
+        m = _video("Kênh Đức")
+        steps._save(m, steps={"images": {"machine": "local", "confirmed_at": 1, "done_at": 2},
+                              "sound": {"machine": "local", "confirmed_at": 1, "done_at": 3},
+                              "render": {"machine": "local", "confirmed_at": 1, "done_at": 4},
+                              "thumb": {"machine": "peer:x", "confirmed_at": 1}}, step_wait={"step": "thumb"})
+        db.update_video(m, status="gate", stage="check")
+        proj = jobs.project_dir(m)
+        (proj / "music.mp3").write_bytes(b"old")
+        b = picbatch.create(self.vids, "rent", music=[m])
+        self.assertEqual(b["music"], [m])
+        for v in self.vids[:2]:
+            with self.assertRaises(gates.GateStop):
+                picbatch.arrive(v)
+        picbatch.arrive(self.vids[2])
+        for v in self.vids:
+            db.update_video(v, status="running")
+            with self.assertRaises(steps.StepStop):
+                jobs._batch_pictures_stop(v, True)
+            db.update_video(v, status="gate")
+        got = db.get_video(m)
+        self.assertEqual(got["status"], "queued")
+        self.assertFalse((proj / "music.mp3").exists())
+        self.assertTrue((proj / "music.before_batch.mp3").exists())
+        st = got["meta"]["steps"]
+        self.assertEqual(st["sound"]["machine"], "rent")
+        self.assertFalse(st["sound"].get("done_at"))
+        self.assertNotIn("thumb", st)
+        self.assertNotIn("step_wait", got["meta"])
 
     def test_the_rental_is_asked_only_for_drawing(self):
         v = db.get_video(self.vids[0])

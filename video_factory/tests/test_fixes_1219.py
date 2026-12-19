@@ -84,6 +84,14 @@ class OwedSteps(unittest.TestCase):
         self.assertEqual(jobs._owed_new_steps(cfg, sb), [])
         self.assertEqual(jobs._owed_new_steps({}, {"scenes": [{"narration": "x"}] * 10}), [])
 
+    def test_date_and_place_marks_turned_on_after_the_script_are_owed(self):
+        # RO/PL true crime, 2026-12-19: marks turned on with #136 written and #137 being written
+        sb = {"scenes": [{"narration": "x"} for _ in range(10)]}
+        self.assertEqual(jobs._owed_new_steps({"history_marks": True}, sb), ["marks"])
+        self.assertEqual(jobs._owed_new_steps({"history_marks": True}, {**sb, "marks_planned": True}), [])
+        sb["scenes"][0]["mark"] = {"when": "2007", "place": "Brașov"}
+        self.assertEqual(jobs._owed_new_steps({"history_marks": True}, sb), [])
+
 
 class Cancel(unittest.TestCase):
     def test_a_long_ai_pass_stops_at_its_next_call(self):
