@@ -3458,7 +3458,7 @@ const PH = {
 };
 const CH_FIELDS = [
   ["Các bước duyệt", [F("ai_review", "AI thứ hai duyệt kịch bản và yêu cầu người viết sửa", "check"),
-    F("script_min_score", "Điểm duyệt tối thiểu của kịch bản (1–10; 0 = không đặt). Dưới mức này AI sửa hết mọi góp ý (cả góp ý nhỏ) một lượt rồi chấm lại; vẫn chưa đạt thì video dừng ở bước duyệt kịch bản chờ bạn", "number"),
+    F("script_review_passes", "Số lượt AI duyệt kịch bản (1–5, mặc định 3). Mỗi lượt AI duyệt tự sửa luôn những lỗi nó thấy; hết số lượt là xong, không chấm điểm để chặn video", "number"),
     F("script_first", "Viết kịch bản ngay khi tạo video: máy đang bận vẽ video khác thì vẫn viết trước kịch bản của các video vừa tạo, lần lượt từng cái (không dùng card đồ hoạ). Chỉ áp dụng cho video đã giao cho một máy (gắn máy hoặc kênh chỉ cho một máy làm)", "check"),
     F("director", "Ai đạo diễn kênh này", "select", "ai:AI đạo diễn: tự làm từ đầu tới cuối và tự đăng, không hỏi tôi|human:Người đạo diễn: tôi duyệt kịch bản, ảnh tham khảo và video trước khi đăng"),
     F("owner_gates", "Dừng cho tôi duyệt từng bước khi đang thuê GPU: bộ ảnh nhân vật, địa điểm và đồ vật chính, ảnh các cảnh cùng giọng, 2 clip đầu. Máy GPU chờ tối đa 10 phút; góp ý thì app sửa rồi tự đi tiếp", "check"),
@@ -3579,7 +3579,7 @@ const CH_FIELDS = [
 (() => {
   const RULES = [
     ["Tiêu đề video", ["title_style", "title_rules"]],
-    ["Duyệt kịch bản", ["ai_review", "script_min_score"]],
+    ["Duyệt kịch bản", ["ai_review", "script_review_passes"]],
     ["Nội quy xưởng", ["script_first", "video_check", "director"]],
     ["Đội marketing", ["marketing"]],
     ["Thumbnail", ["thumb_font", "thumb_template", "thumb_face", "thumb_layout", "thumb_color"]],

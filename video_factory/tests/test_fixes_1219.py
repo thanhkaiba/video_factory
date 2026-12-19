@@ -30,18 +30,21 @@ class ExplainerReview(unittest.TestCase):
         self.assertNotIn("MAP AND DATA EXPLAINER", self._system({}))
 
 
-class ScoredAgain(unittest.TestCase):
-    def test_an_explainer_under_the_minimum_is_scored_again_after_the_fix(self):
-        # #133: fixed at 6/10 and never scored again, so the channel's minimum could not be met
-        scores = iter([6, 8])
+class ThreePasses(unittest.TestCase):
+    def test_the_reviewer_fixes_what_it_finds_three_times_and_the_script_is_done(self):
+        # owner, 2026-12-19: "AI review đến đâu AI đó tự sửa luôn, có 3 lượt review, xong là done"
+        scores = iter([6, 7, 7])
         issue = {"scene": 1, "severity": "medium", "problem": "p", "fix": "f"}
         rev = lambda *a, **k: {"score": next(scores), "summary": "s", "issues": [issue], "verdict": "revise", "fact_checks": []}   # noqa: E731
-        ch = {"config": {"content_type": "facts", "script_min_score": 8}}
+        ch = {"config": {"content_type": "story", "script_min_score": 8}}
         sb = {}
-        with mock.patch.object(script, "review", side_effect=rev) as rv, mock.patch.object(script, "revise", return_value=3):
+        with mock.patch.object(script, "review", side_effect=rev) as rv, mock.patch.object(script, "revise", return_value=3) as fx, \
+                mock.patch.object(script.llm, "describe", return_value="x"):
             script.review_loop(ch, sb, "t", lambda *_: None)
-        self.assertEqual(rv.call_count, 2)
-        self.assertEqual((sb["review"]["initial_score"], sb["review"]["score"], sb["review"]["passed"]), (6, 8, True))
+        self.assertEqual((rv.call_count, fx.call_count), (3, 3))
+        self.assertTrue(all(c.kwargs.get("role") == "reviewer" for c in fx.call_args_list))   # the reviewer fixes it
+        self.assertEqual(rv.call_args_list[1].args[4], [issue])   # each pass checks the last one's fixes first
+        self.assertEqual((sb["review"]["rounds"], sb["review"]["initial_score"], sb["review"]["score"], sb["review"]["passed"]), (3, 6, 7, True))
 
 
 class ReviseHolds(unittest.TestCase):

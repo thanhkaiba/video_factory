@@ -844,10 +844,7 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "", before: list
         "thumbnail or the script as a whole. `verdict` is `revise` when any high or medium issue should be fixed "
         "before production, otherwise `approve`. `score` is 1-10. `fact_checks` lists specific claims a human should "
         "verify before publishing (empty when there are none). Write `summary`, `problem`, `fix` and `fact_checks` in Vietnamese."
-        + (f"\n\nThis channel produces a script only at {min_score(cfg)}/10 or above, and a script under it is sent back to "
-           f"the writer with your notes. Give {min_score(cfg)} or more only to a script you would put into production as it "
-           "is, with no high or medium issue left; for a lower score, every reason must be an issue with a concrete fix."
-           if min_score(cfg) else "")
+
     )
     extra = "\n".join(f"{label}: {cfg[key]}" for label, key in (("Niche", "niche"), ("Audience", "audience"), ("Tone", "tone"), ("Narration", "narrator"), ("Channel rules", "script_rules")) if cfg.get(key))
     own = [*(ch.get("_own") or ()), *(sb.get("facts") or []), *(sb.get("devices") or [])]   # (this video's own: castlib.not_own)
@@ -864,7 +861,7 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "", before: list
         facts = f"\nRESEARCH BRIEF the writer was given (claims in the script that go beyond or contradict it are accuracy issues):\n{research_text.strip()}\n"
     prev = ""
     if before:
-        prev = ("\nYOUR NOTES FROM THE LAST ROUND, which the writer has worked in since (match by content if scene numbers shifted):\n"
+        prev = ("\nYOUR NOTES FROM THE LAST PASS, fixed in the script since (match by content if scene numbers shifted):\n"
                 + "\n".join(f"- scene {i['scene']} [{i['severity']}]: {i['problem'][:400]} -> {i.get('fix', '')[:300]}" for i in before[:12])
                 + "\nFirst check each of them in the script below: one that is fixed is not raised again. Then look for problems "
                 "the revision brought in. The score is for the script as it is now: when the earlier high and medium notes are "
@@ -913,7 +910,7 @@ def _revise_batches(issues: list[dict]) -> list[list[dict]]:
     return out + ([cur] if cur else [])
 
 
-def revise(ch: dict, sb: dict, issues: list[dict], small_too: bool = False) -> int:
+def revise(ch: dict, sb: dict, issues: list[dict], small_too: bool = False, role: str = "writer") -> int:
     """The writer fixes what the reviewer found. Edits `sb` in place and returns the number of scenes changed (edited,
     cut or added). `small_too`: the low-severity notes are worked in as well (a script under the channel's minimum
     score: the reviewer counts them, so leaving them out keeps the score where it was). Asked a few notes at a time,
@@ -942,7 +939,7 @@ def revise(ch: dict, sb: dict, issues: list[dict], small_too: bool = False) -> i
                 "scene out (its texts empty); \"insert\" adds a NEW scene right after that index, with its full narration, "
                 "spoken and image_prompt (to add before the first scene use index -1). Every index names a scene of the script "
                 "as it is now, before any of your changes.",
-                REVISE_SCHEMA,
+                REVISE_SCHEMA, role=role,
             )
         except Exception as e:  # noqa: BLE001 - this group's notes are left out, the others still go in
             err = e
@@ -1095,36 +1092,41 @@ def _step(log, text: str) -> None:
             pass
 
 
-def review_loop(ch: dict, sb: dict, topic: str, log=print, research_text: str = "") -> None:
-    """One rewrite at most. Verify the revised story before accepting the score."""
-    need = min_score(ch["config"])
-    log(f"AI duyệt kịch bản ({llm.describe('reviewer')})...")
-    _step(log, "Kịch bản: AI đang chấm")
-    result = review(ch, sb, topic, research_text, None)
-    todo = result["issues"] if need and result["score"] < need else [i for i in result["issues"] if i["severity"] != "low"]
-    log(f"Điểm {result['score']}/10: {result['summary'][:200]}")
-    if todo:
-        _step(log, f"Kịch bản: đang sửa theo {len(todo)} góp ý ({result['score']}/10)")
-        changed = revise(ch, sb, todo, small_too=bool(need and result["score"] < need))
-        left = sb.pop("_revise_left", 0)
-        log(f"Đã sửa {changed} cảnh theo {len(todo)} góp ý" + (f" ({left} góp ý AI không trả lời được, chưa sửa)" if left else "") + ". Xong bước duyệt.")
-        # checked again after the fix: a story always, any script under the channel's minimum (#133, an explainer,
-        # 2026-12-19: fixed at 6/10 and never scored again, so the minimum could not be met)
-        if changed and (ch["config"].get("content_type") in STORY_KINDS or (need and result["score"] < need)):
-            previous = result
-            log("Đối chiếu các lỗi đã sửa với kịch bản mới...")
-            result = review(ch, sb, topic, research_text, todo)
-            result.update(rounds=2, initial_score=previous["score"])
-        result["revised"] = bool(changed)
-    sb["review"] = {**result, "rounds": result.get("rounds", 1), "by": llm.describe("reviewer")}
-    if ch["config"].get("content_type") in STORY_KINDS:
-        passed = (not need or result["score"] >= need) and not any(i["severity"] == "high" for i in result["issues"])
-        sb["review"].update(min_score=need, passed=passed)
-        if not passed:
-            log("Kịch bản còn lỗi lớn hoặc dưới điểm yêu cầu, cần duyệt thủ công.")
-    elif need:
-        sb["review"].update(min_score=need, passed=result["score"] >= need)
+REVIEW_PASSES = 3
 
+
+def review_loop(ch: dict, sb: dict, topic: str, log=print, research_text: str = "") -> None:
+    """The reviewer reads the script and fixes what it finds itself, up to three passes (each pass checks the last
+    one's fixes first), and then the script is done: no score to reach, no stop for a score (owner, 2026-12-19: "AI
+    review đến đâu AI đó tự sửa luôn, có 3 lượt review, xong là done" - a minimum of 8 had sent #133-#135 round after
+    round and still held them at 7). A pass with nothing to fix ends it early."""
+    cfg = ch["config"]
+    try:
+        passes = max(1, min(5, int(cfg.get("script_review_passes") or REVIEW_PASSES)))
+    except (TypeError, ValueError):
+        passes = REVIEW_PASSES
+    first, notes, result, revised, k = None, None, None, False, 0
+    for k in range(1, passes + 1):
+        _cancel_point(log)
+        log(f"AI duyệt kịch bản lượt {k}/{passes} ({llm.describe('reviewer')})...")
+        _step(log, f"Kịch bản: AI duyệt lượt {k}/{passes}")
+        result = review(ch, sb, topic, research_text, notes)
+        first = result["score"] if first is None else first
+        log(f"Lượt {k}: {result['score']}/10 - {result['summary'][:200]}")
+        if not result["issues"]:
+            break
+        _step(log, f"Kịch bản: AI duyệt tự sửa {len(result['issues'])} lỗi (lượt {k}/{passes})")
+        changed = revise(ch, sb, result["issues"], small_too=True, role="reviewer")
+        left = sb.pop("_revise_left", 0)
+        log(f"Lượt {k}: AI duyệt tự sửa {changed} cảnh theo {len(result['issues'])} lỗi"
+            + (f" ({left} lỗi chưa sửa được)" if left else "") + ".")
+        revised = revised or bool(changed)
+        notes = result["issues"]
+        if not changed:
+            break
+    sb["review"] = {**result, "rounds": k, "initial_score": first, "revised": revised, "by": llm.describe("reviewer"),
+                    "passed": True}
+    log(f"Xong {k} lượt AI duyệt kịch bản.")
 
 
 def suggest_topics(ch: dict, count: int, existing: list[str]) -> list[dict]:

@@ -139,8 +139,9 @@ class FilmQuality(unittest.TestCase):
         with patch.object(script, "review", side_effect=[before, after]), patch.object(script, "revise", return_value=1), \
                 patch.object(script.llm, "describe", return_value="offline"):
             script.review_loop({"config": {"content_type": "story", "script_min_score": 8}}, sb, "", lambda x: None)
-        self.assertEqual(sb["review"]["rounds"], 2)
-        self.assertFalse(sb["review"]["passed"])
+        self.assertEqual(sb["review"]["rounds"], 2)   # the second pass found nothing to fix: done
+        self.assertTrue(sb["review"]["passed"])       # no score holds a script (owner, 2026-12-19)
+        self.assertEqual(sb["review"]["initial_score"], 5)
 
     def test_motion_budget_reuses_existing_and_reaches_climax(self):
         scenes = [{} for _ in range(20)]
