@@ -210,9 +210,9 @@ def _vieneu_synth(items: list[Item], cfg: dict, tick: Callable[[int], None]) -> 
     _run_worker("vieneu", "vieneu_worker.py", job, items[0][1].parent / "tts_job.json", tick)
 
 
-# --- Kokoro (English; a few voices of Spanish, French, Brazilian Portuguese): free, on this machine -----------
-# The first letter of a voice id is its language (a American, b British, e Spanish, f French, p Portuguese), the
-# second its gender. The best-rated voices are listed first.
+# --- Kokoro (English; a few voices of Spanish, French, Italian, Brazilian Portuguese): free, on this machine --
+# The first letter of a voice id is its language (a American, b British, e Spanish, f French, i Italian, p Portuguese),
+# the second its gender. The best-rated voices are listed first.
 KOKORO_VOICES = [
     ("af_heart", "Heart — nữ, Mỹ, ấm (giọng tốt nhất)"), ("af_bella", "Bella — nữ, Mỹ, truyền cảm"), ("am_michael", "Michael — nam, Mỹ, trầm"),
     ("am_fenrir", "Fenrir — nam, Mỹ, mạnh"), ("am_puck", "Puck — nam, Mỹ, sáng"), ("bm_george", "George — nam, Anh (British), trầm kiểu phim tài liệu"),
@@ -223,9 +223,10 @@ KOKORO_VOICES = [
     ("am_echo", "Echo — nam, Mỹ"), ("am_eric", "Eric — nam, Mỹ"), ("am_liam", "Liam — nam, Mỹ"), ("am_onyx", "Onyx — nam, Mỹ"),
     ("bf_alice", "Alice — nữ, Anh (British)"), ("bf_lily", "Lily — nữ, Anh (British)"),
     ("ef_dora", "Dora — nữ, Tây Ban Nha"), ("em_alex", "Alex — nam, Tây Ban Nha"), ("ff_siwis", "Siwis — nữ, Pháp"),
+    ("if_sara", "Sara — nữ, Ý"), ("im_nicola", "Nicola — nam, Ý"),
     ("pf_dora", "Dora — nữ, Bồ Đào Nha (Brazil)"), ("pm_alex", "Alex — nam, Bồ Đào Nha (Brazil)"),
 ]
-_KOKORO_LANG = {"a": "en", "b": "en", "e": "es", "f": "fr", "p": "pt"}
+_KOKORO_LANG = {"a": "en", "b": "en", "e": "es", "f": "fr", "i": "it", "p": "pt"}
 
 
 # --- VoxCPM2 reading the owner's own voices (app/myvoice.py): one recording per feeling ---------------------------

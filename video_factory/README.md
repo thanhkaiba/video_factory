@@ -63,6 +63,15 @@ Mỗi kênh tự chọn những bước cần bạn duyệt: kịch bản, ảnh
 
 Video luôn được khai báo là nội dung AI. Nếu tắt các bước duyệt, bạn vẫn nên xem lại video thường xuyên.
 
+## Kết nối Agent ngoài qua MCP
+
+App hỗ trợ **Model Context Protocol (MCP)** (18 tools + 5 resources) để Claude Code, Antigravity, Cursor, Codex, Claude Desktop kết nối trực tiếp mà không phải chạm tay vào SQLite:
+
+- **Streamable HTTP:** `http://127.0.0.1:8765/mcp` (xem snippet kết nối tại `GET http://127.0.0.1:8765/api/mcp/info`).
+- **stdio:** `python -m app.mcp_server` (hoặc `python -m app --mcp` / `VideoFactory.exe --mcp`; tự proxy vào app đang chạy nếu có, hoặc dùng `--direct --data-dir <thư mục data>`).
+
+Xem chi tiết cấu hình cho từng agent tại [docs/MCP.md](docs/MCP.md).
+
 ## Thư mục
 
 ```

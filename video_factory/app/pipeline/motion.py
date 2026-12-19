@@ -80,7 +80,7 @@ def _esc(s) -> str:
 
 
 CHAPTER = {"vi": "Chương {n}", "en": "Chapter {n}", "ja": "第{n}章", "zh": "第{n}章", "ko": "제{n}장", "es": "Capítulo {n}", "pt": "Capítulo {n}",
-           "fr": "Chapitre {n}", "de": "Kapitel {n}", "it": "Capitolo {n}", "id": "Bab {n}", "th": "บทที่ {n}", "ru": "Глава {n}"}
+           "fr": "Chapitre {n}", "de": "Kapitel {n}", "it": "Capitolo {n}", "pl": "Rozdział {n}", "ro": "Capitolul {n}", "id": "Bab {n}", "th": "บทที่ {n}", "ru": "Глава {n}"}
 
 
 def chapter_label(lang: str, n: int) -> str:

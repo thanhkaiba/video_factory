@@ -768,5 +768,208 @@
         ]
       ]
     }
+  },
+  "it": {
+    "label": "Tiếng Ý",
+    "name": "Italian",
+    "market": "Ý",
+    "unit": "words",
+    "units_per_sec": 2.6,
+    "spoken_rule": "`spoken` is the same sentence rewritten for an Italian text-to-speech engine: write every number, date, time, unit, currency and symbol out in Italian words as a narrator reads them aloud, expand abbreviations, and respell any foreign name or word whose Italian pronunciation is not obvious. Keep the punctuation, since it drives the pauses.",
+    "word_mode": "space",
+    "subtitle_chars": {
+      "long": 44,
+      "short": 20
+    },
+    "thumbnail_uppercase": true,
+    "latin": true,
+    "engines": [
+      "kokoro"
+    ],
+    "default_engine": "elevenlabs",
+    "preview_text": "C'era una volta, in un piccolo villaggio vicino al fiume, una nonna che viveva con suo nipote.",
+    "strings": {
+      "teaser_cta": "Episodio completo sul canale »",
+      "compile_title": "{n} episodi in uno: {title} ({mins} min)",
+      "compile_desc": "Gli episodi della settimana, uno dopo l'altro.",
+      "compile_playlist": "Raccolte complete",
+      "said": "{name} disse:",
+      "episode": "Episodio {n}",
+      "chapter": "Capitolo {n}"
+    },
+    "fonts": {
+      "download": [
+        [
+          "FiraSans-ExtraBold.ttf",
+          "Fira Sans ExtraBold",
+          "https://raw.githubusercontent.com/google/fonts/main/ofl/firasans/FiraSans-ExtraBold.ttf"
+        ],
+        [
+          "FiraSans-Bold.ttf",
+          "Fira Sans",
+          "https://raw.githubusercontent.com/google/fonts/main/ofl/firasans/FiraSans-Bold.ttf"
+        ]
+      ],
+      "system": [
+        [
+          "C:/Windows/Fonts/segoeuib.ttf",
+          "Segoe UI"
+        ],
+        [
+          "C:/Windows/Fonts/arialbd.ttf",
+          "Arial"
+        ],
+        [
+          "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+          "DejaVu Sans"
+        ],
+        [
+          "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+          "Arial"
+        ]
+      ],
+      "thumbnail": [
+        [
+          "FiraSans-Black.ttf",
+          "Fira Sans Black",
+          "https://raw.githubusercontent.com/google/fonts/main/ofl/firasans/FiraSans-Black.ttf"
+        ]
+      ]
+    },
+    "pace_ceiling": 3.1
+  },
+  "pl": {
+    "label": "Tiếng Ba Lan",
+    "name": "Polish",
+    "market": "Ba Lan",
+    "unit": "words",
+    "units_per_sec": 2.2,
+    "spoken_rule": "`spoken` is the same sentence rewritten for a Polish text-to-speech engine: write every number, date, time, unit, currency and symbol out in Polish words with the right grammatical case as a narrator reads them aloud, expand abbreviations, preserve all Polish diacritics (ą, ć, ę, ł, ń, ó, ś, ź, ż), and respell any foreign name or word whose Polish pronunciation is not obvious. Keep the punctuation, since it drives the pauses.",
+    "word_mode": "space",
+    "subtitle_chars": {
+      "long": 42,
+      "short": 19
+    },
+    "thumbnail_uppercase": true,
+    "latin": true,
+    "engines": [],
+    "default_engine": "elevenlabs",
+    "preview_text": "Dawno temu, w małej wiosce nad rzeką, mieszkała babcia ze swoim wnukiem.",
+    "strings": {
+      "teaser_cta": "Pełny odcinek na kanale »",
+      "compile_title": "{n} odcinków w jednym: {title} ({mins} min)",
+      "compile_desc": "Odcinki z tego tygodnia, jeden po drugim.",
+      "compile_playlist": "Pełne zbiory",
+      "said": "{name} powiedział:",
+      "episode": "Odcinek {n}",
+      "chapter": "Rozdział {n}"
+    },
+    "fonts": {
+      "download": [
+        [
+          "FiraSans-ExtraBold.ttf",
+          "Fira Sans ExtraBold",
+          "https://raw.githubusercontent.com/google/fonts/main/ofl/firasans/FiraSans-ExtraBold.ttf"
+        ],
+        [
+          "FiraSans-Bold.ttf",
+          "Fira Sans",
+          "https://raw.githubusercontent.com/google/fonts/main/ofl/firasans/FiraSans-Bold.ttf"
+        ]
+      ],
+      "system": [
+        [
+          "C:/Windows/Fonts/segoeuib.ttf",
+          "Segoe UI"
+        ],
+        [
+          "C:/Windows/Fonts/arialbd.ttf",
+          "Arial"
+        ],
+        [
+          "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+          "DejaVu Sans"
+        ],
+        [
+          "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+          "Arial"
+        ]
+      ],
+      "thumbnail": [
+        [
+          "FiraSans-Black.ttf",
+          "Fira Sans Black",
+          "https://raw.githubusercontent.com/google/fonts/main/ofl/firasans/FiraSans-Black.ttf"
+        ]
+      ]
+    },
+    "pace_ceiling": 2.7
+  },
+  "ro": {
+    "label": "Tiếng Romania",
+    "name": "Romanian",
+    "market": "Romania và cộng đồng Romania tại châu Âu",
+    "unit": "words",
+    "units_per_sec": 2.5,
+    "spoken_rule": "`spoken` is the same sentence rewritten for a Romanian text-to-speech engine: write every number, date, time, unit, currency and symbol out in Romanian words as a narrator reads them aloud, expand abbreviations, always keep proper Romanian comma-below diacritics (ă, â, î, ș, ț), and respell any foreign name or word whose Romanian pronunciation is not obvious. Keep the punctuation, since it drives the pauses.",
+    "word_mode": "space",
+    "subtitle_chars": {
+      "long": 44,
+      "short": 20
+    },
+    "thumbnail_uppercase": true,
+    "latin": true,
+    "engines": [],
+    "default_engine": "elevenlabs",
+    "preview_text": "A fost odată ca niciodată, într-un sat mic de lângă râu, o bunică ce locuia cu nepotul ei.",
+    "strings": {
+      "teaser_cta": "Episodul complet pe canal »",
+      "compile_title": "{n} episoade într-unul: {title} ({mins} min)",
+      "compile_desc": "Episoadele acestei săptămâni, unul după altul.",
+      "compile_playlist": "Colecții complete",
+      "said": "{name} a spus:",
+      "episode": "Episodul {n}",
+      "chapter": "Capitolul {n}"
+    },
+    "fonts": {
+      "download": [
+        [
+          "FiraSans-ExtraBold.ttf",
+          "Fira Sans ExtraBold",
+          "https://raw.githubusercontent.com/google/fonts/main/ofl/firasans/FiraSans-ExtraBold.ttf"
+        ],
+        [
+          "FiraSans-Bold.ttf",
+          "Fira Sans",
+          "https://raw.githubusercontent.com/google/fonts/main/ofl/firasans/FiraSans-Bold.ttf"
+        ]
+      ],
+      "system": [
+        [
+          "C:/Windows/Fonts/segoeuib.ttf",
+          "Segoe UI"
+        ],
+        [
+          "C:/Windows/Fonts/arialbd.ttf",
+          "Arial"
+        ],
+        [
+          "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+          "DejaVu Sans"
+        ],
+        [
+          "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+          "Arial"
+        ]
+      ],
+      "thumbnail": [
+        [
+          "FiraSans-Black.ttf",
+          "Fira Sans Black",
+          "https://raw.githubusercontent.com/google/fonts/main/ofl/firasans/FiraSans-Black.ttf"
+        ]
+      ]
+    },
+    "pace_ceiling": 3.0
   }
 }

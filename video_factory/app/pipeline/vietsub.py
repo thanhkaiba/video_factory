@@ -22,7 +22,7 @@ from ..proc import run
 from . import fonts, render, subtitles
 
 ENGINE = "vietsub"
-LANGS = {"": "Tự nhận dạng", "zh": "Tiếng Trung", "ru": "Tiếng Nga", "en": "Tiếng Anh", "ja": "Tiếng Nhật", "ko": "Tiếng Hàn", "th": "Tiếng Thái", "es": "Tiếng Tây Ban Nha", "fr": "Tiếng Pháp", "de": "Tiếng Đức"}
+LANGS = {"": "Tự nhận dạng", "zh": "Tiếng Trung", "ru": "Tiếng Nga", "en": "Tiếng Anh", "ja": "Tiếng Nhật", "ko": "Tiếng Hàn", "th": "Tiếng Thái", "es": "Tiếng Tây Ban Nha", "fr": "Tiếng Pháp", "de": "Tiếng Đức", "it": "Tiếng Ý", "pl": "Tiếng Ba Lan", "ro": "Tiếng Romania"}
 # Languages the subtitles can be translated INTO: code -> (label in the app, English name for the AI, tag put in
 # front of the title, subtitle font family when the channel's own font lacks the script, language whose display
 # font draws the thumbnail text - None = no text on the thumbnail).
@@ -34,6 +34,9 @@ TARGETS = {
     "pt": ("Tiếng Bồ Đào Nha", "Portuguese", "[Legendado]", "", "vi"),
     "fr": ("Tiếng Pháp", "French", "[VOSTFR]", "", "vi"),
     "de": ("Tiếng Đức", "German", "[Deutsche UT]", "", "vi"),
+    "it": ("Tiếng Ý", "Italian", "[Sub ITA]", "", "vi"),
+    "pl": ("Tiếng Ba Lan", "Polish", "[Napisy PL]", "", "vi"),
+    "ro": ("Tiếng Romania", "Romanian", "[Sub RO]", "", "vi"),
     "ja": ("Tiếng Nhật", "Japanese", "【日本語字幕】", "Noto Sans CJK JP", "ja"),
     "zh": ("Tiếng Trung", "Simplified Chinese", "【中文字幕】", "Noto Sans CJK JP", "ja"),
     "ko": ("Tiếng Hàn", "Korean", "[한글자막]", "Noto Sans CJK JP", "ja"),

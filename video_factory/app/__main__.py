@@ -36,6 +36,11 @@ def main() -> None:
 
         guard.main(sys.argv)
         return
+    if "--mcp" in sys.argv:     # Model Context Protocol stdio server (must run before windowless redirects stdout)
+        from . import mcp_server
+
+        mcp_server.main([a for a in sys.argv[1:] if a != "--mcp"])
+        return
     if "--after" in sys.argv:   # started by an update put in from source (app/hotdeploy.py): the old app ends first
         from . import hotdeploy
 
