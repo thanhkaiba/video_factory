@@ -175,6 +175,9 @@ def plan(ch: dict, sb: dict, drawn: set[int] | None = None, log=print, ask=None)
     for i, sc in enumerate(scenes):   # a plan made again: the old grouping of the scenes still to draw goes
         if i not in drawn:
             sc.pop("reuse", None)
+    # a map or a chart is its own picture, drawn by code: never a cut of another, never cut for another (#133: maps
+    # were made crops of the map before them, so the scene's own map never showed)
+    drawn |= {i for i, sc in enumerate(scenes) if sc.get("graphic")}
     asked: list[dict] | None = None
     if ask is None:
         from .pipeline import script
@@ -341,12 +344,14 @@ def plan_chapters(ch: dict, sb: dict, drawn: set[int] | None = None, log=print, 
     and are never made to follow another. Returns how many pictures are saved."""
     scenes = sb.get("scenes") or []
     drawn = set(drawn or ())
+    gfx = {i for i, sc in enumerate(scenes) if sc.get("graphic")}   # a map or chart: its own picture (see plan)
     cfg = ch.get("config") or {}
     keys = int(cfg.get("chapter_keys") or 3) if keys is None else keys
     hook = int(cfg.get("hook_pictures") or 5) if hook is None else hook
     for i, sc in enumerate(scenes):
         if i not in drawn:
             sc.pop("reuse", None)
+    drawn |= gfx
     parts = passages(scenes)
     asked: list[dict] | None = None
     if ask is None:
@@ -385,7 +390,10 @@ def plan_chapters(ch: dict, sb: dict, drawn: set[int] | None = None, log=print, 
             picks = sorted(picks)[:max(0, most)]
         else:
             picks = _fallback_keys(scenes, idx, most)
-        m = idx[0]
+        picks = [(k, h) for k, h in picks if k not in gfx]
+        m = next((i for i in idx if i not in gfx), None)   # the passage's picture: its first scene that is no map
+        if m is None:
+            continue
         if g is not None and str(g.get("master_prompt") or "").strip() and m not in drawn:
             scenes[m]["image_prompt"] = str(g["master_prompt"]).strip()
         own = {m, *(i for i, _ in picks)}

@@ -67,6 +67,20 @@ class Plan(unittest.TestCase):
         drawn = [i for i, s in enumerate(sb["scenes"]) if "reuse" not in s]
         self.assertLess(len(drawn), 20)
 
+    def test_a_map_is_never_held_nor_holds_the_passage(self):   # the explainer channel's maps (geomap), #133
+        sb = _story((("A", 40),))
+        sc = sb["scenes"]
+        for i in (0, 1, 12, 13):
+            sc[i]["graphic"] = {"kind": "map_route_full"}
+        with mock.patch.object(script, "has_key", return_value=False):
+            reuse.plan_chapters({"config": {}}, sb, set(), log=lambda *_: None, keys=2, hook=0)
+        for i in (0, 1, 12, 13):
+            self.assertNotIn("reuse", sc[i])
+        sources = {s["reuse"]["from"] for s in sc if s.get("reuse")}
+        self.assertTrue(sources)
+        self.assertFalse(sources & {0, 1, 12, 13})
+        self.assertIn(2, sources)   # the passage's picture: its first scene that is no map
+
     def test_the_channel_settings_are_kept_and_switch_sharing_on(self):
         for k in ("picture_hold", "chapter_keys", "hook_pictures"):
             self.assertIn(k, db.CHANNEL_DEFAULTS)   # (save_channel keeps only these)

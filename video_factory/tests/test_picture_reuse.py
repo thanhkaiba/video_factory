@@ -41,6 +41,14 @@ class Grouping(unittest.TestCase):
         self.assertEqual(reuse.groups(sb["scenes"]), {0: [1, 2]})
         self.assertTrue(sb["reuse_planned"])
 
+    def test_a_map_is_never_cut_from_another_nor_cut_for_another(self):
+        sb = {"scenes": [_scene("sea|a", []) for _ in range(4)]}
+        sb["scenes"][1]["graphic"] = {"kind": "map_route_full"}
+        asked = [{"scenes": [0, 1, 2], "master_prompt": "", "views": []}, {"scenes": [2, 3], "master_prompt": "", "views": []}]
+        reuse.plan({"config": {}}, sb, set(), log=lambda *_: None, ask=lambda ch, sc, drawn: asked)
+        self.assertNotIn("reuse", sb["scenes"][1])
+        self.assertEqual(sb["scenes"][3]["reuse"]["from"], 2)
+
     def test_the_ais_groups_are_checked_by_code(self):
         sb = {"scenes": [_scene("kitchen|a", ["Ana"]), _scene("kitchen|a", ["Ana"]), _scene("yard|b", ["Ana"]),
                          _scene("room|c", ["Ana"]), _scene("room|c", ["Ana"]), _scene("room|c", ["Ana"])]}
