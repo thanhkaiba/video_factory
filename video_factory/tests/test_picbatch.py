@@ -285,6 +285,103 @@ class Choosing(unittest.TestCase):
         self.assertNotIn("thumb", st)
 
 
+class ReviewFixes(unittest.TestCase):
+    def setUp(self):
+        db.init()
+        picbatch.STATE.unlink(missing_ok=True)
+        for x in db.list_videos():
+            db.update_video(x["id"], status="cancelled")
+
+    def test_a_finished_film_whose_music_is_made_again_is_queued(self):
+        m = _video("Kênh phim xong")
+        steps._save(m, steps={"sound": {"machine": "local", "confirmed_at": 1, "done_at": 3}})
+        db.update_video(m, status="review")
+        picbatch.create([m], "peer:may-4090", ["sound"])
+        self.assertEqual(db.get_video(m)["status"], "queued")
+
+    def test_flow_channels_are_not_drawn_in_a_batch(self):
+        v = _video("Kênh Flow")
+        with mock.patch("app.flowdraw.on", return_value=True), mock.patch.object(picbatch.gates, "on", return_value=False):
+            self.assertIn("Flow", picbatch.fits(db.get_video(v), "images"))
+
+    def test_the_batchs_music_go_does_not_run_the_sound_effects(self):
+        v = _video("Kênh chỉ nhạc")
+        steps._save(v, steps={**db.get_video(v)["meta"]["steps"], "sound": {"machine": "rent", "confirmed_at": 5, "auto": False, "by": "lô"}})
+        with mock.patch.object(steps, "problems", return_value=[]):
+            with self.assertRaises(steps.StepStop):
+                steps.before(v, "sfx", {})
+
+    def test_the_missing_video_failing_starts_the_pictures_and_a_stopped_one_ends_the_drawing(self):
+        a, b = _video("Kênh A"), _video("Kênh B")
+        picbatch.create([a, b], "rent", ["images"])
+        with self.assertRaises(gates.GateStop):
+            picbatch.arrive(a, prep=NOPREP)
+        db.update_video(a, status="gate")
+        db.update_video(b, status="error")
+        done = threading.Event()
+        real = picbatch._start
+
+        def start(first, log=print, prep=None, going=False, again=False):
+            real(first, log, NOPREP, going, again)
+            done.set()
+        picbatch._seen["at"] = 0
+        with mock.patch.object(picbatch, "_start", side_effect=start):
+            picbatch.recheck()
+            self.assertTrue(done.wait(5))
+        self.assertEqual(picbatch.load()["state"], "drawing")
+        self.assertEqual(db.get_video(a)["status"], "queued")
+        db.update_video(a, status="gate")   # stopped on the way (its pictures' checks)
+        picbatch._seen["at"] = 0
+        picbatch.recheck()
+        self.assertEqual(picbatch.load()["state"], "done")
+        self.assertNotIn("pictures_first", db.get_video(a)["meta"])
+
+    def test_cancel_takes_back_the_batchs_go_for_steps_not_begun(self):
+        a, b = _video("Kênh A"), _video("Kênh B")
+        picbatch.create([a, b], "rent", ["images", "sfx", "sound"])
+        self.assertTrue(steps.confirmed(db.get_video(a)["meta"], "sfx"))
+        picbatch.cancel()
+        self.assertFalse(steps.confirmed(db.get_video(a)["meta"], "sfx"))
+        self.assertFalse(steps.confirmed(db.get_video(a)["meta"], "sound"))
+
+    def test_cancelled_while_preparing_lets_the_videos_go(self):
+        a, b = _video("Kênh A"), _video("Kênh B")
+        picbatch.create([a, b], "rent", ["images"])
+        for v in (a, b):
+            _stop_at(v, "voice")
+
+        def prep(x, log):
+            if x == a:
+                picbatch.cancel()
+        with picbatch._lock:
+            st = picbatch.load()
+            picbatch._save({**st, "arrived": [a, b]})
+        picbatch._start(a, prep=prep)
+        for v in (a, b):
+            m = db.get_video(v)["meta"]
+            self.assertNotIn("pictures_first", m)
+            self.assertFalse(steps.confirmed(m, "images"))
+            self.assertEqual(db.get_video(v)["status"], "queued")
+
+    def test_a_manual_pause_gives_back_the_rented_machine_of_a_drawing_batch(self):
+        with mock.patch.object(picbatch, "keeps_rental", return_value=True), mock.patch.dict(jobs._pause, {"manual": True, "until": time.time() + 60}):
+            self.assertFalse(jobs._gpu_wanted())
+
+    def test_a_video_stopped_at_the_old_sound_stop_arrives_for_its_sound_effects(self):
+        a = _video("Kênh cũ A")
+        _stop_at(a, "sound")
+        picbatch.create([a], "rent", ["sfx"])
+        self.assertIn(a, picbatch.load()["audio"]["arrived"])
+        self.assertEqual(picbatch.load()["audio"]["state"], "running")
+
+    def test_music_from_the_library_keeps_its_own_machine(self):
+        v = _video("Kênh nhạc thư viện", {"music_provider": "library"})
+        _stop_at(v, "sound")
+        with mock.patch.object(steps, "needs", return_value={"kinds": ["local"], "api": ""}):
+            picbatch.create([v], "rent", ["sound"])
+        self.assertEqual(db.get_video(v)["meta"]["steps"]["sound"]["machine"], "local")
+
+
 class SplitSteps(unittest.TestCase):
     def setUp(self):
         db.init()

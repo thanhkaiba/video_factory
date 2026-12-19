@@ -41,7 +41,7 @@ STAGE_STEP = {"research": "topic", "script": "script", "voice": "voice", "frame"
               "thumbnail": "thumb", "upload": "publish", "short": "publish"}
 GPU_STEPS = ("voice", "images", "clips", "sfx", "sound", "thumb")   # the steps whose machine is a real choice
 # the scene-by-scene review page (scenereview.py, /review/<video>?step=) of what a step made
-REVIEW = {"voice": "voice", "images": "images", "clips": "clips", "sfx": "sound", "render": "final"}
+REVIEW = {"voice": "voice", "images": "images", "clips": "clips", "sfx": "sound", "sound": "sound", "render": "final"}
 # the step of app/preflight_steps.py checked at a step's stop, on the machine chosen for it
 PRE = {"voice": "voice", "images": "image", "clips": "clip", "sfx": "music", "sound": "music", "render": "render", "thumb": "image"}
 
@@ -159,7 +159,8 @@ def chosen(meta: dict, step: str) -> str:
     if st.get("confirmed_at"):
         return str(st.get("machine") or "local")
     if auto_on(meta):
-        return str(((meta.get("steps_auto") or {}).get("machines") or {}).get(step) or "")
+        ms = (meta.get("steps_auto") or {}).get("machines") or {}
+        return str(ms.get(step) or (ms.get("sound") if step == "sfx" else "") or "")   # (one sound step before the split)
     return ""
 
 
@@ -262,7 +263,8 @@ def before(vid: int, step: str, cfg: dict, log=lambda m: None) -> str:
     m = _meta(vid)
     if not stepwise(m):
         return ""
-    if step == "sfx" and not (m.get("steps") or {}).get("sfx") and ((m.get("steps") or {}).get("sound") or {}).get("confirmed_at"):
+    old = (m.get("steps") or {}).get("sound") or {}
+    if step == "sfx" and not (m.get("steps") or {}).get("sfx") and old.get("confirmed_at") and old.get("by") != "lô":
         # let run before the sound effects were a step of their own (one "Tiếng động/Nhạc" step): the same go for both
         with _lock:
             st = dict(_meta(vid).get("steps") or {})

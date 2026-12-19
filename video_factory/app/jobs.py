@@ -6632,6 +6632,10 @@ def _work_once() -> None:
     if config.rented():   # "GPU thuê": the rented machine is given back when no video wants it (also while paused)
         _rent_idle()
     _shutdown_check()
+    try:
+        picbatch.recheck()   # a batch's missing video failed or was cancelled: the others are not held for it
+    except Exception:  # noqa: BLE001 - the queue goes on
+        traceback.print_exc()
     if _batch_turn():   # a picture batch draws its videos side by side, taking the machine in turns
         return
     # a video still in its GPU steps, or two at once already (one finishing its render, one waiting for the render): wait
@@ -6764,18 +6768,27 @@ def _rent_ahead(v: dict) -> bool:
 def _gpu_wanted() -> bool:
     """"GPU thuê": does a video want the rented GPU now or next? One in its GPU steps (past its script) with a rented
     step still ahead of it, or one waiting whose script is written and that has a rented step."""
-    if picbatch.keeps_rental():   # a picture batch keeps its one rented machine until its last video is drawn
+    manual = _pause.get("manual") and _pause["until"] > time.time()
+    if picbatch.keeps_rental() and not manual:   # a picture batch keeps its one rented machine until its last video is drawn
         return True
-    if _worker["vid"] and not picbatch.audio_pending(_worker["vid"]):   # (a batch's sound half not begun: no GPU waits)
+    if _worker["vid"] and not _audio_waits(_worker["vid"]):
         v = db.get_video(_worker["vid"]) or {}
         if (v.get("stage") or "") not in ("", "research", "script") and _rent_ahead(v):
             return True
-    if _pause.get("manual") and _pause["until"] > time.time():
+    if manual:
         # paused by hand: a waiting video starts no GPU step until the owner resumes (Tập 4, 2026-12-07: the queue paused
         # before the clips to redraw pictures kept the rented 4090 paid and idle; it had to be given back by hand)
         return False
-    return any(x["status"] == "queued" and not picbatch.audio_pending(x["id"]) and load_storyboard(x["id"]) and _rent_ahead({**x, "stage": ""})
+    return any(x["status"] == "queued" and not _audio_waits(x["id"]) and load_storyboard(x["id"]) and _rent_ahead({**x, "stage": ""})
                for x in db.list_videos())
+
+
+def _audio_waits(vid: int) -> bool:
+    """A video of a batch whose sound half has not begun, not in a GPU step of its own now (its voices, say): what it
+    has rented ahead (its sound effects, its music) waits for the batch, and no rented GPU waits for its voices."""
+    if not picbatch.audio_pending(vid):
+        return False
+    return (db.get_video(vid) or {}).get("stage") not in ("images", "refs", "sheets", "handoff", "clips", "thumbnail")
 
 
 _rent_seen = {"at": 0.0}

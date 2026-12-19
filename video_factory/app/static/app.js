@@ -322,7 +322,7 @@ function partsList(parts) {
 // the scene-by-scene pages of what the steps made so far, always there (owner, 2026-12-10: "Làm sao để tìm đc các
 // trang này ... nếu kb link" - the links only showed while a step waited for review, and an AI-reviewed video never did)
 const SEE = { frame: ["Kịch bản hình ảnh", "/board"], voice: ["Giọng", "?step=voice"], images: ["Ảnh", "?step=images"],
-  clips: ["Clip", "?step=clips"], sound: ["Âm thanh", "?step=sound"], render: ["Bản ghép", "?step=final"] };
+  clips: ["Clip", "?step=clips"], sfx: ["Tiếng động", "?step=sound"], sound: ["Nhạc nền", "?step=sound"], render: ["Bản ghép", "?step=final"] };
 function seeLinks(s, shown) {
   const on = shown.filter((x) => SEE[x.key] && ["done", "running"].includes(x.state));   // (a step confirmed ahead has made nothing yet)
   // the timeline (owner, 2026-12-13): every shot, picture, clip and sound of the video in one editor, from the script on
