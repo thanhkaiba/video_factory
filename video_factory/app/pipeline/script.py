@@ -774,6 +774,21 @@ def _script_text(sb: dict) -> str:
     return json.dumps(head, ensure_ascii=False, indent=1) + "\n\nSCENES\n" + scenes
 
 
+# a map and data explainer (the channel's explainer_graphics; the owner, 2026-12-19, after measuring the Japanese
+# economy explainers that win): what its review checks besides the general list
+EXPLAINER_REVIEW = (
+    "This is a MAP AND DATA EXPLAINER: maps and charts carry long passages of it. Also check, and weigh as much as the "
+    "hook: (9) its own angle: an analysis, a comparison or a question the viewer cannot get from the news it draws on - "
+    "a script that only retells reports is a high issue (YouTube does not pay for mass-produced retellings); (10) every "
+    "number, ranking and date says where it comes from and as of when (\"according to METI, March 2026\"); a number "
+    "with neither is medium; (11) a question-and-answer spine: the opening asks one concrete question, each chapter "
+    "answers part of it, and each says plainly what it means for the viewer's country and daily life; a chapter that "
+    "does not is medium; (12) mappable: each passage names the places, routes and quantities a map or a chart can show "
+    "(ports, straits, pipelines, tonnes, days, prices), so the picture can follow the words - a passage of abstract talk "
+    "with nothing to show is medium; (13) the title: specific to this video's finding, not a generic question many "
+    "channels already use (\"why does X never run out\"), and promising nothing the video does not answer.\n\n")
+
+
 def review(ch: dict, sb: dict, topic: str, research_text: str = "", before: list[dict] | None = None) -> dict:
     """Independent second pass over a finished script, by the provider configured for the reviewer role. `before`: the
     notes of the last round, which the writer has since worked in: each is checked, not raised again once fixed."""
@@ -821,7 +836,8 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "", before: list
         "picture, in English, with no text in the image (unless the story needs a few words read: then quoted exactly), and recurring characters described the same way each time; "
         "(7) honesty: the title and thumbnail text must match what the video delivers; (8) risk: medical, legal or "
         "financial advice stated as fact, hateful content, or impersonating a real person.\n\n"
-        f"Target length is about {units} {lang['unit']} of narration ({int(seconds)} seconds); only flag length when it is far off.\n\n"
+        + (EXPLAINER_REVIEW if cfg.get("explainer_graphics") and cfg.get("content_type") not in STORY_KINDS else "")
+        + f"Target length is about {units} {lang['unit']} of narration ({int(seconds)} seconds); only flag length when it is far off.\n\n"
         "Report real problems only. `scene` is the scene number in brackets, or -1 for the title, description, "
         "thumbnail or the script as a whole. `verdict` is `revise` when any high or medium issue should be fixed "
         "before production, otherwise `approve`. `score` is 1-10. `fact_checks` lists specific claims a human should "
@@ -1046,6 +1062,14 @@ def min_score(cfg: dict) -> int:
         return max(0, min(10, int(cfg.get("script_min_score") or 0)))
     except (TypeError, ValueError):
         return 0
+
+
+def _cancel_point(log) -> None:
+    """Stop here when the owner cancelled the video (jobs.py gives the log a .check): a long AI pass of many calls -
+    the art direction of 426 scenes - otherwise ran on to its end after Huỷ (#134, 2026-12-19)."""
+    f = getattr(log, "check", None)
+    if f:
+        f()
 
 
 def _step(log, text: str) -> None:
@@ -1465,6 +1489,7 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         done = [0]
 
         def part_of(a: int, b: int) -> None:
+            _cancel_point(log)
             story = "\n".join(f"[{i}] narration: {sc['narration']}" + (f"\n    current image_prompt: {sc['image_prompt']}" if a <= i < b else "") for i, sc in enumerate(scenes))
             fixed = ""
             if out:

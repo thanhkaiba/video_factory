@@ -290,7 +290,7 @@ PEER_WAIT = 1800   # a picture for the peers waits this long for one to be free,
 
 
 @contextmanager
-def drawing_on(prefer_helper: bool = False):
+def drawing_on(prefer_helper: bool = False, cancel=None):
     """Lease a ComfyUI for one picture: this machine's, or a free helper's (first, with prefer_helper). Waits while
     every one is drawing. Inside, every ComfyUI call of this thread goes to the leased one. A channel whose pictures
     are drawn on Google Flow (config flow_images) leases none."""
@@ -309,6 +309,8 @@ def drawing_on(prefer_helper: bool = False):
             if pick:
                 _leased.add(pick)
                 break
+            if cancel:   # the video cancelled while it waits for a free machine (it waited on, #129's scene 40)
+                cancel()
             _lease_lock.wait(timeout=2)
     prev = getattr(_tls, "base", None)
     _tls.base = pick if pick != own else None

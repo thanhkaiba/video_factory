@@ -106,6 +106,23 @@ class Stops(unittest.TestCase):
         steps.before(self.vid, "sound", {})
         self.assertFalse(steps.waiting_confirmed(self.vid))
 
+    def test_a_step_that_failed_can_be_run_again_on_another_machine(self):
+        # #129, 2026-12-19: its sound step failed on the 4090, which then went off; the page could not move it here
+        with self.assertRaises(steps.StepStop):
+            steps.before(self.vid, "sound", {})
+        steps.confirm(self.vid, "sound", "peer:may-4090")
+        steps.before(self.vid, "sound", {})   # started there
+        db.update_video(self.vid, status="error", error="Máy may-4090 tắt")
+        view = steps.view(self.vid, with_options=False)
+        self.assertEqual(view["waiting"]["step"], "sound")
+        self.assertTrue(view["waiting"]["failed"])
+        got = steps.confirm(self.vid, "sound", "local")
+        self.assertTrue(got["resume"])   # (the endpoint queues it again)
+        self.assertEqual(_meta(self.vid)["steps"]["sound"]["machine"], "local")
+        with self.assertRaises(LookupError):   # but never a step it did not fail at
+            db.update_video(self.vid, status="error")
+            steps.confirm(self.vid, "images", "local")
+
     def test_steps_confirmed_ahead_do_not_requeue_a_video_waiting_at_the_storyboard(self):
         m = _meta(self.vid)   # every step confirmed ahead (as a trial is set up), none started
         st = {**m["steps"], **{s: {"machine": "local", "confirmed_at": 1.0} for s in ("voice", "frame", "images")}}

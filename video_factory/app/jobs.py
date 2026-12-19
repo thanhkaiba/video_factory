@@ -632,6 +632,17 @@ FINISH_SAY = {"fit": "cắt gọn độ dài", "facts": "kiểm chứng với t�
               "explainer": "dựng bản đồ & biểu đồ dữ liệu", "recheck": "soát lại ảnh cũ", "sets": "đạo diễn chọn bộ ảnh mẫu"}
 
 
+def _owed_new_steps(cfg: dict, sb: dict) -> list[str]:
+    """Script steps a finished script never had because they came after it was written: owed now. #133 (2026-12-19)
+    was written before the map and data step was put in the app, so its explainer channel would have drawn 251 AI
+    pictures and no map."""
+    owed = []
+    if cfg.get("explainer_graphics") and cfg.get("format") != "short" and not sb.get("explainer_planned") \
+            and not any(sc.get("graphic") for sc in sb.get("scenes") or []) and len(sb.get("scenes") or []) >= 4:
+        owed.append("explainer")
+    return owed
+
+
 def _own_saved(vid: int) -> list[str]:
     """What this video saved into its channel's facts and devices (meta bible_saved): replaced, not added to, when its
     direction runs again, and never shown to its own writer or reviewer as an earlier episode's (cast.not_own)."""
@@ -740,7 +751,10 @@ def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: st
     # the edit's rhythm, planned from the whole story: how tense each scene is, a second camera position at the peaks,
     # the facts worth reading on screen, the journeys worth a map (long videos; a channel setting)
     step("rhythm", cfg.get("edit_rhythm", True) is not False and cfg.get("format") != "short", lambda: script.rhythm_pass(ch, sb, log), "Bỏ qua bước lên nhịp dựng")
-    step("explainer", bool(cfg.get("explainer_graphics")) and cfg.get("format") != "short", lambda: script.explainer_pass(ch, sb, research_text, log), "Bỏ qua bước lên đồ hoạ bản đồ & dữ liệu")
+    def explainer():
+        script.explainer_pass(ch, sb, research_text, log)
+        sb["explainer_planned"] = True   # (planned, even when no scene got a graphic: not owed again)
+    step("explainer", bool(cfg.get("explainer_graphics")) and cfg.get("format") != "short", explainer, "Bỏ qua bước lên đồ hoạ bản đồ & dữ liệu")
     step("recheck", True, lambda: _recheck_pictures(vid, sb, log), "Bỏ qua bước soát lại ảnh cũ")   # a history channel: when and where, on screen
     # the owner's review stops (gates.py): the director's looks, places, objects and shot choices are made here with the
     # script, never on a rented machine waiting for them (the owner, 2026-12-06)
@@ -3674,7 +3688,8 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
         A helper that fails (2026-12-08: the 4090 dropped off the network mid-picture and failed the whole stage) is set
         aside for a while and the picture is drawn again on another machine; only this machine's own failure stops."""
         for _ in range(4):
-            with images.drawing_on() as on:
+            check_cancel()
+            with images.drawing_on(cancel=check_cancel) as on:
                 try:
                     return draw_on(i, f, fault)
                 except (Cancelled, llm.QuotaError):
@@ -3780,6 +3795,7 @@ def _run_pipeline(vid: int) -> None:
         if not replace:
             db.log(vid, m)
     log.step = lambda t: db.update_video(vid, step=t)   # the running step's count, shown on the video's row (script.py: _step)
+    log.check = lambda: _check(vid)   # a long AI pass stops at its next call when the owner cancels (script._cancel_point)
 
     def stage(name: str, base: float):
         _check(vid)
@@ -3868,6 +3884,10 @@ def _run_pipeline(vid: int) -> None:
     ch = {**ch, "_own": _own_saved(vid)}
     if sb:
         ch, cfg = _with_length(ch, sb)
+        owed = _owed_new_steps(cfg, sb)
+        if owed and v["meta"].get("feedback") is None:
+            sb["_todo"] = [*(sb.get("_todo") or []), *[x for x in owed if x not in (sb.get("_todo") or [])]]
+            save_storyboard(vid, sb)
     if not sb:
         steps.before(vid, "script", cfg, log)   # the owner has seen the topic and lets the script be written
         db.update_video(vid, step="Kịch bản: AI đang viết bản đầu")

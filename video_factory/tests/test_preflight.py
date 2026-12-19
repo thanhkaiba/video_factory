@@ -113,7 +113,7 @@ class FirstTry(unittest.TestCase):
         from contextlib import contextmanager
 
         @contextmanager
-        def lease(prefer_helper=False):
+        def lease(prefer_helper=False, cancel=None):
             yield None
 
         with mock.patch.object(jobs.images, "drawing_on", lease), mock.patch.object(jobs.images, "helpers", return_value=[]):

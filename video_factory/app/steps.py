@@ -343,13 +343,28 @@ def confirm(vid: int, step: str, machine: str) -> dict:
         if not stepwise(m):
             raise ValueError("Video này bắt đầu trước khi có các bước dừng: nó chạy liền như cũ.")
         wait = (m.get("step_wait") or {}).get("step")
-        if wait != step:
+        failed = _failed_at(vid, m) == step
+        if wait != step and not failed:
             raise LookupError("Trang đang hiện một bước đã qua: tải lại để thấy bước hiện tại.")
         st = dict(m.get("steps") or {})
         st[step] = {"machine": machine, "confirmed_at": time.time(), "auto": False}
         _save(vid, steps=st, step_wait=None)
     v = db.get_video(vid) or {}
-    return {"step": step, "resume": v.get("status") == "gate"}
+    return {"step": step, "resume": v.get("status") == "gate" or failed}   # (failed: queued again, on the machine chosen now)
+
+
+def _failed_at(vid: int, m: dict) -> str:
+    """The step a video stopped on with an error: confirmed, started, never done. Its machine may be chosen again (#129,
+    2026-12-19: its sound step failed on the 4090, which then went off; the page could not move it to this machine)."""
+    v = db.get_video(vid) or {}
+    if v.get("status") not in ("error", "cancelled"):
+        return ""
+    st = m.get("steps") or {}
+    for k in ORDER:
+        s = st.get(k) or {}
+        if s.get("confirmed_at") and not s.get("done_at") and k not in ("topic", "script"):
+            return k
+    return ""
 
 
 def set_auto(vid: int, on: bool, machines: dict | None = None) -> dict:
@@ -790,6 +805,8 @@ def view(vid: int, with_options: bool = True) -> dict:
 
             out["steps"][-1]["parts"] = rig.parts(config.PROJECTS / str(vid) / "rig", step, v.get("stage") or "", state)
     wait = (meta.get("step_wait") or {}).get("step")
+    failed = "" if wait else _failed_at(vid, meta)   # a step that failed: its machine can be chosen again (confirm)
+    wait = wait or failed
     ctx = None
     if with_options and out["stepwise"]:
         try:
@@ -812,7 +829,7 @@ def view(vid: int, with_options: bool = True) -> dict:
         pick = chosen(meta, wait) or default_machine(cfg, wait)
         if pick == "peer:*":
             pick = next((o["id"] for o in opts if o["kind"] == "peer" and o["ok"]), pick)
-        out["waiting"] = {"step": wait, "title": TITLE[wait], "at": (meta.get("step_wait") or {}).get("at"),
+        out["waiting"] = {"step": wait, "title": TITLE[wait], "at": (meta.get("step_wait") or {}).get("at"), "failed": bool(failed),
                           "refused": {"machine": (meta.get("step_wait") or {}).get("machine") or "",
                                       "problems": list((meta.get("step_wait") or {}).get("problems") or [])},
                           "prev": {"step": prev, "title": TITLE.get(prev, ""), "made": MADE.get(prev, ""),
