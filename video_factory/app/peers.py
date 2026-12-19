@@ -24,8 +24,9 @@ _mem: dict = {"at": 0.0, "list": []}
 # lent it keeps its own videos waiting; when the time is up a video of its own goes first, and with none waiting the
 # borrower must ask again. A lease no picture has used for IDLE_END ends early (the borrower is done).
 LEASE_MAX = 3600
+MANUAL_LEASE_MAX = 24 * 3600
 IDLE_END = 600
-_lease: dict = {"who": "", "until": 0.0, "at": 0.0}     # this machine lent to `who` until `until`; `at` = last seen in use
+_lease: dict = {"who": "", "until": 0.0, "at": 0.0, "manual": False}     # this machine lent to `who` until `until`; `at` = last seen in use
 _mine: dict = {}       # borrower: {peer url: until} the leases this machine holds
 _refused: dict = {}    # borrower: {peer url: when to ask again}
 _granted: dict = {}    # borrower: {peer url: when its lease was granted} (a scan older than that still says "not lent")
@@ -98,7 +99,7 @@ def _look(p: dict) -> dict | None:
     return {"name": str(c.get("name") or p["host"]), "host": p["host"], "url": url, "ip": p["ip"], "version": str(c.get("version") or ""),
             "commands": bool(c.get("commands", True)),
             "working": int(c.get("working") or 0), "lend": bool(c.get("lend")), "free": not why, "why": why,
-            "lent_to": str(c.get("lent_to") or ""), "comfy_up": bool(c.get("comfy_up", True)),
+            "lent_to": str(c.get("lent_to") or ""), "lent_until": float(c.get("lent_until") or 0), "comfy_up": bool(c.get("comfy_up", True)),
             "jobs": int(c.get("jobs") or 0), "can": dict(c.get("can") or {}), "gpu": str(c.get("gpu") or "")[:24],
             "comfy_url": f"http://{p['ip']}:{int(c.get('comfy') or 8188)}"}
 
@@ -283,20 +284,22 @@ def _jobs_for_others() -> bool:
 
 
 def lent() -> str:
-    """Who this machine is lent to now ("" = nobody): the lease runs, and was used lately."""
+    """Who this machine is lent to now ("" = nobody): the lease runs, and was used lately (or borrowed explicitly)."""
     now = time.time()
     if not _lease["who"] or _lease["until"] <= now:
+        if _lease.get("manual"):
+            _lease["manual"] = False
         return ""
     if _drawing_for_others() or _jobs_for_others():
         _lease["at"] = now
-    if now - _lease["at"] > IDLE_END:
-        _lease.update(who="", until=0.0, at=0.0)
+    if not _lease.get("manual") and now - _lease["at"] > IDLE_END:
+        _lease.update(who="", until=0.0, at=0.0, manual=False)
         return ""
     return _lease["who"]
 
 
-def grant(who: str, minutes: float) -> dict:
-    """Another machine asks to borrow this one for `minutes` (at most an hour). Returns {"until"}; ValueError: refused."""
+def grant(who: str, minutes: float, manual: bool = False) -> dict:
+    """Another machine asks to borrow this one for `minutes` (1 h auto, up to 24 h manual). Returns {"until"}; ValueError: refused."""
     who = str(who or "").strip()[:80]
     if not who:
         raise ValueError("Thiếu tên máy mượn.")
@@ -310,9 +313,20 @@ def grant(who: str, minutes: float) -> dict:
     if _own_waiting():
         raise ValueError("Máy này có video của nó đang chờ: video đó làm trước.")
     now = time.time()
-    _lease.update(who=who, until=now + min(max(float(minutes or 0), 1) * 60, LEASE_MAX), at=now)
+    cap = MANUAL_LEASE_MAX if manual else LEASE_MAX
+    _lease.update(who=who, until=now + min(max(float(minutes or 0), 1) * 60, cap), at=now, manual=bool(manual))
     _comfy_up()
-    return {"until": _lease["until"], "who": who}
+    return {"until": _lease["until"], "who": who, "manual": bool(manual)}
+
+
+def release_lender(who: str) -> dict:
+    """The borrower returns this machine early so its card is free immediately."""
+    who = str(who or "").strip()[:80]
+    held = lent()
+    if held and who and held != who:
+        raise ValueError(f"Máy này đang cho {held} mượn.")
+    _lease.update(who="", until=0.0, at=0.0, manual=False)
+    return {"ok": True}
 
 
 def lease(p: dict) -> float:

@@ -3515,7 +3515,14 @@ def outro_act(cid: int, what: str, body: dict | None = None):
 _ASSET_LABELS = {"avatar.jpg": "Ảnh đại diện YouTube", "banner.jpg": "Ảnh bìa YouTube", "watermark.png": "Logo đóng trên video",
                  "fb_avatar.png": "Ảnh đại diện Facebook", "fb_cover.png": "Ảnh bìa Facebook", "avatar.png": "Ảnh đại diện (vẽ)",
                  "cover.png": "Ảnh bìa (vẽ)", "outro.mp4": "Đoạn kết mời đăng ký (dọc)", "outro_wide.mp4": "Đoạn kết mời đăng ký (ngang)",
-                 "clip.mp4": "Clip đoạn kết (gốc)"}
+                 "clip.mp4": "Clip đoạn kết (gốc)",
+                 "youtube_avatar.jpg": "Ảnh đại diện YouTube", "youtube_cover.jpg": "Ảnh bìa YouTube",
+                 "facebook_avatar.jpg": "Ảnh đại diện Facebook", "facebook_cover.jpg": "Ảnh bìa Facebook",
+                 "tiktok_avatar.jpg": "Ảnh đại diện TikTok", "tiktok_cover.jpg": "Ảnh bìa TikTok",
+                 "spotify_avatar.jpg": "Ảnh đại diện Spotify", "spotify_cover.jpg": "Ảnh bìa Podcast Spotify",
+                 "apple_music_avatar.jpg": "Ảnh đại diện Apple Podcasts", "apple_music_cover.jpg": "Ảnh bìa Apple Podcasts / Music",
+                 "instagram_avatar.jpg": "Ảnh đại diện Instagram", "instagram_cover.jpg": "Ảnh bìa Instagram",
+                 "x_avatar.jpg": "Ảnh đại diện X (Twitter)", "x_cover.jpg": "Ảnh bìa X (Twitter)"}
 _ASSET_EXT = {".png", ".jpg", ".jpeg", ".webp", ".mp4"}
 
 
@@ -4387,11 +4394,22 @@ def api_peers_board():
 
 @app.post("/api/peer/lease")
 def api_peer_lease(body: dict):
-    """Another of the owner's machines asks to borrow this one's card, by the hour (at most one)."""
+    """Another of the owner's machines asks to borrow this one's card (1 h auto, or multi-hour when manual=True)."""
     from . import peers
 
     try:
-        return peers.grant(str(body.get("who") or ""), float(body.get("minutes") or 60))
+        return peers.grant(str(body.get("who") or ""), float(body.get("minutes") or 60), manual=bool(body.get("manual")))
+    except ValueError as e:
+        _fail(e, 409)
+
+
+@app.post("/api/peer/release")
+def api_peer_release(body: dict):
+    """The borrower returns this machine early."""
+    from . import peers
+
+    try:
+        return peers.release_lender(str(body.get("who") or ""))
     except ValueError as e:
         _fail(e, 409)
 
