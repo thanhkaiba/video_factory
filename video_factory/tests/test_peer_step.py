@@ -137,3 +137,19 @@ class PeerStepTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ApiVoiceNeverRents(unittest.TestCase):
+    """2026-12-19: on a machine that rents its GPU work, RO/PL's ElevenLabs voices defaulted to "GPU thuê"."""
+
+    def test_an_api_voice_defaults_to_this_machine(self):
+        from unittest import mock
+
+        from app import config, steps
+        from app.pipeline import tts
+
+        with mock.patch.object(config, "step_rented", return_value=True), mock.patch.object(config, "step_where", return_value=""):
+            with mock.patch.object(tts, "_provider", return_value={"kind": "voice", "driver": "elevenlabs"}):
+                self.assertEqual(steps.default_machine({"language": "ro", "tts_engine": "elevenlabs"}, "voice"), "local")
+            with mock.patch.object(tts, "_provider", return_value=None):   # a voice model on the GPU: rented as before
+                self.assertEqual(steps.default_machine({"language": "ja", "tts_engine": "aivis"}, "voice"), "rent")

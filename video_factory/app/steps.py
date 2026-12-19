@@ -148,6 +148,16 @@ def default_machine(cfg: dict, step: str) -> str:
     if w == "peer":
         pick = str(((cfg.get("where_peer") or {}) if isinstance(cfg.get("where_peer"), dict) else {}).get(wk) or "")
         return f"peer:{pick}" if pick else "peer:*"
+    if not w and step == "voice":
+        # voices read through a paid API (ElevenLabs, ...) need no GPU: this machine sends them, never a rented one
+        # taken for it (2026-12-19: RO/PL's voices defaulted to "GPU thuê" on a machine that rents its GPU work)
+        from .pipeline import tts
+
+        try:
+            if tts._provider(tts.engine_for(cfg)):
+                return "local"
+        except Exception:  # noqa: BLE001 - an unknown engine: as before
+            pass
     if not w and config.step_rented(cfg, wk):
         return "rent"
     return "local"
