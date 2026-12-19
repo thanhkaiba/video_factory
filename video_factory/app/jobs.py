@@ -3039,22 +3039,17 @@ def _join_segments(ff: str, segs: list[dict], wav, acts: bool, rubber: bool) -> 
         g["rate"] = len(tts._plain(g["text"]).split()) / secs if secs > 0.3 else 0
     narr = [g for g in segs if not g["who"]]
     ref_db = sum(g["db"] for g in narr if g["db"] is not None) / max(1, sum(1 for g in narr if g["db"] is not None)) if any(g["db"] is not None for g in narr) else -20.0
-    narr_rate = sum(g["rate"] for g in narr if g["rate"]) / max(1, sum(1 for g in narr if g["rate"])) if any(g["rate"] for g in narr) else 0
     cmd, chain = [ff, "-y", "-v", "error"], []
     for k, g in enumerate(segs):
         cmd += ["-i", str(g["wav"])]
         who = g["who"]
         semis, tempo = 0.0, 1.0
-        if who and who.get("tts_voice") and narr_rate and g["rate"]:  # another voice: within 12% of the narrator's pace
-            tempo = max(0.88, min(1.12, narr_rate / g["rate"]))
         if who and who.get("tts_voice"):  # a real voice of their own, helped towards their age when it is not of that age
             if who.get("voice_shift"):
                 semis, tempo = float(who["voice_shift"][0]), tempo * float(who["voice_shift"][1])
         elif who:  # no voice of their own: the narrator's, shifted
             semis, tempo = script.TIMBRES.get(who.get("timbre") or "", (0.0, 1.0))
-        gain, quick, bend = script.EMOTE.get(g["delivery"] or "", (0.0, 1.0, 0.0))
-        if acts:  # the engine performs the feeling itself: only the level is helped here
-            gain, quick, bend = gain * 0.6, 1.0, 0.0
+        gain, quick, bend = 0.0, 1.0, 0.0   # no feeling shaped after the read (owner, 2026-12-19): the engine's own reading
         level = (ref_db - g["db"]) if who and g["db"] is not None else 0.0   # as loud as the narrator, before the feeling
         f = _shape(semis + bend, tempo * quick, max(-12.0, min(12.0, level)) + gain, rubber) + ",afade=t=in:d=0.015"
         # a beat of air before a character speaks (after the attribution), a shorter one after their line
@@ -4095,40 +4090,9 @@ def _run_pipeline(vid: int) -> None:
                 if tts.engine_for(cfg) == "fish":
                     tts.fish_release()  # the model leaves the card before the pictures are made
             save_storyboard(vid, sb)  # which scenes already carry their feelings line by line
-        # Reading pace. The channel's pace (calm for stories) is applied here for engines that cannot read slower
-        # themselves; a voice that still runs faster than a narrator's upper limit for the language is held back;
-        # and the director's own slow/fast per scene comes on top.
-        base = 1.0 if tts.native_speed(cfg) else tts.pace_factor(cfg) * max(0.5, min(2.0, float(cfg.get("tts_speed") or 1.0)))
-        if "pace_guard" not in sb:
-            sb["pace_guard"] = _pace_guard(cfg, [(sc.get("spoken") or sc["narration"], scene_files(vid, i)[0]) for i, sc in enumerate(scenes) if not sc.get("silent")], base, log)
-            save_storyboard(vid, sb)
-        base *= sb["pace_guard"]
-        if True:
-            changed = False
-            for i, sc in enumerate(scenes):
-                tempo = base * ({"slow": 0.93, "fast": 1.06}.get(sc.get("pace"), 1.0) if directing else 1.0)
-                # loud and soft, frightened and funny: an engine that acts does it itself (it only gets the level);
-                # for the others the line is shaped here - volume, a little tempo, a touch of pitch
-                gain, quick, semis = script.EMOTE.get(sc.get("delivery") or "", (0.0, 1.0, 0.0)) if directing and not sc.get("emoted") else (0.0, 1.0, 0.0)
-                if tts.acts(cfg):
-                    gain, quick, semis = gain * 0.6, 1.0, 0.0
-                tempo *= quick
-                ratio = 2 ** (semis / 12)
-                filters = ([f"asetrate={round(48000 * ratio)}", "aresample=48000"] if semis else []) + ([f"atempo={max(0.8, min(1.25, tempo / ratio)):.4f}"] if abs(tempo / ratio - 1) >= 0.015 else [])
-                if gain:
-                    filters += [f"volume={gain}dB", "alimiter=limit=0.97:level=false"]
-                tempo = "" if sc.get("silent") else ",".join(filters)
-                wav = scene_files(vid, i)[0]
-                # "paced" holds the time stamp of the file the pace was applied to: a freshly read scene has a
-                # new one, and a run interrupted half-way leaves the rest to be done on the next pass
-                if tempo and wav.exists() and abs(wav.stat().st_mtime - float(sc.get("paced") or 0)) > 1:
-                    tmp = wav.with_suffix(".pace.wav")
-                    run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(wav), "-af", "aresample=48000," + tempo, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(tmp)])
-                    tmp.replace(wav)
-                    sc["paced"] = wav.stat().st_mtime
-                    changed = True
-            if changed:
-                save_storyboard(vid, sb)
+        # No shaping after the read (owner, 2026-12-19: "không cần chỉnh giọng gì hết"): the voice stays as the engine
+        # read it. The tempo/volume/pitch pass of 2026-11-29 was never shown to help, warped the sound, and ran again
+        # on every rerun (RO #136 was slowed two and three times over).
 
     if stepwise:   # the scenes the owner marked on a step's scene page while the video waited: made again first
         _take_marks(vid, sb, log)
