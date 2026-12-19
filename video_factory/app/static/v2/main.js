@@ -5,6 +5,7 @@ import { renderQueue } from "./views/queue.js";
 import { renderChannelView, renderNewChannel } from "./views/channel.js";
 import { renderVideoView } from "./views/video.js";
 import { renderSystemPage, SETTING_GROUPS } from "./views/settings.js";
+import { initMachines } from "./machines.js";
 
 const appState = {
   route: "#/",
@@ -265,6 +266,7 @@ async function boot() {
   $("#menu-btn")?.addEventListener("click", () => document.body.classList.toggle("menu-open"));
   $("#scrim")?.addEventListener("click", () => document.body.classList.remove("menu-open"));
   $("#cmd-trigger")?.addEventListener("click", openCommandPalette);
+  initMachines();
   $("#theme-btn")?.addEventListener("click", () => applyTheme(appState.theme === "light" ? "dark" : "light"));
   $("#side-new-ch")?.addEventListener("click", () => nav("#/new-channel"));
   $("#side-filter")?.addEventListener("input", (e) => { appState.sideFilter = e.target.value; renderSidebar(); });
