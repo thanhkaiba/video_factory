@@ -63,10 +63,15 @@ def sea_leg(a: dict, b: dict) -> list[list[float]]:
         if len(got) >= 2:
             # the network's lanes begin and end at its own nodes, past the stops at times: the line cut at the lane
             # points nearest each stop, so it never runs on beyond a stop and comes back
-            near = lambda p: min(range(len(got)), key=lambda k: (got[k][0] - p[0]) ** 2 + (got[k][1] - p[1]) ** 2)
-            a_k = near(pa)
-            b_k = a_k + min(range(len(got) - a_k), key=lambda k: (got[a_k + k][0] - pb[0]) ** 2 + (got[a_k + k][1] - pb[1]) ** 2)
-            return _unwrap([pa, *got[a_k:b_k + 1], pb])
+            def seg(p, k):   # p's distance to the lane's piece k..k+1
+                (x1, y1), (x2, y2) = got[k], got[k + 1]
+                dx, dy = x2 - x1, y2 - y1
+                t = max(0.0, min(1.0, ((p[0] - x1) * dx + (p[1] - y1) * dy) / ((dx * dx + dy * dy) or 1e-12)))
+                return (x1 + t * dx - p[0]) ** 2 + (y1 + t * dy - p[1]) ** 2
+
+            a_k = min(range(len(got) - 1), key=lambda k: seg(pa, k))   # the lane from the piece nearest the start...
+            b_k = min(range(a_k, len(got) - 1), key=lambda k: seg(pb, k))   # ...to the piece nearest the end
+            return _unwrap([pa, *got[a_k + 1:b_k + 1], pb])
     except Exception:  # noqa: BLE001 - a straight leg
         pass
     return _unwrap([pa, pb])
@@ -528,15 +533,19 @@ def stills(specs: list[dict], outs: list[Path], w: int, h: int, lang: str, work:
     done = 0
     for a in range(0, len(specs), STILLS_PER_RENDER):
         part, dest = specs[a:a + STILLS_PER_RENDER], outs[a:a + STILLS_PER_RENDER]
-        fdir, keep = _render(part, work / f"part{a // STILLS_PER_RENDER}", w, h, lang, True, log)
+        # a render's first frame is taken before its relief picture has loaded (black, #133 2026-12-19: one map in
+        # every render of 20): the first map drawn twice, its first frame thrown away
+        fdir, keep = _render(part[:1] + part, work / f"part{a // STILLS_PER_RENDER}", w, h, lang, True, log)
         if not fdir:
             continue
         got = _frames(fdir)
-        for k, i in enumerate(keep):
-            if k < len(got):
-                dest[i].parent.mkdir(parents=True, exist_ok=True)
-                Image.open(got[k]).convert("RGB").save(dest[i])
-                done += 1
+        for k, j in enumerate(keep):
+            if j == 0 or k >= len(got):
+                continue
+            i = j - 1
+            dest[i].parent.mkdir(parents=True, exist_ok=True)
+            Image.open(got[k]).convert("RGB").save(dest[i])
+            done += 1
     return done
 
 

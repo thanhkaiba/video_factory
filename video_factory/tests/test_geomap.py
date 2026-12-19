@@ -27,7 +27,15 @@ class Geomap(unittest.TestCase):
         fake = types.SimpleNamespace(searoute=lambda a, b: R())
         with mock.patch.dict("sys.modules", {"searoute": fake}):
             got = geomap.sea_leg({"lon": 1.1, "lat": 0}, {"lon": 3.1, "lat": 0})
-        self.assertEqual(got, [[1.1, 0.0], [1.0, 0.0], [2.0, 0.0], [3.0, 0.0], [3.1, 0.0]])
+        self.assertEqual(got, [[1.1, 0.0], [2.0, 0.0], [3.0, 0.0], [3.1, 0.0]])
+
+    def test_a_lane_whose_last_node_lies_past_the_stop_ends_at_the_stop(self):   # #133 scene 119: ran on to (59, 24)
+        class R:
+            geometry = {"coordinates": [[56.34, 26.44], [57.1, 25.5], [59.0, 24.0]]}
+        import types
+        with mock.patch.dict("sys.modules", {"searoute": types.SimpleNamespace(searoute=lambda a, b: R())}):
+            got = geomap.sea_leg({"lon": 56.25, "lat": 26.57}, {"lon": 58.2, "lat": 24.8})
+        self.assertEqual(got, [[56.25, 26.57], [57.1, 25.5], [58.2, 24.8]])
 
     def test_the_box_holds_every_stop_and_has_the_frames_shape(self):
         b = geomap.frame_box(STOPS, [[s["lon"], s["lat"]] for s in STOPS], 1920, 1080)
@@ -58,6 +66,21 @@ class Geomap(unittest.TestCase):
         with mock.patch.object(geomap, "sea_leg", side_effect=AssertionError("by sea")):
             d = geomap.card_data({"title": "x", "land": True, "stops": stops}, 1920, 1080)
         self.assertEqual(d["legs"], [[[49.68, 25.94], [38.06, 24.09]]])
+
+    def test_a_renders_first_frame_is_thrown_away(self):   # it comes out black (#133: 5 of 94 maps)
+        import tempfile
+        from pathlib import Path
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            for k, c in enumerate([(0, 0, 0), (0, 0, 0), (9, 9, 9), (7, 7, 7)]):
+                Image.new("RGB", (4, 4), c).save(t / f"frame_{k + 1:06d}.png")
+            outs = [t / "a.png", t / "b.png", t / "c.png"]
+            with mock.patch.object(geomap, "_render", return_value=(t, [0, 1, 2, 3])) as r:
+                self.assertEqual(geomap.stills(["A", "B", "C"], outs, 4, 4, "ja", t), 3)
+            self.assertEqual(r.call_args[0][0], ["A", "A", "B", "C"])
+            self.assertEqual([Image.open(o).getpixel((0, 0)) for o in outs], [(0, 0, 0), (9, 9, 9), (7, 7, 7)])
 
     def test_one_place_is_no_map(self):
         self.assertIsNone(geomap.card_data({"title": "x", "stops": STOPS[:1]}, 1920, 1080))
