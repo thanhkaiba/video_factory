@@ -6885,7 +6885,11 @@ def _batch_pictures_stop(vid: int, stepwise: bool) -> None:
         if stepwise:
             meta["step_wait"] = {"step": "voice", "at": time.time()}
         db.update_video(vid, meta=meta)
+    on = picbatch.goes_on()
     last = picbatch.drawn(vid)   # the last one drawn: every video of the batch goes on to its voices, sound and music
+    if not on:   # pictures only: the machine is given back, the voices wait for the owner
+        raise (steps.StepStop if stepwise else gates.GateStop)(
+            "Lô ảnh (chỉ vẽ ảnh): đã vẽ xong ảnh. Giọng, tiếng động và nhạc chờ bạn: chọn máy cho bước Giọng rồi bấm Chạy.")
     raise (steps.StepStop if stepwise else gates.GateStop)(
         "Lô ảnh: đã vẽ xong ảnh của cả lô; giờ tới giọng, tiếng động và nhạc." if last else
         "Lô ảnh: đã vẽ xong ảnh của video này; chờ các video khác trong lô vẽ xong rồi làm tiếng động và nhạc cả lô.")

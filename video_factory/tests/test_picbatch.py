@@ -172,6 +172,26 @@ class Batch(unittest.TestCase):
         self.assertEqual(sorted(picbatch.load()["order"]), sorted(self.vids))
         self.assertEqual(db.get_video(b)["status"], "queued")
 
+    def test_pictures_only_gives_the_machine_back_and_leaves_the_voices_to_the_owner(self):
+        picbatch.create(self.vids, "rent", music=[], then=False)
+        for v in self.vids[:2]:
+            with self.assertRaises(gates.GateStop):
+                picbatch.arrive(v, prep=lambda x, log: None)
+        picbatch.arrive(self.vids[2], prep=lambda x, log: None)
+        for v in self.vids:
+            db.update_video(v, status="running")
+            with self.assertRaises(steps.StepStop):
+                jobs._batch_pictures_stop(v, True)
+            db.update_video(v, status="gate")
+        self.assertEqual(picbatch.load()["state"], "done")
+        self.assertFalse(picbatch.keeps_rental())
+        for v in self.vids:
+            m = db.get_video(v)["meta"]
+            self.assertEqual(m["step_wait"]["step"], "voice")
+            self.assertFalse(steps.confirmed(m, "voice"))
+            self.assertFalse(steps.waiting_confirmed(v))       # not queued again: the owner chooses
+            self.assertEqual(db.get_video(v)["status"], "gate")
+
     def test_a_failed_video_does_not_hold_the_batch(self):
         a, b, c = self.vids
         db.update_video(c, status="error")

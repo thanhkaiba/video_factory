@@ -2215,7 +2215,7 @@ def api_picbatch_create(body: dict):
 
     try:
         return picbatch.create([int(x) for x in body.get("videos") or []], str(body.get("machine") or "rent"),
-                               [int(x) for x in body.get("music") or []])
+                               [int(x) for x in body.get("music") or []], body.get("then", True) is not False)
     except ValueError as e:
         _fail(e)
 

@@ -113,9 +113,11 @@ def _left(b: dict) -> list[int]:
             and (db.get_video(x) or {}).get("status") not in ("cancelled", "error", None)]
 
 
-def create(videos: list[int], machine: str = "rent", music: list[int] | None = None) -> dict:
+def create(videos: list[int], machine: str = "rent", music: list[int] | None = None, then: bool = True) -> dict:
     """The batch of these videos on `machine`; the videos of `music` have their music made again after the pictures.
-    When every video has already arrived, the batch begins at once (a thread: no run has to reach it)."""
+    `then` False: pictures only, the machine given back after them; each video waits at its voices for the owner
+    (owner, 2026-12-19, with 0.86 $ left on Vast). When every video has already arrived, the batch begins at once (a
+    thread: no run has to reach it)."""
     from . import steps
 
     if not steps.valid_machine(machine):
@@ -143,11 +145,12 @@ def create(videos: list[int], machine: str = "rent", music: list[int] | None = N
         if old.get("state") == "waiting":
             _release(old)
         arrived = [x for x in vids if waiting_past_script(db.get_video(x) or {})]
-        b = {"videos": vids, "music": again, "machine": machine, "state": "waiting", "arrived": arrived, "at": time.time(), "skipped": why}
+        b = {"videos": vids, "music": again if then else [], "then": bool(then), "machine": machine, "state": "waiting",
+             "arrived": arrived, "at": time.time(), "skipped": why}
         _save(b)
     for v in vids:
         db.log(v, f"Lô ảnh: vẽ ảnh xen kẽ trên {steps.label(machine)} cùng {', '.join('#' + str(x) for x in vids if x != v) or 'video này thôi'}; "
-                  "vẽ xong cả lô thì làm giọng, tiếng động và nhạc.")
+                  + ("vẽ xong cả lô thì làm giọng, tiếng động và nhạc." if then else "chỉ vẽ ảnh: xong thì trả máy, giọng, tiếng động và nhạc chờ bạn."))
     for v in again:
         db.log(v, f"Lô ảnh: nhạc của video này được làm lại trên {steps.label(machine)} sau khi lô vẽ xong ảnh, rồi dựng lại phim.")
     if arrived and not _left(b):
@@ -292,6 +295,11 @@ def drawing_left() -> bool:
     return False
 
 
+def goes_on() -> bool:
+    """After the pictures, the batch goes on to the voices, sound and music by itself (else: pictures only)."""
+    return load().get("then") is not False
+
+
 def keeps_rental() -> bool:
     """The rented machine is the batch's and pictures are still to come on it: never given back meanwhile."""
     return (load().get("machine") or "rent") == "rent" and drawing_left()
@@ -327,6 +335,8 @@ def drawn(vid: int) -> bool:
         for x in b["order"]:
             if x not in b["done"]:   # failed or cancelled in the batch: run again later without its mark
                 _unmark(x)
+        if b.get("then") is False:   # pictures only: each waits at its voices' stop for the owner
+            return last
         for x in b["done"]:
             _go_on(x, machine)
         for x in b.get("music") or []:

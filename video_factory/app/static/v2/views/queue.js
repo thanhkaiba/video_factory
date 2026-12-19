@@ -138,7 +138,7 @@ async function drawBatch(p) {
   if (["waiting", "preparing", "drawing"].includes(b.state)) {
     p.innerHTML = `<div class="between"><h3 style="margin:0">Lô ảnh · ${esc(BATCH_STATE[b.state] || b.state)}</h3>
         <div class="row"><button class="btn small" id="qb-reload">↻</button><button class="btn small danger" id="qb-cancel">Huỷ lô</button></div></div>
-      <div class="tiny" style="margin:6px 0">Máy vẽ: <b>${esc(machineName(b.machine))}</b> · vẽ xen kẽ từng ảnh; vẽ xong cả lô thì làm giọng, tiếng động, nhạc.</div>
+      <div class="tiny" style="margin:6px 0">Máy vẽ: <b>${esc(machineName(b.machine))}</b> · vẽ xen kẽ từng ảnh; ${b.then === false ? "chỉ vẽ ảnh, xong trả máy." : "vẽ xong cả lô thì làm giọng, tiếng động, nhạc."}</div>
       ${(b.rows || []).map((r) => `<div class="between" style="padding:4px 0;border-top:1px solid var(--line, #2a2f3a)"><span>#${r.id} ${esc(String(r.title).slice(0, 70))}</span>
         <span class="badge ${r.drawn ? "ok" : r.arrived ? "info" : "warn"}">${r.drawn ? "Đã vẽ xong" : b.state === "drawing" ? "Trong lô" : r.arrived ? "Đã tới bước ảnh" : "Chưa tới bước ảnh"}</span></div>`).join("")}
       ${(b.music_rows || []).map((r) => `<div class="between" style="padding:4px 0;border-top:1px solid var(--line, #2a2f3a)"><span>#${r.id} ${esc(String(r.title).slice(0, 70))}</span><span class="badge">Làm lại nhạc sau lô</span></div>`).join("")}`;
@@ -166,6 +166,7 @@ async function drawBatch(p) {
       <label><input type="radio" name="qb-m" value="local"> Máy này${peers?.me?.name ? ` (${esc(peers.me.name)})` : ""}</label>
       ${others.map((m) => `<label><input type="radio" name="qb-m" value="peer:${esc(m.name)}"> ${esc(m.name)}${m.working ? " (đang bận)" : ""}</label>`).join("")}
     </div>
+    <label style="display:block;margin:4px 0 8px"><input type="checkbox" id="qb-then"> Vẽ xong thì làm luôn giọng, tiếng động, nhạc khi máy còn thuê (mặc định: chỉ vẽ ảnh, xong trả máy; giọng là bước riêng)</label>
     <button class="btn primary" id="qb-go" ${draw.length ? "" : "disabled"}>Vẽ ảnh cả lô</button>`;
   $("#qb-go", p).onclick = () => runAction(async () => {
     const videos = [...p.querySelectorAll('input[name="qb-v"]:checked')].map((x) => Number(x.value));
@@ -173,7 +174,8 @@ async function drawBatch(p) {
     const machine = p.querySelector('input[name="qb-m"]:checked')?.value || "rent";
     if (!videos.length) throw new Error("Chọn ít nhất một video.");
     if (machine === "rent" && !window.confirm(`Thuê GPU một lần để vẽ ảnh cho ${videos.length} video${musicIds.length ? ` và làm lại nhạc ${musicIds.length} video` : ""}? Tính tiền theo giờ, kể cả lúc khởi động máy.`)) return;
-    await api("/api/picbatch", "POST", { videos, machine, music: musicIds });
+    const then = !!p.querySelector("#qb-then")?.checked;
+    await api("/api/picbatch", "POST", { videos, machine, music: then ? musicIds : [], then });
     await refreshLive();
     await drawBatch(p);
   }, "Đã lập lô ảnh.");
