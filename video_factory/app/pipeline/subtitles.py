@@ -164,6 +164,16 @@ def write_ass(events, out: Path, cfg: dict, width: int, height: int, hook: str |
     primary, secondary = (accent, base) if style == "karaoke" else (base, "&H000000FF")
     margin_v = int(height * (0.24 if fmt == "short" else 0.07))
     outline = max(2, size // 12)
+    # a plate behind each line instead of an outline (subtitle_box "#RRGGBB", how see-through: subtitle_box_alpha
+    # 0-255): JP's documentary lines sit on a lightly see-through white band, dark letters (the owner, 2026-12-19).
+    # BorderStyle 4 (libass): one box around the whole line in BackColour; style 3 boxes every coloured run on its
+    # own and the overlaps showed as darker stripes around the highlighted numbers
+    box = str(cfg.get("subtitle_box") or "").strip()
+    if box:
+        alpha = max(0, min(255, int(cfg.get("subtitle_box_alpha") if cfg.get("subtitle_box_alpha") is not None else 70)))
+        edge, back, border, pad, shadow = "&HFF000000", _ass_color(box, alpha), 4, max(4, size // 5), 0   # no ring round the letters
+    else:
+        edge, back, border, pad, shadow = "&H00000000", "&H96000000", 1, outline, max(1, outline // 2)
     pop = r"{\fscx85\fscy85\t(0,90,\fscx100\fscy100)}" if fmt == "short" or style == "word" else r"{\fad(60,40)}"
 
     lit = cfg.get("sub_numbers") is not False   # numbers in the highlight colour (not in karaoke, where colour shows the timing)
@@ -189,7 +199,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Sub,{family},{size},{primary},{secondary},&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,{outline},{max(1, outline // 2)},2,{int(width * 0.06)},{int(width * 0.06)},{margin_v},1
+Style: Sub,{family},{size},{primary},{secondary},{edge},{back},-1,0,0,0,100,100,0,0,{border},{pad},{shadow},2,{int(width * 0.06)},{int(width * 0.06)},{margin_v},1
 Style: Hook,{family},{int(size * 1.45)},{accent},{base},&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,{outline + 2},{max(1, outline // 2)},8,{int(width * 0.07)},{int(width * 0.07)},{int(height * (0.16 if fmt == "short" else 0.08))},1
 
 [Events]
