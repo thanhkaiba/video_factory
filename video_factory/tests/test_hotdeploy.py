@@ -42,6 +42,28 @@ class HotDeploy(unittest.TestCase):
         self.assertEqual(kept[0].read_text(encoding="utf-8"), "A = 1\n")
         self.assertEqual(hotdeploy.pending(), [])
 
+    def test_a_file_changed_after_staging_is_kept(self):
+        # 2026-12-20: staged at 20:44, put in at 02:20 over later fixes (the old voice pacing came back)
+        (self.root / "app" / "y.py").write_text("B = 1\n", encoding="utf-8")
+        (self.src / "app" / "y.py").write_text("B = 0\n", encoding="utf-8")
+        hotdeploy.stage(self.src, ["app/x.py", "app/y.py"], "test")
+        later = time.time() + 60
+        (self.root / "app" / "y.py").write_text("B = 2\n", encoding="utf-8")   # a direct deploy after the staging
+        import os
+        os.utime(self.root / "app" / "y.py", (later, later))
+        self.assertTrue(hotdeploy.apply(log=lambda *_: None, relaunch=False))
+        self.assertEqual((self.root / "app" / "x.py").read_text(encoding="utf-8"), "A = 2\n")
+        self.assertEqual((self.root / "app" / "y.py").read_text(encoding="utf-8"), "B = 2\n")
+
+    def test_nothing_left_to_put_in(self):
+        hotdeploy.stage(self.src, ["app/x.py"], "test")
+        later = time.time() + 60
+        import os
+        os.utime(self.root / "app" / "x.py", (later, later))
+        self.assertFalse(hotdeploy.apply(log=lambda *_: None, relaunch=False))
+        self.assertEqual((self.root / "app" / "x.py").read_text(encoding="utf-8"), "A = 1\n")
+        self.assertEqual(hotdeploy.pending(), [])
+
     def test_never_under_a_video_being_made(self):
         vid = db.create_video(1, "Tập thử")
         db.update_video(vid, status="running")

@@ -40,6 +40,7 @@ def stage(src_root: Path, files: list[str], note: str = "") -> Path:
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(Path(src_root) / f, dst)
     m["files"] = sorted(set(m.get("files") or []) | set(files))
+    m["staged"] = {**(m.get("staged") or {}), **{f: time.time() for f in files}}
     m["notes"] = [*(m.get("notes") or []), note][-20:] if note else m.get("notes") or []
     m["at"] = time.time()
     tmp = PENDING / (MANIFEST + ".tmp")
@@ -121,9 +122,21 @@ def apply(log=print, relaunch=True) -> bool:
         _state["note"] = f"Bản cập nhật không cài được (lỗi code): {bad}"
         log(_state["note"])
         return False
+    # a file changed in the install after it was staged is newer than the staged copy: keep it (2026-12-20: an update
+    # staged at 20:44 went in at 02:20 over hours of later fixes, and the old voice pacing slowed RO #136 again)
+    m = _manifest()
+    staged = m.get("staged") or {}
+    stale = [f for f in files if (ROOT / f).exists() and (ROOT / f).stat().st_mtime > float(staged.get(f) or m.get("at") or 0) + 2]
+    if stale:
+        log(f"Bản cập nhật: giữ {len(stale)} tệp đã sửa sau khi xếp gói ({', '.join(stale[:6])}): bản đang chạy mới hơn.")
+    files = [f for f in files if f not in stale]
     _state["applying"] = True
     stamp = time.strftime("%Y%m%d_%H%M%S")
     backup = ROOT / f"_deploy_backup_{stamp}"
+    if not files:
+        PENDING.rename(PENDING.with_name(f"_skipped_update_{stamp}"))
+        _state["applying"] = False
+        return False
     for f in files:
         dst = ROOT / f
         if dst.exists():
