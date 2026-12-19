@@ -632,6 +632,21 @@ FINISH_SAY = {"fit": "cắt gọn độ dài", "facts": "kiểm chứng với t�
               "explainer": "dựng bản đồ & biểu đồ dữ liệu", "recheck": "soát lại ảnh cũ", "sets": "đạo diễn chọn bộ ảnh mẫu"}
 
 
+def _own_saved(vid: int) -> list[str]:
+    """What this video saved into its channel's facts and devices (meta bible_saved): replaced, not added to, when its
+    direction runs again, and never shown to its own writer or reviewer as an earlier episode's (cast.not_own)."""
+    return list(((db.get_video(vid) or {}).get("meta") or {}).get("bible_saved") or [])
+
+
+def _own_add(vid: int, ch: dict, new: list[str]) -> None:
+    v = db.get_video(vid) or {}
+    meta = dict(v.get("meta") or {})
+    kept = [x for x in meta.get("bible_saved") or [] if x in cast.facts(ch["id"]) or x in cast.devices(ch["id"])]
+    meta["bible_saved"] = list(dict.fromkeys([*kept, *new]))
+    db.update_video(vid, meta=meta)
+    ch["_own"] = meta["bible_saved"]
+
+
 def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: str) -> None:
     """The steps a fresh draft still owes: fit to length (book adaptations), AI review, art direction,
     packaging. sb["_todo"] lists the ones not done yet and is saved after each, so a run interrupted by
@@ -681,9 +696,13 @@ def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: st
                 db.update_video(vid, meta={**db.get_video(vid)["meta"], "episode": ep})
             # a serial's facts and machinery are marked with it: its later parts carry them on, other episodes avoid them
             tag = cast.serial_tag(ch.get("serial", "")) + (f"Tập {ep}: " if ep else f"Video {vid}: ")
-            cast.save_facts(ch["id"], cast.facts(ch["id"]) + [tag + str(x).strip() for x in sb["facts"]])
+            new = [tag + str(x).strip() for x in sb["facts"]]
+            cast.save_facts(ch["id"], [x for x in cast.facts(ch["id"]) if x not in _own_saved(vid)] + new)
+            _own_add(vid, ch, new)
         if ch.get("id") and sb.get("devices"):   # the machinery this episode used: the next episodes are told not to use it again
-            cast.save_devices(ch["id"], cast.devices(ch["id"]) + [cast.serial_tag(ch.get("serial", "")) + str(x).strip() for x in sb["devices"]])
+            new = [cast.serial_tag(ch.get("serial", "")) + str(x).strip() for x in sb["devices"]]
+            cast.save_devices(ch["id"], [x for x in cast.devices(ch["id"]) if x not in _own_saved(vid)] + new)
+            _own_add(vid, ch, new)
 
     step("review", bool(cfg.get("ai_review", True)), lambda: script.review_loop(ch, sb, v["topic"], log, research_text), "Bỏ qua bước AI duyệt kịch bản")
     step("fit", cfg.get("content_type") == "book", fit, "Bỏ qua bước cắt gọn độ dài")  # after the review: its fixes tend to add words
@@ -3844,6 +3863,9 @@ def _run_pipeline(vid: int) -> None:
                            "Kiểm tra AI ở trang Máy → Cài đặt nâng cao rồi bấm Thử lại.")
     if v["meta"].get("serial"):   # a part of a story told over several videos: the earlier parts are its story so far
         ch = {**ch, "serial": str(v["meta"]["serial"])}
+    # what this video itself saved into the channel's facts and devices is never read back to it as an earlier
+    # episode's (cast.not_own; #134 was scored 3/10 for "retelling Tập 1", itself)
+    ch = {**ch, "_own": _own_saved(vid)}
     if sb:
         ch, cfg = _with_length(ch, sb)
     if not sb:

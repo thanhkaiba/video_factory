@@ -156,13 +156,22 @@ def _split(items: list[str], story: str) -> tuple[list[str], list[str]]:
     return mine, others
 
 
-def bible(cid: int | None, story: str = "") -> str:
+def not_own(items: list[str], own=()) -> list[str]:
+    """The entries not written by the video at hand: `own` is what that video saved (its meta's bible_saved) and its
+    storyboard's own facts and devices. #134, 2026-12-19: its own facts, saved by a run stopped half way, came back to
+    it as "Tập 1" and the review scored the script 3/10 for retelling an earlier episode - itself."""
+    mine = [str(o).strip() for o in own or () if str(o).strip()]
+    return [x for x in items if not any(x == o or x.endswith(o) for o in mine)]
+
+
+def bible(cid: int | None, story: str = "", own=()) -> str:
     """The series bible for the writer: how each character talks, what is already true in this world, and the story
     machinery already used (not to be used again). `story`: this video is a later part of a story told in several
-    videos - what the earlier parts set up is the story so far, carried on, not machinery to avoid."""
+    videos - what the earlier parts set up is the story so far, carried on, not machinery to avoid. `own`: what the
+    video at hand saved itself (not_own): never shown to it as an earlier episode's."""
     voices = [f"- {c['name']}: {c['voice']}" for c in load(cid) if c.get("voice")]
-    so_far, known = _split(facts(cid), story)
-    same, used = _split(devices(cid), story)
+    so_far, known = _split(not_own(facts(cid), own), story)
+    same, used = _split(not_own(devices(cid), own), story)
     known, used = [f"- {x}" for x in known], [f"- {x}" for x in used]
     parts = []
     if voices:

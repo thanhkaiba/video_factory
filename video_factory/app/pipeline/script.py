@@ -375,7 +375,7 @@ def _system(ch: dict) -> str:
         if cfg.get("dialogue_drama"):   # "say what she did with her hands" above is the clip's job here, not the narrator's
             parts.append("On this channel the advice to show rather than explain is done by the PICTURE and the characters' "
                          "own lines: a gesture or an expression goes into a scene's `image_prompt`, never into the narrator's words.")
-        bible = castlib.bible(ch.get("id"), ch.get("serial", ""))
+        bible = castlib.bible(ch.get("id"), ch.get("serial", ""), ch.get("_own") or ())
         if bible:
             parts.append(bible)
     for label, key in (("Niche", "niche"), ("Content pillars of the channel (one per line)", "topics"), ("Audience", "audience"), ("Tone", "tone"), ("Narration", "narrator"), ("Recurring characters", "characters"), ("Channel brief from the owner", "script_rules")):
@@ -583,7 +583,7 @@ def _story_premise(ch: dict, topic: str, notes: str, existing: list[str], about:
         f"CHANNEL\n{about or '(no details given)'}\n\nEPISODES ALREADY MADE\n{done}\n\n"
         + (f"Outline this episode: {topic}\n" if topic else "Invent the next episode. Pick one of the channel's content pillars and find a new situation inside it.\n")
         + (f"Notes from the channel owner: {notes}\n" if notes else "")
-        + (castlib.bible(ch.get("id"), ch.get("serial", "")) + "\n" if castlib.bible(ch.get("id"), ch.get("serial", "")) else "")
+        + (castlib.bible(ch.get("id"), ch.get("serial", ""), ch.get("_own") or ()) + "\n" if castlib.bible(ch.get("id"), ch.get("serial", ""), ch.get("_own") or ()) else "")
         + f"\nWrite every field in {lang['name']}: `topic` is the episode title idea in one line; every other field is one or two sentences.",
         PREMISE_SCHEMA,
         max_tokens=4000,
@@ -832,8 +832,9 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "", before: list
            if min_score(cfg) else "")
     )
     extra = "\n".join(f"{label}: {cfg[key]}" for label, key in (("Niche", "niche"), ("Audience", "audience"), ("Tone", "tone"), ("Narration", "narrator"), ("Channel rules", "script_rules")) if cfg.get(key))
-    if cfg.get("content_type") in STORY_KINDS and castlib.bible(ch.get("id"), ch.get("serial", "")):
-        extra += "\n\n" + castlib.bible(ch.get("id"), ch.get("serial", ""))
+    own = [*(ch.get("_own") or ()), *(sb.get("facts") or []), *(sb.get("devices") or [])]   # (this video's own: castlib.not_own)
+    if cfg.get("content_type") in STORY_KINDS and castlib.bible(ch.get("id"), ch.get("serial", ""), own):
+        extra += "\n\n" + castlib.bible(ch.get("id"), ch.get("serial", ""), own)
     facts = ""
     if research_text.startswith("CHUYỂN THỂ SÁCH"):
         facts = ("\nADAPTATION BRIEF AND SOURCE TEXT the writer worked from. Besides the story checks, flag anything that "

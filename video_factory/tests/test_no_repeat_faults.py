@@ -89,6 +89,32 @@ class Prompts(unittest.TestCase):
         self.assertIn("cuốn sổ nợ làm bằng chứng", bible)
         self.assertIn("not even renamed", bible)
 
+    def test_a_videos_own_facts_and_devices_are_never_read_back_to_it_as_an_earlier_episode(self):
+        # #134, 2026-12-19: its own facts, saved by a run stopped half way, came back as "Tập 1" and the review gave its
+        # script 3/10 for retelling an earlier episode - itself
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        with mock.patch.object(config, "DATA", tmp):
+            cast.save_facts(7, ["Tập 1: Tomasz wpisał swoje nazwisko", "Tập 2: Kiełb dostał naganę"])
+            cast.save_devices(7, ["zeszyt z zasadami", "stary dziennik"])
+            own = ["Tập 2: Kiełb dostał naganę", "zeszyt z zasadami"]
+            bible = cast.bible(7, "", own)
+            self.assertIn("Tomasz wpisał", bible)            # an earlier episode's stays
+            self.assertNotIn("Kiełb dostał", bible)          # its own does not
+            self.assertNotIn("zeszyt z zasadami", bible)
+            self.assertIn("stary dziennik", bible)
+            # the storyboard's own items match without the episode tag the save put in front
+            self.assertNotIn("Kiełb", cast.bible(7, "", ["Kiełb dostał naganę"]))
+            self.assertIn("Kiełb", cast.bible(7))
+
+    def test_the_review_is_given_the_bible_without_the_videos_own_entries(self):
+        src = (Path(__file__).resolve().parents[1] / "app" / "pipeline" / "script.py").read_text(encoding="utf-8")
+        i = src.index("own = [*(ch.get(\"_own\") or ()), *(sb.get(\"facts\") or []), *(sb.get(\"devices\") or [])]")
+        self.assertIn("castlib.bible(ch.get(\"id\"), ch.get(\"serial\", \"\"), own)", src[i:i + 400])
+        jobs_src = (Path(__file__).resolve().parents[1] / "app" / "jobs.py").read_text(encoding="utf-8")
+        self.assertIn('ch = {**ch, "_own": _own_saved(vid)}', jobs_src)
+        self.assertIn("if x not in _own_saved(vid)] + new", jobs_src)   # a direction run again replaces, never adds
+
 
 class Checks(unittest.TestCase):
     def test_0d77519_one_failed_picture_check_skips_only_that_picture(self):
