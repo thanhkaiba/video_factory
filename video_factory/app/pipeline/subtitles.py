@@ -169,7 +169,7 @@ def write_ass(events, out: Path, cfg: dict, width: int, height: int, hook: str |
     # BorderStyle 4 (libass): one box around the whole line in BackColour; style 3 boxes every coloured run on its
     # own and the overlaps showed as darker stripes around the highlighted numbers
     # the channel's badge sits in the bottom-right corner (render.py): the lines stay clear of it, still centred
-    side_m = int(width * (0.13 if cfg.get("watermark") and fmt != "short" else 0.06))
+    side_m = int(width * (0.13 if cfg.get("watermark") and cfg.get("watermark_pos", "br") != "tr" and fmt != "short" else 0.06))
     box = str(cfg.get("subtitle_box") or "").strip()
     if box:
         alpha = max(0, min(255, int(cfg.get("subtitle_box_alpha") if cfg.get("subtitle_box_alpha") is not None else 70)))

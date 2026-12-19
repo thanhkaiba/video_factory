@@ -248,6 +248,7 @@ CHANNEL_DEFAULTS = {
     "subtitle_size": 0,  # 0 = auto
     "subtitle_color": "#FFFFFF",
     "subtitle_highlight": "#FFE600",
+    "watermark_pos": "br",       # the badge's corner: br (bottom right, clear of the date/place card) or tr
     "subtitle_box": "",          # "#RRGGBB": a see-through plate behind each subtitle line instead of an outline
     "subtitle_box_alpha": 70,    # how see-through that plate is, 0 (solid) to 255 (invisible)
     "music_mood": "",

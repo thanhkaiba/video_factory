@@ -588,7 +588,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
         shutil.copyfile(mark, project / "watermark.png")
         side = round(height * WATERMARK_SIDE)
         vf += (f"[pre];movie=watermark.png,scale=-1:{side},format=rgba,colorchannelmixer=aa=0.94[wm];"
-               f"[pre][wm]overlay=W-w-{round(width * 0.022)}:H-h-{round(height * 0.035)}")
+               f"[pre][wm]overlay=W-w-{round(width * 0.022)}:" + (f"{round(height * 0.035)}" if fx.get("watermark_pos") == "tr" else f"H-h-{round(height * 0.035)}"))
     n = len(clips) if fade else 1
     extra = ["-i", "mix.wav"]
     final_args = ["-map", f"{n}:a", *_venc(18), "-c:a", "aac", "-b:a", "192k", "-t", f"{total:.3f}", "-movflags", "+faststart"]

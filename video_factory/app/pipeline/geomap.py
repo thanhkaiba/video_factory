@@ -271,7 +271,7 @@ CSS = """
 .tbox { padding: calc(var(--u) * 14) calc(var(--u) * 26); background: rgba(7,12,22,.86); border: 1px solid rgba(255,255,255,.12); }
 .title { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 46); line-height: 1.15; color: #fff; }
 .sub { font-size: calc(var(--u) * 25); color: #ffd23f; margin-top: calc(var(--u) * 6); font-weight: 700; }
-.src { position: absolute; right: 3.5%; bottom: 3%; font-size: calc(var(--u) * 20); color: rgba(215,225,240,.75); background: rgba(7,12,22,.72);
+.src { position: absolute; left: 3.5%; bottom: 3%; font-size: calc(var(--u) * 20); color: rgba(215,225,240,.75); background: rgba(7,12,22,.72);
   padding: calc(var(--u) * 5) calc(var(--u) * 14); border-radius: calc(var(--u) * 6); }
 """
 

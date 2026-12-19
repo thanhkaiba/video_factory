@@ -21,3 +21,7 @@ def test_no_box_keeps_the_outline(tmp_path):
 def test_lines_keep_clear_of_the_badge(tmp_path):
     assert _style(tmp_path, watermark=True).split(",")[19] == str(int(1920 * 0.13))
     assert _style(tmp_path).split(",")[19] == str(int(1920 * 0.06))
+
+
+def test_badge_top_right_leaves_the_lines_wide(tmp_path):
+    assert _style(tmp_path, watermark=True, watermark_pos="tr").split(",")[19] == str(int(1920 * 0.06))

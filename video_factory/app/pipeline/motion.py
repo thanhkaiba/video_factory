@@ -176,7 +176,7 @@ CSS = {
 .mlbl { position: absolute; padding: calc(var(--u) * 6) calc(var(--u) * 16); background: rgba(7,12,22,.9); border: 1px solid rgba(255,255,255,.22);
   border-radius: calc(var(--u) * 8); font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 26); white-space: nowrap; opacity: 0; transform: translate(-50%, 0); }
 .mlbl.hot { border-color: #ff4d5a; color: #ffd23f; }
-.msrc { position: absolute; right: 3.5%; bottom: 3%; font-size: calc(var(--u) * 20); color: rgba(215,225,240,.72); background: rgba(7,12,22,.72); padding: calc(var(--u) * 5) calc(var(--u) * 14); border-radius: calc(var(--u) * 6); }""",
+.msrc { position: absolute; left: 3.5%; bottom: 3%; font-size: calc(var(--u) * 20); color: rgba(215,225,240,.72); background: rgba(7,12,22,.72); padding: calc(var(--u) * 5) calc(var(--u) * 14); border-radius: calc(var(--u) * 6); }""",
     "chart_bar": """
 .stage { position: absolute; inset: 0; background: radial-gradient(circle at 18% 18%, #142238 0%, #09101c 75%);
   background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px), radial-gradient(circle at 18% 18%, #142238 0%, #09101c 75%);
@@ -193,7 +193,7 @@ CSS = {
 .cfill.hot { background: linear-gradient(90deg, #e63946, #ffd23f); box-shadow: 0 0 calc(var(--u) * 24) rgba(255,210,63,.45); }
 .cval { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 36); color: #fff; }
 .cval.hot { color: #ffd23f; }
-.msrc { position: absolute; right: 5%; bottom: 4%; font-size: calc(var(--u) * 21); color: rgba(205,218,236,.7); }""",
+.msrc { position: absolute; left: 5%; bottom: 4%; font-size: calc(var(--u) * 21); color: rgba(205,218,236,.7); }""",
     "flow_chain": """
 .stage { position: absolute; inset: 0; background: radial-gradient(circle at 50% 25%, #16243b 0%, #080f1a 78%); }
 .fhdr { position: absolute; left: 5%; right: 5%; top: 7%; text-align: center; }
@@ -210,7 +210,7 @@ CSS = {
 .fdet { font-size: calc(var(--u) * 24); line-height: 1.38; color: #cdd9ea; margin-top: calc(var(--u) * 12); }
 .fmet { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 38); color: #ffd23f; margin-top: calc(var(--u) * 16); }
 .farr { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 44); color: #ffd23f; flex: 0 0 auto; opacity: 0; }
-.msrc { position: absolute; right: 5%; bottom: 4%; font-size: calc(var(--u) * 21); color: rgba(205,218,236,.7); }""",
+.msrc { position: absolute; left: 5%; bottom: 4%; font-size: calc(var(--u) * 21); color: rgba(205,218,236,.7); }""",
     "split_compare": """
 .stage { position: absolute; inset: 0; background: #09101c; }
 .shdr { position: absolute; left: 5%; right: 5%; top: 6.5%; text-align: center; }
@@ -227,7 +227,7 @@ CSS = {
 .spts { display: flex; flex-direction: column; gap: calc(var(--u) * 18); }
 .spt { font-size: calc(var(--u) * 29); line-height: 1.32; color: #e2ebf7; padding-left: calc(var(--u) * 22); border-left: calc(var(--u) * 5) solid #4fd1c5; opacity: 0; }
 .scard.warn .spt { border-left-color: #ff4d5a; }
-.msrc { position: absolute; right: 5%; bottom: 4%; font-size: calc(var(--u) * 21); color: rgba(205,218,236,.7); }""",
+.msrc { position: absolute; left: 5%; bottom: 4%; font-size: calc(var(--u) * 21); color: rgba(205,218,236,.7); }""",
 }
 
 
@@ -795,7 +795,8 @@ def render_still_preview(spec: dict, out_png: Path, width: int = 1280, height: i
         f_src = _pil_font(lang, 20 * u, False)
         src_s = str(v["source"])[:70]
         sw = d.textlength(src_s, font=f_src)
-        d.text((width - sw - int(width * 0.04), height - int(height * 0.055)), src_s, font=f_src, fill=(205, 218, 236, 185))
+        # bottom-left: the channel's badge stands in the bottom-right corner (render.py) and hid the source's end
+        d.text((int(width * 0.04), height - int(height * 0.055)), src_s, font=f_src, fill=(205, 218, 236, 185))
     im.convert("RGB").save(out_png, "PNG")
     return out_png
 
