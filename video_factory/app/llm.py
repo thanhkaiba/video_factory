@@ -420,6 +420,45 @@ def _ask_anthropic(system: str, prompt: str, schema: dict, model: str, images: l
 
 
 # --- shared CLI helpers -------------------------------------------------------
+def _mend(raw: str) -> str:
+    """JSON a model wrote by hand (the schema only in its prompt) mended where it most often breaks: a quotation mark
+    inside a text left unescaped (#134, 2026-12-19: a Polish review quoting „Pociąg o 2:17" closed the summary early
+    and the whole review was thrown away) and a raw line break inside a text. A quote is taken as the end of a text
+    only when what follows it can follow a text in JSON (a comma, a colon, a closing bracket or the end)."""
+    out: list[str] = []
+    inside = False
+    i, n = 0, len(raw)
+    while i < n:
+        ch = raw[i]
+        if not inside:
+            out.append(ch)
+            if ch == '"':
+                inside = True
+        elif ch == "\\":
+            out.append(raw[i:i + 2])
+            i += 2
+            continue
+        elif ch == '"':
+            k = i + 1
+            while k < n and raw[k] in " \t\r\n":
+                k += 1
+            if k >= n or raw[k] in ",:}]":
+                out.append(ch)
+                inside = False
+            else:
+                out.append('\\"')
+        elif ch == "\n":
+            out.append("\\n")
+        elif ch == "\r":
+            pass
+        elif ch == "\t":
+            out.append("\\t")
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def _parse(text: str, schema: dict, who: str) -> dict:
     """Parse a JSON object out of model text and check its required top-level keys."""
     text = (text or "").strip()
@@ -427,7 +466,10 @@ def _parse(text: str, schema: dict, who: str) -> dict:
     try:
         data = json.loads(text[start : end + 1]) if start >= 0 and end > start else None
     except json.JSONDecodeError:
-        data = None
+        try:
+            data = json.loads(_mend(text[start : end + 1]))
+        except json.JSONDecodeError:
+            data = None
     if not isinstance(data, dict):
         raise LLMError(f"{who} không trả về JSON hợp lệ: {text[:200] or '(trống)'}")
     # A verdict's explanation the model left out because it had nothing to say there (the 'advice' of a check that found
