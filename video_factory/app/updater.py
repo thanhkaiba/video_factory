@@ -463,3 +463,24 @@ def _spawn_swapper(new_root: Path, tag: str = "?") -> None:
     # One hidden console for the whole script. A fully detached cmd has none, so every command it
     # ran (tasklist, find, ping) popped up its own black window.
     subprocess.Popen(["cmd", "/c", str(bat)], creationflags=0x08000000 | 0x00000200, close_fds=True)  # NO_WINDOW | NEW_GROUP
+    _hold_awake()
+
+
+AWAKE_HOLD_S = 900
+AWAKE_PS = ('Add-Type -Name P -Namespace W -MemberDefinition \'[DllImport("kernel32.dll")] public static extern uint '
+            'SetThreadExecutionState(uint f);\'; [W.P]::SetThreadExecutionState(0x80000001) | Out-Null; Start-Sleep -Seconds {s}')
+
+
+def _hold_awake(seconds: int = AWAKE_HOLD_S) -> None:
+    """Windows must not put the machine to sleep while the app is away: the running app holds it awake
+    (remote.stay_awake), and once it exits for the swap an idle laptop fell asleep at once, off the network, with
+    nobody there to wake it (the 4090, 2026-12-19 22:33; very likely the 2026-12-07 outage too). A separate hidden
+    PowerShell holds it for the copy, the new version's start and its 5-minute rollback window."""
+    if not config.IS_WINDOWS:
+        return
+    try:
+        subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", AWAKE_PS.format(s=int(seconds))],
+                         creationflags=0x08000000 | 0x00000200, close_fds=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:  # noqa: BLE001 - never stops the update
+        pass
