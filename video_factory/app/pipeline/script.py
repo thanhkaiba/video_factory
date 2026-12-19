@@ -2572,7 +2572,56 @@ def explainer_pass(ch: dict, sb: dict, research_text: str = "", log=print) -> in
         seen_idx.add(idx)
         placed += 1
     log(f"Đồ hoạ dữ liệu toàn màn hình: {placed}/{n} cảnh (bản đồ, biểu đồ, chuỗi cung ứng, so sánh).")
+    placed += real_maps(ch, sb, log)
     return placed
+
+
+MAP_PICTURE = re.compile(r"\bmaps?\b", re.I)
+MAPS_SCHEMA = {"type": "object", "properties": {"maps": {"type": "array", "items": {"type": "object", "properties": {
+    "i": {"type": "integer"}, "title": {"type": "string"}, "subtitle": {"type": "string"},
+    "stops": {"type": "array", "items": {"type": "object", "properties": {
+        "name": {"type": "string"}, "lat": {"type": "number"}, "lon": {"type": "number"}, "hot": {"type": "boolean"}},
+        "required": ["name", "lat", "lon", "hot"], "additionalProperties": False}}},
+    "required": ["i", "title", "subtitle", "stops"], "additionalProperties": False}}}, "required": ["maps"], "additionalProperties": False}
+
+
+def real_maps(ch: dict, sb: dict, log=print, skip=lambda i: False) -> int:
+    """The scenes the director wrote as an AI-drawn map become exact maps from real geography (map_route_full, drawn
+    from Natural Earth on this machine). Owner, 2026-12-19: an image model draws coastlines and straits wrong (#133:
+    8 Hormuz maps rejected in a row on the rented 4090), "bản đồ thì dùng bản đồ opensource"; a model may restyle the
+    exact map later if it needs to look better. `skip(i)`: a scene whose picture is kept (drawn and passed already)."""
+    scenes = sb.get("scenes") or []
+    todo = [i for i, sc in enumerate(scenes) if not sc.get("graphic") and MAP_PICTURE.search(sc.get("image_prompt") or "") and not skip(i)]
+    if not todo:
+        return 0
+    lang_name = languages.get((ch.get("config") or {}).get("language") or "en")["name"]
+    system = (f"You turn scenes of a {lang_name} explainer video that were written as AI-drawn map pictures into exact data "
+              "maps drawn from real geography. For EVERY scene given, return one map: 2-5 REAL places in the order the "
+              "picture shows them (real decimal lat/lon; for one spot such as a strait, its two ends or the two nearest "
+              "ports, so the map frames it), `hot=true` on the chokepoint or the place the narration is about. A short "
+              f"title saying what the map shows and a short subtitle or '', every label in natural {lang_name}. Never "
+              "invent places the narration and the picture do not name or imply.")
+
+    def part(chunk: list[int]) -> list:
+        listing = "\n".join(f"[{i}] narration: {(scenes[i].get('narration') or '')[:220]}\n    picture: {(scenes[i].get('image_prompt') or '')[:400]}" for i in chunk)
+        return (_ask(system, f"TITLE: {sb.get('title', '')}\n\nSCENES:\n{listing}", MAPS_SCHEMA, max_tokens=12000) or {}).get("maps") or []
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        got = [m for res in pool.map(part, [todo[k:k + 12] for k in range(0, len(todo), 12)]) for m in res]
+    done = 0
+    for m in got:
+        try:
+            i = int(m["i"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        clean = _clean_graphic({**m, "kind": "map_route_full", "source": ""}) if i in todo else None
+        if clean and len(clean.get("stops") or []) >= 2:
+            scenes[i]["graphic"] = clean
+            scenes[i].pop("route", None)
+            scenes[i].pop("callout", None)
+            done += 1
+    log(f"Bản đồ thật thay ảnh AI vẽ bản đồ: {done}/{len(todo)} cảnh (dữ liệu Natural Earth, dựng trên máy này).")
+    return done
 
 
 LOCALIZE_META_SCHEMA = {
