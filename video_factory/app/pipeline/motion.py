@@ -480,12 +480,12 @@ def _project(work: Path, kind: str, lang: str) -> Path:
     return p
 
 
-def _run(project: Path, n_frames: int, log) -> Path | None:
+def _run(project: Path, n_frames: int, log, timeout: int | None = None) -> Path | None:
     out = project / "frames"
     cmd = [str(node()), str(cli()), "render", "--output", "frames", "--format", "png-sequence", "--fps", str(FPS), "--quiet", "--no-wait"]
     try:
         p = subprocess.run(cmd, cwd=project, env=env(), capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           timeout=120 + n_frames // 4, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                           timeout=timeout or 120 + n_frames // 4, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if p.returncode != 0:
             log(f"Đồ hoạ chuyển động ({project.name}) chưa dựng được: {(p.stderr or p.stdout)[-300:].strip()}")
             return None

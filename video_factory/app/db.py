@@ -197,7 +197,7 @@ CHANNEL_DEFAULTS = {
     "sfx_api": False,  # generate the sounds with ElevenLabs (spends that account's credits) instead of finding them in the free library
     "music_provider": "",  # "" | comfyui | library | none | <music provider id>
     "ask_refs": True,  # pause before image generation to ask the owner for reference images
-    "style_prompt": "cinematic digital painting, dramatic lighting, rich colors, highly detailed",
+    "style_prompt": "cinematic digital painting, dramatic lighting, rich colors, highly detailed",   # the look only: added to every picture, so never a place or object (RO 2026-12-19: rugs and stoves in every scene)
     "negative_prompt": "text, watermark, logo, blurry, deformed hands, extra fingers, extra arms, bad anatomy",
     "characters": "",
     "ai_clips": 0,  # max scenes per video animated by the AI video model (0 = off)

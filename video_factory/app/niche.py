@@ -354,7 +354,7 @@ FILL_SCHEMA = {
         "niche": {"type": "string", "description": "one or two sentences: what the channel is about, in the channel's language"},
         "audience": {"type": "string"}, "tone": {"type": "string"},
         "topics": {"type": "array", "items": {"type": "string"}, "description": "4-8 content pillars"},
-        "style_prompt": {"type": "string", "description": "image style in English, appended to every picture prompt"},
+        "style_prompt": {"type": "string", "description": "only the photographic look in English (medium, lens, light, colour, grain), added to EVERY picture of every video: never a place, era, landscape, building, object or people - each video brings its own from its script (a channel whose videos are each a different story leaves it empty)"},
         "look": {"type": "string", "enum": ["none", "cinematic", "warm", "cool", "vintage", "bw"]},
         "why": {"type": "string", "description": "one short sentence in Vietnamese: what the AI saw in the channel"},
     },

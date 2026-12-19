@@ -173,7 +173,7 @@ TOOLS: list[dict] = [
                 "name": {"type": "string", "description": "Display name of the new channel."},
                 "config": {
                     "type": "object",
-                    "description": "Channel configuration fields (language, content_type, niche, topics, audience, tone, style_prompt, duration_min, duration_max, etc.). Unknown keys are ignored.",
+                    "description": "Channel configuration fields (language, content_type, niche, topics, audience, tone, style_prompt (look only: never places or objects), duration_min, duration_max, etc.). Unknown keys are ignored.",
                 },
             },
             "required": ["name", "config"],
@@ -1021,7 +1021,9 @@ def _get_prompt(name: str, arguments: dict) -> dict:
             f"Create a new Video Factory channel for language '{lang}' (content_type='{ctype}').\n"
             "1. Call `list_channels` and `list_languages` first to inspect existing channels and avoid niche/style overlap.\n"
             "2. Call `get_channel_defaults` to verify valid config keys.\n"
-            "3. Design a distinct niche, tone, style_prompt, subtitle color/font, and thumbnail template.\n"
+            "3. Design a distinct niche, tone, subtitle color/font, and thumbnail template. style_prompt: only the photographic look "
+            "(medium, lens, light, colour, grain) or empty, never places, objects, landscapes or an era: it is added to every picture "
+            "of every video, and each video brings its own setting from its script.\n"
             "4. Call `create_channel` with privacy='private', auto_publish=false, hold_for_review=true."
         )
         return {

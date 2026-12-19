@@ -272,9 +272,10 @@ function card(k, d, start, secs, still) {
   const W = d.w, H = d.h, U = Math.min(W, H) / 1080, R = Math.PI / 180, B = d.box;
   const scale = W / ((B.lon1 - B.lon0) * R);
   const flat = d3.geoEquirectangular().rotate([-B.clon, 0]).scale(scale).translate([-scale * B.lon0 * R, scale * B.lat1 * R]);
-  const c10 = topo("countries-10m.json"), countries = topojson.feature(c10, c10.objects.countries);
-  const land = topojson.merge(c10, c10.objects.countries.geometries);
-  const borders = topojson.mesh(c10, c10.objects.countries, (a, b) => a !== b);
+  const c10 = topo("countries-10m.json");
+  if (!TOPO._shapes) TOPO._shapes = {countries: topojson.feature(c10, c10.objects.countries), land: topojson.merge(c10, c10.objects.countries.geometries),
+                                     borders: topojson.mesh(c10, c10.objects.countries, (a, b) => a !== b)};
+  const {countries, land, borders} = TOPO._shapes;
   const fpath = d3.geoPath(flat);
   q(".coast").setAttribute("d", fpath(land));
   q(".border").setAttribute("d", fpath(borders));
@@ -498,27 +499,32 @@ def _render(specs: list[dict], work: Path, w: int, h: int, lang: str, still: boo
         im = relief(d["box"], w, h, log)
         (im if im is not None else Image.new("RGB", (w, h), (12, 22, 38))).save(proj / "assets" / f"relief_{k}.jpg", quality=92)
     (proj / "index.html").write_text(html, encoding="utf-8")
-    return motion._run(proj, n, log), keep
+    return motion._run(proj, n, log, timeout=180 + (8 * len(cards) if still else n // 2)), keep
 
 
 def _frames(fdir: Path) -> list[Path]:
     return sorted(fdir.glob("frame_*.png"))
 
 
+STILLS_PER_RENDER = 20
+
+
 def stills(specs: list[dict], outs: list[Path], w: int, h: int, lang: str, work: Path, log=print) -> int:
-    """The maps' last moment as the scenes' pictures, all in one render. Returns how many were written."""
-    fdir, keep = _render(specs, work, w, h, lang, True, log)
-    if not fdir:
-        return 0
+    """The maps' last moment as the scenes' pictures, a few renders of up to 20. Returns how many were written."""
     from PIL import Image
 
-    got = _frames(fdir)
     done = 0
-    for k, i in enumerate(keep):
-        if k < len(got):
-            outs[i].parent.mkdir(parents=True, exist_ok=True)
-            Image.open(got[k]).convert("RGB").save(outs[i])
-            done += 1
+    for a in range(0, len(specs), STILLS_PER_RENDER):
+        part, dest = specs[a:a + STILLS_PER_RENDER], outs[a:a + STILLS_PER_RENDER]
+        fdir, keep = _render(part, work / f"part{a // STILLS_PER_RENDER}", w, h, lang, True, log)
+        if not fdir:
+            continue
+        got = _frames(fdir)
+        for k, i in enumerate(keep):
+            if k < len(got):
+                dest[i].parent.mkdir(parents=True, exist_ok=True)
+                Image.open(got[k]).convert("RGB").save(dest[i])
+                done += 1
     return done
 
 
