@@ -253,10 +253,14 @@ def allowed(u: dict, method: str, path: str, channel_of_video) -> bool:
     write = method not in ("GET", "HEAD", "OPTIONS")
     if path.startswith(OWNER_ONLY) and (write or path.startswith(("/api/accounts", "/api/system", "/api/selfheal"))):
         return path.startswith("/api/accounts") and not write
+    if path.startswith("/api/studio/peers"):   # borrowing the owner's machines: the owner only
+        return False
     mine = set(u.get("channels") or [])
     parts = path.split("/")
     if len(parts) > 3 and parts[2] == "channels" and parts[3].isdigit():
         return int(parts[3]) in mine
+    if len(parts) > 4 and parts[2] == "studio" and parts[3] == "channels" and parts[4].isdigit():   # a channel's branding
+        return int(parts[4]) in mine
     if len(parts) > 3 and parts[2] == "videos" and parts[3].isdigit():
         return channel_of_video(int(parts[3])) in mine
     if len(parts) > 2 and parts[1] in ("files", "thumb") and parts[2].isdigit():

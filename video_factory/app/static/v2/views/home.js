@@ -36,6 +36,56 @@ function sumVideoStats(vids) {
   return { ytV, ytL, ytC, fbV, fbL, fbC };
 }
 
+// The owner's machines (this one and those on Tailscale): card temperature and load, CPU, memory, disk, what each is
+// doing with its progress - the old home page's board (app.js drawBoard), refreshed while the home page is open.
+let hmTimer = null;
+const hmTemp = (t) => (t == null ? "" : t >= 83 ? "bad" : t >= 72 ? "warn" : "ok");
+const hmGb = (a, b) => (a == null ? "–" : `${a}${b ? `/${b}` : ""} GB`);
+function hmState(m) {
+  if (m.held) return [`Tải cao (${m.held}): tạm chưa giao việc`, "bad"];
+  if (m.working) return ["Đang làm video", "warn"];
+  if (m.doing?.length && !m.lent_to) return ["Đang làm việc", "warn"];
+  if (m.lent_to) return [`Đang cho ${m.lent_to} mượn`, "warn"];
+  return [m.lend === false ? "Rảnh · không cho mượn" : "Rảnh", "ok"];
+}
+function hmDoing(list) {
+  if (!list?.length) return "";
+  const secs = (n) => (n == null ? "" : n < 60 ? `${n} giây` : `${Math.floor(n / 60)} phút`);
+  return `<div class="stack" style="gap:3px;margin-top:6px">${list.slice(0, 4).map((d) => `<div class="tiny" style="display:flex;gap:6px;align-items:center">
+      <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(d.what)}</span>
+      ${d.pct != null
+        ? `<span style="width:70px;height:6px;border-radius:3px;background:var(--surface-2);overflow:hidden"><i style="display:block;height:100%;width:${Math.max(2, Math.min(100, d.pct))}%;background:var(--info)"></i></span><b>${d.pct}%</b>`
+        : `<span class="muted">${d.secs != null ? "đã " + secs(d.secs) : "đang chạy"}</span>`}</div>`).join("")}${list.length > 4 ? `<div class="tiny muted">và ${list.length - 4} việc khác</div>` : ""}</div>`;
+}
+function hmDraw(rows) {
+  const box = document.getElementById("hm-grid");
+  if (!box) return;
+  box.innerHTML = rows.map((m) => {
+    const st = m.stats || {}, g = (st.gpus || [])[0], [say, cls] = hmState(m);
+    return `<div class="card" style="padding:10px 12px;background:var(--surface-2)">
+      <div class="between" style="gap:6px"><b>${esc(m.name)}</b>${m.me ? '<small class="muted">máy này</small>' : ""}<span class="badge ${cls}">${esc(say)}</span></div>
+      ${g ? `<div class="tiny">${esc(String(g.name || "").replace(/^NVIDIA (GeForce )?/, ""))}</div>
+        <div class="row" style="gap:14px;margin-top:4px">
+          <span><b class="${hmTemp(g.temp)}">${g.temp != null ? Math.round(g.temp) : "–"}°C</b> <small class="tiny">card</small></span>
+          <span><b>${g.util ?? "–"}%</b> <small class="tiny">card chạy</small></span>
+          <span><b>${g.mem_used_gb ?? "–"}/${g.mem_total_gb ?? "–"}</b> <small class="tiny">GB card</small></span>
+        </div>`
+        : `<div class="tiny muted">${m.stats ? "Không đọc được card đồ hoạ" : "Online, chưa đọc được thông số (máy chạy bản cũ)"}</div>`}
+      ${m.stats ? `<div class="tiny" style="margin-top:4px">CPU ${st.cpu ?? "–"}%${st.cpu_temp != null ? ` · ${st.cpu_temp}°C` : ""} · RAM ${hmGb(st.ram_used_gb, st.ram_total_gb)} · ổ trống ${hmGb(st.disk_free_gb)}</div>` : ""}
+      ${hmDoing(m.doing)}
+    </div>`;
+  }).join("") || '<div class="tiny">Chưa thấy máy nào.</div>';
+}
+async function hmLoad() {
+  if (!document.getElementById("hm-grid")) { clearInterval(hmTimer); hmTimer = null; return; }
+  try {
+    const got = await api("/api/peers/board");
+    hmDraw(got.machines || []);
+    const at = document.getElementById("hm-at");
+    if (at) at.textContent = "cập nhật " + new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  } catch { /* the next round tries again */ }
+}
+
 export function renderHome(root, nav) {
   const chans = myChannels();
   const oppMap = new Map((S.opportunities || []).map((o) => [o.channel_id, o]));
@@ -106,6 +156,13 @@ export function renderHome(root, nav) {
         <div class="kpi-lbl">👍 Lượt thích / 💬 Bình luận</div>
       </div>
     </div>
+
+    <section class="card" id="home-machines" style="margin-bottom:16px">
+      <div class="card-head">
+        <div class="row"><h2>Máy của bạn</h2><small class="tiny" id="hm-at"></small></div>
+      </div>
+      <div class="hm-grid" id="hm-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px"><div class="tiny">Đang đọc thông số các máy…</div></div>
+    </section>
 
     ${waiting.length ? `
     <section class="card" style="border-color:rgba(245,158,11,.45);margin-bottom:16px">
@@ -281,6 +338,9 @@ export function renderHome(root, nav) {
   $("#btn-go-ext", root).onclick = () => nav("#/system");
   if ($("#btn-open-queue", root)) $("#btn-open-queue", root).onclick = () => nav("#/queue");
   $$("[data-open-vid]", root).forEach((b) => { b.onclick = () => nav(`#/v/${b.dataset.openVid}`); });
+
+  hmLoad();   // the machines board: now, then every 10 s while the home page is open
+  if (!hmTimer) hmTimer = setInterval(hmLoad, 10000);
 
   $("#btn-refresh-social", root).onclick = async () => {
     const btn = $("#btn-refresh-social", root);

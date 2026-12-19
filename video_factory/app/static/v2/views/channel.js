@@ -1769,6 +1769,11 @@ async function openPlatformArtModal(ch, plat, kind, onReload) {
 
   $("#bam-go", backdrop).onclick = async () => {
     const btn = $("#bam-go", backdrop);
+    // a rented GPU is paid by the hour from the moment it starts: said before it is rented for one picture
+    if ($("#bam-source", backdrop).value === "rent" &&
+        !window.confirm("Vẽ bằng GPU thuê sẽ THUÊ một máy GPU (tính tiền theo giờ từ lúc máy chạy) chỉ để vẽ ảnh này. Tiếp tục?")) {
+      return;
+    }
     const pbox = $("#bam-preview-box", backdrop);
     btn.disabled = true;
     btn.textContent = "⏳ Đang gửi lệnh vẽ…";

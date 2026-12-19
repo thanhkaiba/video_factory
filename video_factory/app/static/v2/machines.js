@@ -51,7 +51,10 @@ function gpuLine(name) {
   if (!g) return "";
   const card = String(g.name || "").replace(/^NVIDIA (GeForce )?/, "");
   const doing = (b.doing || []).map((d) => d.what + (d.pct != null ? ` ${d.pct}%` : "")).join(" · ");
-  return `<small class="pm-gpu">${esc(card)} · ${g.temp != null ? Math.round(g.temp) + "°C" : "–"} · chạy ${g.util ?? "–"}% · ${g.mem_used_gb ?? "–"}/${g.mem_total_gb ?? "–"} GB${doing ? ` · ${esc(doing)}` : ""}</small>`;
+  const st = b.stats || {};
+  const sys = `CPU ${st.cpu ?? "–"}%${st.cpu_temp != null ? ` ${st.cpu_temp}°C` : ""} · RAM ${st.ram_used_gb ?? "–"}/${st.ram_total_gb ?? "–"} GB · ổ trống ${st.disk_free_gb ?? "–"} GB`;
+  return `<small class="pm-gpu">${esc(card)} · ${g.temp != null ? Math.round(g.temp) + "°C" : "–"} · chạy ${g.util ?? "–"}% · ${g.mem_used_gb ?? "–"}/${g.mem_total_gb ?? "–"} GB${doing ? ` · ${esc(doing)}` : ""}</small>
+    <small class="pm-gpu">${esc(sys)}${b.held ? ` · <b style="color:var(--danger)">tải cao (${esc(b.held)}): tạm chưa giao việc</b>` : ""}</small>`;
 }
 
 function row(m, me, meName) {

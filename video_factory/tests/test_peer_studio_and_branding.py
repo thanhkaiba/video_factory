@@ -48,7 +48,7 @@ class MultiHourLeaseAndStudioTest(unittest.TestCase):
             got = peers.grant("JUMP-WINDOWS", 240, manual=True)
             self.assertTrue(got["manual"])
             self.assertGreater(got["until"] - time.time(), 4 * 3600 - 30)
-            peers._lease["at"] = time.time() - peers.IDLE_END - 120
+            peers._lease["at"] = time.time() - 300   # between two renewals (every 4 minutes): still lent
             self.assertEqual(peers.lent(), "JUMP-WINDOWS")
 
             # Another machine cannot steal or release it
@@ -58,6 +58,40 @@ class MultiHourLeaseAndStudioTest(unittest.TestCase):
             # Borrower returns early -> free immediately
             peers.release_lender("JUMP-WINDOWS")
             self.assertEqual(peers.lent(), "")
+
+    def test_a_manual_lease_ends_without_renewals_and_yields_to_own_video_after_an_hour(self):
+        vals = {"lend_gpu": True, "gpu_rent": False}
+        waiting = {"v": False}
+        with mock.patch.object(config, "get", side_effect=lambda k: vals.get(k, config.DEFAULTS.get(k))), \
+                mock.patch.object(config, "rented", return_value=False), \
+                mock.patch.object(peers, "_busy", return_value=0), \
+                mock.patch.object(peers, "_own_waiting", side_effect=lambda: waiting["v"]), \
+                mock.patch.object(peers, "_drawing_for_others", return_value=False), \
+                mock.patch.object(peers, "_jobs_for_others", return_value=False), \
+                mock.patch.object(peers, "_comfy_up"):
+            peers.grant("JUMP-WINDOWS", 600, manual=True)
+            peers._lease["at"] = time.time() - peers.MANUAL_IDLE_END - 5   # the borrower's app gone: no renewal
+            self.assertEqual(peers.lent(), "")
+            peers.grant("JUMP-WINDOWS", 600, manual=True)
+            peers.grant("JUMP-WINDOWS", 600, manual=True)   # a renewal keeps when it began
+            peers._lease["since"] = time.time() - peers.LEASE_MAX - 5
+            self.assertEqual(peers.lent(), "JUMP-WINDOWS")   # past the hour, nothing of its own waiting: still lent
+            waiting["v"] = True
+            self.assertEqual(peers.lent(), "")               # its own video waits: it comes first
+
+    def test_a_peer_not_borrowed_is_never_drawn_on(self):
+        with mock.patch.object(peer_studio, "list_leases", return_value=[]), \
+                mock.patch.object(peer_studio, "_find_peer", return_value={"name": "BUSY-PC", "comfy_url": "http://x:8188"}):
+            with self.assertRaises(ValueError):
+                peer_studio.start_peer_draw({"peer": "BUSY-PC", "prompt": "a cat"})
+
+    def test_a_channel_admin_cannot_brand_another_channel_nor_borrow_machines(self):
+        from app import accounts
+
+        admin = {"role": "admin", "channels": [5]}
+        self.assertTrue(accounts.allowed(admin, "POST", "/api/studio/channels/5/platforms/youtube/art/upload", lambda v: None))
+        self.assertFalse(accounts.allowed(admin, "POST", "/api/studio/channels/6/platforms/youtube/art/upload", lambda v: None))
+        self.assertFalse(accounts.allowed(admin, "POST", "/api/studio/peers/borrow", lambda v: None))
 
     def test_borrow_peer_and_remote_draw_roundtrip(self):
         fake_peer = {

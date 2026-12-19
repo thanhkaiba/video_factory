@@ -110,7 +110,7 @@ def save_channel_platforms(cid: int, body: dict):
             "handle": str(val.get("handle") or "").strip()[:120],
             "url": str(val.get("url") or "").strip()[:300],
             "mode": str(val.get("mode") or "").strip()[:40],
-            "notes": str(val.get("notes") or prev_entry.get("notes") or "").strip()[:240],
+            "notes": str(val["notes"] if "notes" in val else prev_entry.get("notes") or "").strip()[:240],   # ("" clears them)
         }
         if pid == "facebook" and "enabled" in val:
             cfg["fb_publish"] = bool(val["enabled"])
@@ -1049,7 +1049,9 @@ async def studio_platform_art_upload(
         raise HTTPException(404, "Nền tảng không hợp lệ.")
     raw = b""
     if file is not None:
-        raw = await file.read()
+        raw = await file.read(peer_studio.MAX_UPLOAD + 1)
+        if len(raw) > peer_studio.MAX_UPLOAD:
+            raise HTTPException(400, "Ảnh quá lớn (tối đa 20 MB).")
     elif draw_id:
         dp = peer_studio.draw_image_path(draw_id)
         if dp:

@@ -25,6 +25,7 @@ _mem: dict = {"at": 0.0, "list": []}
 # borrower must ask again. A lease no picture has used for IDLE_END ends early (the borrower is done).
 LEASE_MAX = 3600
 MANUAL_LEASE_MAX = 24 * 3600
+MANUAL_IDLE_END = 600   # s a hand-borrowed lease ends without its borrower's renewal (it renews every 4 minutes)
 IDLE_END = 600
 _lease: dict = {"who": "", "until": 0.0, "at": 0.0, "manual": False}     # this machine lent to `who` until `until`; `at` = last seen in use
 _mine: dict = {}       # borrower: {peer url: until} the leases this machine holds
@@ -295,6 +296,13 @@ def lent() -> str:
     if not _lease.get("manual") and now - _lease["at"] > IDLE_END:
         _lease.update(who="", until=0.0, at=0.0, manual=False)
         return ""
+    if _lease.get("manual"):
+        # a lease borrowed by hand lives on its borrower's renewals (every few minutes, peer_studio's keeper): its app
+        # gone or closed, the machine is free again in minutes, not at the lease's end (up to 24 h); and after an
+        # hour this machine's own waiting video comes first (the owner: hourly borrowing, a GPU never waits)
+        if now - _lease["at"] > MANUAL_IDLE_END or (now - _lease.get("since", now) > LEASE_MAX and _own_waiting()):
+            _lease.update(who="", until=0.0, at=0.0, manual=False)
+            return ""
     return _lease["who"]
 
 
@@ -314,7 +322,8 @@ def grant(who: str, minutes: float, manual: bool = False) -> dict:
         raise ValueError("Máy này có video của nó đang chờ: video đó làm trước.")
     now = time.time()
     cap = MANUAL_LEASE_MAX if manual else LEASE_MAX
-    _lease.update(who=who, until=now + min(max(float(minutes or 0), 1) * 60, cap), at=now, manual=bool(manual))
+    since = _lease.get("since", now) if held == who else now
+    _lease.update(who=who, until=now + min(max(float(minutes or 0), 1) * 60, cap), at=now, manual=bool(manual), since=since)
     _comfy_up()
     return {"until": _lease["until"], "who": who, "manual": bool(manual)}
 
@@ -323,7 +332,7 @@ def release_lender(who: str) -> dict:
     """The borrower returns this machine early so its card is free immediately."""
     who = str(who or "").strip()[:80]
     held = lent()
-    if held and who and held != who:
+    if held and held != who:   # (only the borrower itself returns it)
         raise ValueError(f"Máy này đang cho {held} mượn.")
     _lease.update(who="", until=0.0, at=0.0, manual=False)
     return {"ok": True}

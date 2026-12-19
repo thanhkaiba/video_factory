@@ -286,8 +286,14 @@ def _ensure_keeper() -> None:
             for item in to_check:
                 # Renew every 4 minutes or whenever lender_until is <3 minutes away
                 if (now - float(item.get("renewed_at") or 0) >= 240) or (float(item.get("lender_until") or 0) - now <= 180):
-                    if _renew_one(item):
-                        changed.append(item)
+                    # (still borrowed? the owner may have returned it since the list was read: a renewal then would lend
+                    # the machine again with nothing here that knows it)
+                    with _lock:
+                        cur = _load_raw_leases().get(item["url"])
+                        if not cur or float(cur.get("target_until") or 0) <= time.time():
+                            continue
+                        if _renew_one(item):
+                            changed.append(item)
             if changed:
                 with _lock:
                     cur = _load_raw_leases()
@@ -314,12 +320,17 @@ def borrow_peer(url_or_name: str, hours: float = 2.0) -> dict:
     me = peers.card_name()
     url = peer["url"].rstrip("/")
     minutes = round(hours * 60, 1)
-    got = peers._post(
-        f"{url}/api/peer/lease",
-        {"who": me, "minutes": minutes, "manual": True},
-        _peer_headers(),
-        timeout=20,
-    )
+    try:
+        got = peers._post(
+            f"{url}/api/peer/lease",
+            {"who": me, "minutes": minutes, "manual": True},
+            _peer_headers(),
+            timeout=20,
+        )
+    except ValueError:
+        raise
+    except Exception as e:  # noqa: BLE001 - the machine did not answer, or refused: said on the page
+        raise ValueError(f"Máy {peer.get('name') or url} không cho mượn được: {str(e)[:160]}") from None
     now = time.time()
     target_until = now + hours * 3600.0
     lender_until = float(got.get("until") or (now + min(hours * 3600.0, 3600.0)))
@@ -380,7 +391,7 @@ def _enrich_lease(entry: dict) -> dict:
     g = ((b_row.get("stats") or {}).get("gpus") or [{}])[0]
     return {
         **entry,
-        "online": bool(live) or True,
+        "online": bool(live),
         "comfy_up": bool(live.get("comfy_up", True)),
         "comfy_url": live.get("comfy_url") or entry.get("comfy_url") or "",
         "gpu": (g.get("name", "").replace("NVIDIA GeForce ", "").replace("NVIDIA ", "") or live.get("gpu") or entry.get("gpu") or ""),
@@ -523,8 +534,14 @@ def enhance_prompt(raw_prompt: str, style_id: str = "raw", cid: int = 0) -> dict
     return {"prompt": ", ".join(parts), "by": "template"}
 
 
+MAX_UPLOAD = 20 * 1024 * 1024   # a picture sent up from the page (a reference, an avatar, a cover)
+
+
 def _decode_data_url(data_url: str) -> bytes:
-    return base64.b64decode(str(data_url or "").split(",", 1)[-1])
+    raw = str(data_url or "").split(",", 1)[-1]
+    if len(raw) > MAX_UPLOAD * 4 // 3 + 4:
+        raise ValueError("Ảnh quá lớn (tối đa 20 MB).")
+    return base64.b64decode(raw)
 
 
 def _draw_on_comfy_endpoint(
@@ -599,10 +616,9 @@ def start_peer_draw(body: dict) -> dict:
         (x for x in leases if x["url"].rstrip("/") == peer_key.rstrip("/") or x["name"] == peer_key),
         None,
     )
-    peer = _find_peer(peer_key)
-    target = lease or peer
+    target = lease   # only a machine borrowed now: never one making its own video (no experiments on busy workers)
     if not target:
-        raise ValueError("Không tìm thấy máy mượn này. Hãy kiểm tra kết nối hoặc mượn lại máy.")
+        raise ValueError("Máy này chưa được mượn (hoặc đã hết giờ mượn): hãy mượn máy trước khi vẽ.")
     comfy_url = str(target.get("comfy_url") or "").strip()
     if not comfy_url:
         raise ValueError("Máy mượn chưa có địa chỉ ComfyUI.")
@@ -940,7 +956,10 @@ def ai_suggest_platform(cid: int, pid: str, platform_name: str = "") -> dict:
             "updated_at": int(time.time()),
         }
 
-    # Persist suggestion into channel config["platforms"][pid]["suggest"]
+    # Persist suggestion into channel config["platforms"][pid]["suggest"] - read again now: the AI took a while, and a
+    # setting saved meanwhile is kept (the old copy saved back would have wiped it)
+    ch = db.get_channel(cid) or ch
+    cfg = dict(ch.get("config") or {})
     platforms_cfg = dict(cfg.get("platforms") or {}) if isinstance(cfg.get("platforms"), dict) else {}
     cur_entry = dict(platforms_cfg.get(pid) or {}) if isinstance(platforms_cfg.get(pid), dict) else {}
     cur_entry["suggest"] = result
@@ -1141,9 +1160,9 @@ def start_platform_art(cid: int, pid: str, body: dict) -> dict:
             if source.startswith("peer:"):
                 p_url = source.split("peer:", 1)[1]
                 lease = next((x for x in list_leases() if x["url"].rstrip("/") == p_url.rstrip("/") or x["name"] == p_url), None)
-                peer = lease or _find_peer(p_url)
+                peer = lease   # only a machine borrowed now (see start_peer_draw)
                 if not peer or not peer.get("comfy_url"):
-                    raise RuntimeError("Không kết nối được tới máy đang mượn để vẽ.")
+                    raise RuntimeError("Máy này chưa được mượn (hoặc đã hết giờ mượn): hãy mượn máy trước khi vẽ.")
                 if lease:
                     _renew_one(dict(lease))
                 wf_use = workflow
