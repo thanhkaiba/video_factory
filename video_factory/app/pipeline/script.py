@@ -215,6 +215,21 @@ def pick_teaser(lines: list[dict], lo: float, hi: float, title: str = "", lang: 
                 TEASER_SCHEMA, max_tokens=1500)
 
 
+# Real events, real people: a face the model invents is taken by viewers for the real person (2026-12-19: "the ministry
+# announced" drawn as a made-up grey-haired official at a podium, read as the minister).
+REAL_PEOPLE_PICTURES = (
+    "These are REAL events and real people. In `image_prompt` never show the face of a real person, nor of an invented "
+    "stand-in for one - the minister, the official or spokesperson who announced, a company's head, a named witness: "
+    "a made-up face is taken by viewers for the real person. Show the place (the ministry building, the port, the "
+    "plant), the object (the document, an empty podium with its microphones, the tanker), or hands without a face. "
+    "Unnamed ordinary people in a crowd or at work, seen as a crowd, are fine.")
+REAL_PEOPLE_REVIEW = (
+    "- real people: this video tells real events. A picture showing the face of a real person, or of an invented "
+    "stand-in for one (the minister, the official who announced, a company's head), is a fault: a made-up face is taken "
+    "for the real person. Rewrite it to the place, the object, or hands without a face; ordinary unnamed people at work "
+    "or in a crowd are fine.\n")
+
+
 def _system(ch: dict) -> str:
     cfg = ch["config"]
     lang = languages.get(cfg["language"])
@@ -306,9 +321,10 @@ def _system(ch: dict) -> str:
             "(\"theo Reuters\", \"theo thông báo của Bộ Y tế\"). Use only what the research brief supports; keep "
             "confirmed facts apart from what is alleged or expected, and say so in plain words. Neutral tone: no "
             "opinion, no adjectives that judge, no speculation dressed as fact. Then why it matters to the viewer, "
-            "and what happens next. In `image_prompt` never depict a real, named person: show the place, the object, "
-            "the crowd, a symbolic scene. The title states the fact; it must not promise more than the story holds."
+            "and what happens next. The title states the fact; it must not promise more than the story holds."
         )
+    if cfg.get("content_type") not in STORY_KINDS:
+        parts.append(REAL_PEOPLE_PICTURES)
     if cfg.get("content_type") in STORY_KINDS:
         parts.append(
             "This channel tells FICTIONAL stories; it is not an informational channel. Each video is one self-contained "
@@ -3759,7 +3775,7 @@ BRIEF_REVIEW_SCHEMA = {
 }
 
 
-def review_briefs(rows: list[dict], story: str, lessons: str) -> list[dict]:
+def review_briefs(rows: list[dict], story: str, lessons: str, real_events: bool = False) -> list[dict]:
     """The words for each picture read against its story moment before anything is drawn: [{scene, ok, problem,
     words}], `words` rewritten when not ok. Each fault found here is a picture not paid for twice (preflight.py)."""
     out = _ask(
@@ -3775,10 +3791,10 @@ def review_briefs(rows: list[dict], story: str, lessons: str) -> list[dict]:
         "- the people: each person in the picture is described once, as themself; a view of hands or an object that "
         "shows a person's face describes that person in full;\n"
         "- the reading: a viewer reads the picture as the narration means it (an own-eye view of hands holding a "
-        "thing out reads as handing it to someone).\n"
+        "thing out reads as handing it to someone).\n" + (REAL_PEOPLE_REVIEW if real_events else "") +
         "The place, the people in the picture and where each stands are fixed by the scene's floor plan and reference "
-        "pictures: never move the scene to another place, never take a named person out or add one; mend within "
-        "them. Fix only real faults, keeping everything that is right; most scenes are ok. When a scene is not ok, `problem` "
+        "pictures: never move the scene to another place, never take a named " + ("character" if real_events else "person") +
+        " out or add one; mend within them. Fix only real faults, keeping everything that is right; most scenes are ok. When a scene is not ok, `problem` "
         "says the fault in one sentence and `words` is the whole corrected text in the same style and about the same "
         "length, positive words only (the model draws whatever is named, even after 'no', 'not', 'never', 'without'), "
         "keeping every person's description as it is. When ok, `problem` and `words` are ''.\n\n" + lessons,

@@ -85,7 +85,8 @@ def review(ch: dict, sb: dict, todo: list[int], log=print) -> dict:
             with llm.channel(ch.get("config")):
                 rows = [row(i) for i in b]
                 more = str(rules.hook("review_note", "", rows) or "")   # data/rules/hooks.py, read live
-                return script.review_briefs(rows, story(b[0]), note + (f"\n{more}" if more else ""))
+                return script.review_briefs(rows, story(b[0]), note + (f"\n{more}" if more else ""),
+                                            real_events=(ch.get("config") or {}).get("content_type") not in script.STORY_KINDS)
         except Exception as e:  # noqa: BLE001 - not reviewed: drawn as written, as before
             log(f"Chưa soát được lời tả cảnh {b[0] + 1}-{b[-1] + 1}: {str(e)[:120]}")
             return []
