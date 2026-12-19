@@ -248,6 +248,8 @@ CHANNEL_DEFAULTS = {
     "subtitle_size": 0,  # 0 = auto
     "subtitle_color": "#FFFFFF",
     "subtitle_highlight": "#FFE600",
+    "subtitle_box": "",          # "#RRGGBB": a see-through plate behind each subtitle line instead of an outline
+    "subtitle_box_alpha": 70,    # how see-through that plate is, 0 (solid) to 255 (invisible)
     "music_mood": "",
     "thumb_color": "#FFE600",
     "thumb_font": "",  # display font of the thumbnail text: a key of fonts.THUMB_FONTS ("" = default)
