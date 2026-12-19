@@ -72,7 +72,7 @@ def busy() -> str:
             if not (g.get("step") and not g.get("stopped") and float(g.get("deadline") or 0) > now):
                 return f"video #{v['id']} đang làm"
     for t in threading.enumerate():   # work beside a review stop (voices, sounds) or beside the pictures
-        if t.is_alive() and t.name.startswith(("gate-idle-", "voices-", "sets-prep", "picbatch-", "picprep-")):
+        if t.is_alive() and t.name.startswith(("gate-idle-", "voices-", "sets-prep", "picbatch-", "picprep-", "script-", "ahead-")):
             return "đang đọc giọng / làm tiếng động / dàn cảnh ở nền"
     if getattr(jobs, "_tails", None):
         return "đang dựng/kiểm/tải video ở nền"

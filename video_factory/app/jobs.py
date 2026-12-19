@@ -7241,7 +7241,44 @@ def _ahead_once() -> None:
     threading.Thread(target=_ahead_job, args=(vid,), daemon=True, name=f"ahead-{vid}").start()
 
 
-def _ahead_job(vid: int) -> None:
+# ---- scripts side by side (owner, 2026-12-19: "tối ưu app", three channels' scripts were written one after another,
+# about an hour each, while the machines waited): besides the queue's own video and the one made ahead, up to
+# `script_parallel` more videos waiting for a script have it written now (Claude only, no GPU). Each stops where its
+# script is done (the owner's review, or the GPU) exactly as a video made ahead.
+_writers: set[int] = set()
+
+
+def _writers_once() -> None:
+    if config.get("write_ahead") is False or _pause["until"] > time.time() or _ahead["until"] > time.time():
+        return
+    if not _worker["vid"] and not _tails and not _ahead["vid"]:
+        return   # nothing under way: the queue takes the next video itself
+    if len(_writers) >= max(0, int(config.get("script_parallel") or 2)):
+        return
+    try:
+        from . import updater
+
+        if updater.pending():
+            return
+    except Exception:  # noqa: BLE001
+        pass
+    for x in sorted((x for x in db.list_videos() if x["status"] == "queued" and not x["meta"].get("later")), key=lambda x: x["id"]):
+        vid = x["id"]
+        if vid in _writers or vid == _ahead["vid"] or vid == _worker["vid"] or load_storyboard(vid) or _ahead["failed"].get(vid, 0) > time.time():
+            continue
+        ch = db.get_channel(x["channel_id"])
+        if not ch or ch["config"].get("content_type") in ("vietsub", "audiostory"):
+            continue
+        with _take_lock:
+            if (db.get_video(vid) or {}).get("status") != "queued" or vid == _worker["vid"]:
+                return
+            _writers.add(vid)
+            db.update_video(vid, status="running", error="")
+        threading.Thread(target=_ahead_job, args=(vid, True), daemon=True, name=f"script-{vid}").start()
+        return
+
+
+def _ahead_job(vid: int, writer: bool = False) -> None:
     _ahead_tl.on = True
     tts.cpu_only(True)
     me = threading.get_ident()
@@ -7274,7 +7311,10 @@ def _ahead_job(vid: int) -> None:
         v = db.get_video(vid)
         if v and v["status"] == "running":
             db.update_video(vid, status="queued")
-        _ahead["vid"] = 0
+        if writer:
+            _writers.discard(vid)
+        else:
+            _ahead["vid"] = 0
         _ahead_tl.on = False
         tts.cpu_only(False)
         config.use_channel(None)
@@ -7288,10 +7328,11 @@ def _ahead_job(vid: int) -> None:
 def _ahead_loop() -> None:
     time.sleep(60)
     while True:
-        try:
-            _ahead_once()
-        except Exception:  # noqa: BLE001 - never let it stop
-            traceback.print_exc()
+        for once in (_ahead_once, _writers_once):
+            try:
+                once()
+            except Exception:  # noqa: BLE001 - never let it stop
+                traceback.print_exc()
         time.sleep(30)
 
 

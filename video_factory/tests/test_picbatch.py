@@ -314,6 +314,26 @@ class ReviewFixes(unittest.TestCase):
         self.assertEqual(db.get_video(v)["meta"]["steps"]["sound"]["machine"], "local")
 
 
+class ScriptsSideBySide(unittest.TestCase):
+    def setUp(self):
+        db.init()
+        for x in db.list_videos():
+            db.update_video(x["id"], status="cancelled")
+
+    def test_videos_waiting_for_a_script_get_it_written_beside_the_queues_video(self):
+        busy = db.create_video(db.save_channel(None, "Kênh bận", {}), "bận")
+        cid = db.save_channel(None, "Kênh viết", {})
+        a, b, c = (db.create_video(cid, f"chờ {k}") for k in range(3))
+        started = []
+        with mock.patch.dict(jobs._worker, {"vid": busy}), mock.patch.object(jobs, "_ahead_job", side_effect=lambda v, w: started.append((v, w))), \
+                mock.patch.object(jobs.threading, "Thread", side_effect=lambda target, args, **k: mock.Mock(start=lambda: target(*args))):
+            for _ in range(4):
+                jobs._writers_once()
+        self.assertEqual(started, [(a, True), (b, True)])   # two beside the queue's own (script_parallel)
+        self.assertEqual(db.get_video(c)["status"], "queued")
+        jobs._writers.clear()
+
+
 class SplitSteps(unittest.TestCase):
     def setUp(self):
         db.init()

@@ -1279,7 +1279,7 @@ def _vary_motion(scenes: list[dict]) -> None:
 # places, the other parts run a few at a time.
 DIRECT_BATCH = 10
 DIRECT_MIN = 3
-DIRECT_PARALLEL = 3
+DIRECT_PARALLEL = 6   # (3 took 22 min for 377 scenes, #137 2026-12-19; owner: "tối ưu app")
 
 
 def _learned_block(ch: dict) -> str:
