@@ -34,6 +34,12 @@ def on(cfg: dict) -> bool:
     return str(cfg.get("image_provider") or "") == "flow"
 
 
+def manual_ext(cfg: dict) -> bool:
+    """When image_provider == 'flow', default to human-in-the-loop Chrome Extension (no Playwright auto-clicking).
+    Set flow_auto_playwright=True in channel config only if explicitly using legacy Playwright automation."""
+    return on(cfg) and not bool(cfg.get("flow_auto_playwright"))
+
+
 def tool_dir() -> Path:
     return Path(config.TOOLS) / "flow_web"
 

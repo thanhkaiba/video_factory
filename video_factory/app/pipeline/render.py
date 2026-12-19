@@ -385,7 +385,8 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
     def clip_key(i: int, sc: dict, frames: int, kind: str) -> str:
         return _sig(kind, _stamp(sc.get("image")), _stamp(sc.get("clip")) if sc.get("clip") else None, sc.get("motion"), sc.get("mark"), sc.get("cards"),
                     frames, width, height, fps, zoom, encoder(),
-                    *([sc.get("tension"), _stamp(sc["image_b"]) if sc.get("image_b") else None, sc.get("route")] if sc.get("tension") or sc.get("image_b") or sc.get("route") else []))
+                    *([sc.get("tension"), _stamp(sc["image_b"]) if sc.get("image_b") else None, sc.get("route")] if sc.get("tension") or sc.get("image_b") or sc.get("route") else []),
+                    *([sc.get("graphic")] if sc.get("graphic") else []))
     keys: dict[int, str] = {}
     # motion graphics (a channel setting, motion.py): the opening line, chapter cards, names, and the date / map cards,
     # each kind drawn in one go before the clips; a scene whose card did not come out gets the still one (or none)
@@ -429,6 +430,12 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
         if sc.get("clip"):
             ai_clip(Path(sc["clip"]), out, frames, width, height, fps)
             return
+        if sc.get("graphic"):
+            from . import motion
+
+            if motion.render_full_scene(sc["graphic"], project / "motion" / f"g{i:03d}", width, height, fps, frames,
+                                        fx.get("language") or "en", out, log=log):
+                return
         ov = None
         layers = list(layers_of.get(i) or [])
         if sc.get("mark") and not any(ly["kind"] == "mark" for ly in layers):
@@ -463,7 +470,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
     if fx.get("parallax"):
         from . import parallax
 
-        todo = [i for i, sc in enumerate(scenes) if not sc.get("clip") and not sc.get("mark") and not (layers_of.get(i) or sc.get("cards")) and not sc.get("image_b")]
+        todo = [i for i, sc in enumerate(scenes) if not sc.get("clip") and not sc.get("graphic") and not sc.get("mark") and not (layers_of.get(i) or sc.get("cards")) and not sc.get("image_b")]
         for i in todo:
             keys[i] = clip_key(i, scenes[i], int(round((scenes[i]["dur"] + fade) * fps)), "3d")
         made_3d = {i for i in todo if _kept(clips_dir / f"{i:03d}.mp4", keys[i])}   # made before, still good

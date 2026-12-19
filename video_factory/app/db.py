@@ -165,6 +165,7 @@ CHANNEL_DEFAULTS = {
     "quality": "",  # "" | hd (1344 x 768, clips 480p) | fhd (1920 x 1088, clips 720p)
     "image_workflow": "",  # ComfyUI image workflow file ("" = the machine's own); needs its models on the machine
     "fb_publish": True,  # also post each video to the connected Facebook Page
+    "platforms": {},  # multi-platform destinations: {youtube|facebook|tiktok|spotify|apple_music|instagram|x: {enabled, handle, url, mode, notes}}
     "fb_ad_account": "",  # the ad account that pays for boosts (digits, with or without act_)
     "fb_boost": "off",  # off | auto (boost by itself a video whose Facebook views pass the threshold)
     "boost_live": False,  # False: campaigns are created paused and spend nothing until the owner turns them on
@@ -224,6 +225,7 @@ CHANNEL_DEFAULTS = {
     "history_marks": False,
     "parallax": False,
     "motion_graphics": False,
+    "explainer_graphics": False,  # full-frame map routes, bar charts, supply-chain flows and split comparisons (motion.py; zero Flow credits)
     "edit_rhythm": True,  # long videos: the edit planned from the story (camera by tension, a second angle at the peaks, facts and journeys on screen)
     "ai_note_comment": False,  # once a video is public, the channel posts one comment saying how it was made (AI pictures from historical sources)  # HyperFrames: the opening line, chapter cards, names, animated date / map cards  # 2.5D: the camera's glide over a still moves the near parts more than the far ones (CPU, its own engine)  # a history channel: the date and the place on screen, with a small map, where the story moves
     "motion_strength": "normal",  # subtle | normal | strong

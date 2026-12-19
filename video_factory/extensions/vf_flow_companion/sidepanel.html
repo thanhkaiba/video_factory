@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video Factory · Flow Companion</title>
+<link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="dot" id="conn-dot"></span>
+      <strong>Video Factory</strong>
+      <span class="pill" id="conn-label">Đang nối…</span>
+    </div>
+    <button class="icon-btn" id="btn-cfg" title="Cấu hình địa chỉ máy chủ">⚙</button>
+  </header>
+
+  <section class="cfg-bar" id="cfg-bar" hidden>
+    <label>Địa chỉ Video Factory</label>
+    <div class="row">
+      <input id="api-base" value="http://127.0.0.1:8765" placeholder="http://127.0.0.1:8765">
+      <button class="btn primary" id="btn-save-cfg">Kết nối</button>
+    </div>
+  </section>
+
+  <section class="pickers">
+    <select id="sel-channel" aria-label="Chọn kênh"></select>
+    <select id="sel-video" aria-label="Chọn video"></select>
+    <button class="btn ghost" id="btn-reload" title="Tải lại danh sách">↻</button>
+  </section>
+
+  <section class="flow-bar" id="flow-bar" hidden>
+    <div class="flow-bar-row">
+      <span id="flow-prog-text">Ảnh cảnh: 0/0</span>
+      <button class="btn ok small" id="btn-continue">✓ Đủ ảnh — Dựng tiếp</button>
+    </div>
+    <div class="prog"><i id="flow-prog-fill" style="width:0%"></i></div>
+  </section>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="cast">Nhân vật <span class="cnt" id="cnt-cast">0</span></button>
+    <button class="tab" data-tab="scenes">Ảnh cảnh <span class="cnt" id="cnt-scenes">0</span></button>
+    <button class="tab" data-tab="clips">Clip Video <span class="cnt" id="cnt-clips">0</span></button>
+  </nav>
+
+  <div class="subbar" id="subbar">
+    <div class="chips" id="filter-chips">
+      <button class="chip active" data-f="all">Tất cả</button>
+      <button class="chip" data-f="missing">Chưa có</button>
+      <button class="chip" data-f="done">Đã lưu</button>
+    </div>
+    <div class="row" style="gap:4px">
+      <label class="auto-chk" title="Tự chuyển sang cảnh thiếu tiếp theo ngay sau khi bạn duyệt & đẩy kết quả về Xưởng">
+        <input type="checkbox" id="chk-auto-next" checked> Tự chuyển tiếp
+      </label>
+      <button class="btn small" id="btn-scan-flow" title="Quét ảnh/video vừa tạo trên tab Google Flow">Quét Flow</button>
+    </div>
+  </div>
+
+  <section class="flow-tray" id="flow-tray" hidden>
+    <div class="tray-head">
+      <span id="tray-title">Chọn kết quả bạn duyệt trên Google Flow để đẩy về Xưởng</span>
+      <button class="icon-btn" id="btn-close-tray">×</button>
+    </div>
+    <div class="tray-grid" id="tray-grid"></div>
+  </section>
+
+  <main id="list" class="list"></main>
+  <div id="toast" class="toast" hidden></div>
+  <script src="sidepanel.js"></script>
+</body>
+</html>

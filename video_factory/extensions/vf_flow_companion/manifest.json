@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Video Factory — Google Flow Studio Companion",
+  "version": "1.0.0",
+  "description": "Duyệt prompt Nhân vật, Ảnh cảnh & Clip Video từ Video Factory và nạp 1 chạm vào Google Flow để bạn tự kiểm duyệt trước khi tạo.",
+  "permissions": ["sidePanel", "activeTab", "scripting", "storage"],
+  "host_permissions": [
+    "https://labs.google/*",
+    "https://*.googleusercontent.com/*",
+    "https://*.googleapis.com/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "action": {
+    "default_title": "Mở Video Factory Companion"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://labs.google/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
