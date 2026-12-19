@@ -480,6 +480,14 @@ def _project(work: Path, kind: str, lang: str) -> Path:
     return p
 
 
+def frame_pattern(fdir: Path) -> str:
+    """FFmpeg's name pattern for the frames the renderer wrote: frame_0001.png once, frame_000001.png since its update
+    (every animated chart of JP #133 fell back to a still, 2026-12-19, with frame_%04d)."""
+    first = min(Path(fdir).glob("frame_*.png"), default=None)
+    digits = len(first.stem.split("_")[-1]) if first else 4
+    return f"frame_%0{digits}d.png"
+
+
 def _run(project: Path, n_frames: int, log, timeout: int | None = None) -> Path | None:
     out = project / "frames"
     cmd = [str(node()), str(cli()), "render", "--output", "frames", "--format", "png-sequence", "--fps", str(FPS), "--quiet", "--no-wait"]
@@ -834,7 +842,7 @@ def render_full_scene(spec: dict, work: Path, width: int, height: int, fps: int,
                 extra_s = max(0.0, frames / max(1, fps) - n_anim / FPS)
                 vf = f"fps={fps},scale={width}:{height}:flags=lanczos" + (f",tpad=stop_mode=clone:stop_duration={extra_s + 0.5:.3f}" if extra_s > 0 else "") + ",format=yuv420p"
                 _render.run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-framerate", str(FPS),
-                             "-i", str(fdir / "frame_%04d.png"), "-vf", vf, "-frames:v", str(frames),
+                             "-i", str(fdir / frame_pattern(fdir)), "-vf", vf, "-frames:v", str(frames),
                              *_render._venc(16), "-an", str(out_mp4)])
                 return out_mp4.exists() and out_mp4.stat().st_size > 0
         except Exception as e:  # noqa: BLE001 - fall back to Pillow + FFmpeg zoom below
