@@ -463,7 +463,19 @@ async function renderOverview(pane, ch, opp, nav, reloadChannel) {
     return iso.slice(0, 7) === monthPrefix;
   }).length;
 
+  const ytTodo = (ch.config?.yt_owner_todo || []).filter((t) => t && t.what);
   pane.innerHTML = `
+    ${ytTodo.length ? `<section class="card" id="ov-yt-todo" style="margin-bottom:14px;border:1px solid #e0b100">
+      <div class="card-head"><div class="row" style="gap:8px">${platIcon("youtube", 22)}<div><h2>Việc anh cần đổi tay trên YouTube Studio</h2>
+        <div class="tiny">YouTube không cho app đổi mấy thứ này. Làm xong thì bấm "Đã đổi".</div></div></div></div>
+      ${ytTodo.map((t, i) => `<div class="row" style="gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line,#333)">
+        ${t.file ? `<a href="${esc(t.file)}" target="_blank" rel="noopener"><img src="${esc(t.file)}" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:50%"></a>` : ""}
+        <div style="flex:1;min-width:0"><b>${esc(t.what)}</b>${t.value ? `<div style="white-space:pre-wrap;word-break:break-word">${esc(t.value)}</div>` : ""}</div>
+        ${t.value ? `<button type="button" class="btn small" data-todo-copy="${i}">Copy</button>` : ""}
+        ${t.file ? `<a class="btn small" href="${esc(t.file)}&dl=1">Tải ảnh</a>` : ""}
+        <button type="button" class="btn small ghost" data-todo-done="${i}">Đã đổi</button>
+      </div>`).join("")}
+    </section>` : ""}
     <div class="grid-2" style="margin-bottom:14px">
       <section class="card" id="ov-yt-card">
         <div class="card-head">
@@ -607,6 +619,13 @@ async function renderOverview(pane, ch, opp, nav, reloadChannel) {
       }, "Đã ngắt kết nối YouTube.");
     };
   }
+  pane.querySelectorAll("[data-todo-copy]").forEach((b) => { b.onclick = async () => {
+    try { await navigator.clipboard.writeText(ytTodo[+b.dataset.todoCopy].value || ""); toast("Đã copy", "ok", 1500); } catch {}
+  }; });
+  pane.querySelectorAll("[data-todo-done]").forEach((b) => { b.onclick = () => runAction(async () => {
+    const r = await api(`/api/channels/${ch.id}/yt_owner_todo`, "POST", { drop: +b.dataset.todoDone });
+    ch.config.yt_owner_todo = r.todo; renderOverview(pane, ch, opp, nav, reloadChannel);
+  }); });
   $("#ov-yt-refresh", pane).onclick = () => runAction(async () => {
     await api(`/api/channels/${ch.id}/yt/refresh`, "POST");
     if (ch.yt_connected) await api(`/api/channels/${ch.id}/youtube/stats`, "POST").catch(() => {});

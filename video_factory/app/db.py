@@ -186,6 +186,7 @@ CHANNEL_DEFAULTS = {
     "short_outro_text": "",  # what the voice says over it ("" = "Đăng ký kênh <name> để xem ..." with a reason)
     "outro_motion": "",
     "yt_account_email": "",  # the owner's own note: the Google account (email) the channel's YouTube belongs to
+    "yt_owner_todo": [],  # what the owner must change by hand on YouTube Studio (the API cannot): [{what, value, file}]
     "yt_verify_note": "",  # the owner's own note: which phone number verified the channel's YouTube (shown on the overview)  # the owner's own action for the ending's figure on Flow ("" = it taps the subscribe button)
     "auto_reply": "off",  # replies to comments: off | draft (AI writes, the owner sends) | auto (posted by themselves)
     "reply_style": "",  # the owner's notes on how to answer viewers

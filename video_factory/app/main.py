@@ -3592,6 +3592,18 @@ def open_folder(body: dict, request: Request):
     return {"ok": True, "folder": str(folder)}
 
 
+@app.post("/api/channels/{cid}/yt_owner_todo")
+def yt_owner_todo(cid: int, body: dict):
+    """One of the owner's by-hand YouTube jobs done: taken off the list."""
+    ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    todo = [t for t in (ch["config"].get("yt_owner_todo") or []) if isinstance(t, dict)]
+    i = int(body.get("drop", -1))
+    if 0 <= i < len(todo):
+        todo.pop(i)
+    db.save_channel(cid, ch["name"], {**ch["config"], "yt_owner_todo": todo})
+    return {"ok": True, "todo": todo}
+
+
 @app.post("/api/channels/{cid}/yt_verify_note")
 def yt_verify_note(cid: int, body: dict):
     """The owner's note of how the channel's YouTube was verified (which phone number), kept with the channel."""

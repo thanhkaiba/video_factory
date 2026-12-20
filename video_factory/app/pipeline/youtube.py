@@ -664,6 +664,19 @@ def set_banner(channel_id: int, path) -> str:
     return url
 
 
+def set_description(channel_id: int, text: str) -> None:
+    """The channel's About text on YouTube (brandingSettings.channel.description); the rest of the branding is sent back
+    as it was. The channel's name and profile picture cannot be changed through the API: the owner does those."""
+    text = str(text or "").strip()
+    if not text or len(text) > 1000 or "<" in text or ">" in text:
+        raise ValueError("Mô tả kênh phải có chữ, tối đa 1000 ký tự, không có dấu < >.")
+    yt = _service(channel_id)
+    me = yt.channels().list(part="brandingSettings", mine=True).execute()["items"][0]
+    b = me.get("brandingSettings") or {}
+    b.setdefault("channel", {})["description"] = text
+    yt.channels().update(part="brandingSettings", body={"id": me["id"], "brandingSettings": {k: v for k, v in b.items() if k in ("channel", "image")}}).execute()
+
+
 def set_privacy(channel_id: int, video_id: str, privacy: str) -> None:
     """public | private | unlisted, now (a scheduled time is dropped: "đăng ngay" is public at once)."""
     if privacy not in ("public", "private", "unlisted"):
