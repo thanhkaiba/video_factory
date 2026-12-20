@@ -6288,6 +6288,29 @@ def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
         db.log(vid, f"Shorts: chưa ghim được bình luận ({str(e)[:160]}).")
 
 
+def _cjk_lines(text: str, n: int) -> list[str]:
+    """Japanese or Chinese text in n lines as even as can be: a number or a Latin word is never cut, a closing mark
+    (、。？」) stays with what it closes, an opening one (「) with what it opens; a cut after a mark is preferred."""
+    import itertools
+
+    toks: list[str] = []
+    for c in text:
+        if toks and ((c.isascii() and c.isalnum() and toks[-1][-1].isascii() and toks[-1][-1].isalnum())
+                     or c in "、。，！？!?」』）)・ー" or toks[-1][-1] in "「『（("):
+            toks[-1] += c
+        else:
+            toks.append(c)
+    best, score = [text], None
+    for m in range(max(1, min(n, len(toks)) - 1), min(n, len(toks)) + 1):   # one line fewer when the marks give it
+        for cuts in itertools.combinations(range(1, len(toks)), m - 1):
+            parts = ["".join(toks[a:b]) for a, b in zip((0, *cuts), (*cuts, len(toks)))]
+            blind = sum(x[-1] not in "、。，！？」』）" for x in parts[:-1])   # a cut inside a phrase (a word may break)
+            sc = max(len(x) for x in parts) + 4 * blind
+            if score is None or sc < score:
+                best, score = parts, sc
+    return best
+
+
 def short_cover(vid: int, t0: float, length: float, headline: str, out: Path) -> Path | None:
     """A Short's own cover (9:16): the longest scene picture inside its stretch with its headline over it. Owner
     2026-12-20: a Short has a thumbnail too - not seen in the swipe feed, but on the channel's Shorts tab, in search and
@@ -6314,23 +6337,15 @@ def short_cover(vid: int, t0: float, length: float, headline: str, out: Path) ->
     wide = sum(ord(c) > 0x2E80 for c in headline) > len(headline) / 3   # Japanese, Chinese: no spaces, letters twice as wide
     size = len(headline) * (2 if wide else 1)
     n = 1 if size <= 12 else 2 if size <= 26 else 3   # (compose draws three lines at most)
-    if wide:   # cut between letters, after a comma or a closing mark where one is near
-        words, cur, text = [], "", headline.replace(" ", "")
-        for k, c in enumerate(text):
-            cur += c
-            nxt = text[k + 1] if k + 1 < len(text) else ""
-            if c.isascii() and c.isalnum() and nxt.isascii() and nxt.isalnum():   # never inside a number or a word
-                continue
-            if c in "、。，！？」』）" or len(cur) * 2 >= size / n:
-                words.append(cur)
-                cur = ""
-        words += [cur] if cur else []
-    target, lines = size / n, [""]
-    for w in words:   # n lines of about equal length (the font is sized by the longest)
-        if lines[-1] and (len(lines[-1]) + len(w) / 2) * (2 if wide else 1) > target and len(lines) < n:
-            lines.append(w)
-        else:
-            lines[-1] = (lines[-1] + ("" if wide else " ") + w).strip()
+    if wide:   # the lines as even as they can be, cut between letters
+        lines = _cjk_lines(headline.replace(" ", ""), n)
+    else:
+        target, lines = size / n, [""]
+        for w in words:   # n lines of about equal length (the font is sized by the longest)
+            if lines[-1] and len(lines[-1]) + len(w) / 2 > target and len(lines) < n:
+                lines.append(w)
+            else:
+                lines[-1] = (lines[-1] + " " + w).strip()
     # the whole picture across the frame, below the words, on a blurred copy of itself (a 16:9 picture cut to 9:16
     # loses its sides: half a face)
     pic = Image.open(best).convert("RGB")
