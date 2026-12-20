@@ -223,12 +223,13 @@ CSS = {
 .csub { font-size: calc(var(--u) * 28); color: #ffd23f; margin-top: calc(var(--u) * 10); font-weight: 700; opacity: 0; }
 .crule { height: calc(var(--u) * 5); width: calc(var(--u) * 220); background: linear-gradient(90deg, #e63946, #ffd23f); margin-top: calc(var(--u) * 18); transform-origin: 0 50%; }
 .crows { position: absolute; left: 6%; right: 6%; top: 28%; bottom: 20%; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--u) * 26); }
-.crow { display: grid; grid-template-columns: minmax(0, 28%) minmax(0, 1fr) max-content; align-items: center; gap: calc(var(--u) * 18); opacity: 0; }
-.clbl { font-family: VFHead, sans-serif; font-weight: 800; font-size: calc(var(--u) * 38); text-align: right; color: #e8eef7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crow { display: grid; grid-template-columns: minmax(0, 32%) minmax(0, 1fr) max-content; transform-origin: 0 50%; align-items: center; gap: calc(var(--u) * 18); opacity: 0; }
+.clbl { font-family: VFHead, sans-serif; font-weight: 800; font-size: calc(var(--u) * 34); line-height: 1.12; text-align: right; color: #e8eef7;
+  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }   /* a long name in two lines, never cut to … (#138, 2026-12-20) */
 .ctrack { height: calc(var(--u) * 50); background: rgba(255,255,255,.08); border-radius: calc(var(--u) * 10); overflow: hidden; position: relative; }
 .cfill { height: 100%; border-radius: calc(var(--u) * 10); background: linear-gradient(90deg, #2b6cb0, #4fd1c5); transform-origin: 0 50%; }
 .cfill.hot { background: linear-gradient(90deg, #e63946, #ffd23f); box-shadow: 0 0 calc(var(--u) * 24) rgba(255,210,63,.45); }
-.cval { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 44); color: #fff; white-space: nowrap; }   /* 最大180万バレル never breaks into バ / レル (#133, 2026-12-20) */
+.cval { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 44); color: #fff; white-space: nowrap; transform-origin: 0 50%; }   /* 最大180万バレル never breaks into バ / レル (#133, 2026-12-20) */
 .cval.hot { color: #ffd23f; }
 .msrc { position: absolute; left: 5%; bottom: 4%; font-size: calc(var(--u) * 21); color: rgba(205,218,236,.7); }""",
     "flow_chain": """
@@ -450,8 +451,9 @@ if (q(".mring").length) {
 tl.fromTo(q(".ctitle"), { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, t + 0.1);
 tl.fromTo(q(".csub"), { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.45, ease: "power2.out" }, t + 0.3);
 tl.fromTo(q(".crule"), { scaleX: 0 }, { scaleX: 1, duration: 0.6, ease: "power3.inOut" }, t + 0.35);
-tl.to(q(".crow"), { opacity: 1, duration: 0.35, stagger: 0.24 }, t + 0.55);
-tl.fromTo(q(".cfill"), { scaleX: 0 }, { scaleX: 1, duration: 1.15, ease: "power3.out", stagger: 0.24 }, t + 0.7);""",
+tl.fromTo(q(".crow"), { opacity: 0, y: 22 }, { opacity: 1, y: 0, duration: 0.5, ease: "back.out(1.8)", stagger: 0.24 }, t + 0.55);
+tl.fromTo(q(".cfill"), { scaleX: 0 }, { scaleX: 1, duration: 1.15, ease: "back.out(1.25)", stagger: 0.24 }, t + 0.7);
+tl.fromTo(q(".cval"), { scale: 0.6 }, { scale: 1, duration: 0.5, ease: "back.out(2.2)", stagger: 0.24 }, t + 1.2);""",
     "flow_chain": """
 tl.fromTo(q(".ftitle"), { opacity: 0, y: 22 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, t + 0.1);
 tl.fromTo(q(".fsub"), { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.45, ease: "power2.out" }, t + 0.28);
@@ -460,7 +462,7 @@ tl.fromTo(q(".farr"), { opacity: 0, x: -16 }, { opacity: 1, x: 0, duration: 0.35
     "split_compare": """
 tl.fromTo(q(".stitle"), { opacity: 0, y: 22 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, t + 0.1);
 tl.fromTo(q(".sdiv"), { scaleY: 0 }, { scaleY: 1, duration: 0.65, ease: "power3.inOut" }, t + 0.3);
-tl.fromTo(q(".scard"), { opacity: 0, y: 28 }, { opacity: 1, y: 0, duration: 0.55, ease: "power3.out", stagger: 0.35 }, t + 0.45);
+tl.fromTo(q(".scard"), { opacity: 0, y: 34, scale: 0.95 }, { opacity: 1, y: 0, scale: 1, duration: 0.6, ease: "back.out(1.6)", stagger: 0.35 }, t + 0.45);
 tl.fromTo(q(".spt"), { opacity: 0, x: -20 }, { opacity: 1, x: 0, duration: 0.4, ease: "power2.out", stagger: 0.18 }, t + 1.0);""",
 }
 
@@ -860,7 +862,19 @@ def render_still_preview(spec: dict, out_png: Path, width: int = 1280, height: i
     return out_png
 
 
-HOST_ROOM = ".crows, .ftrack, .scols { right: 24% !important; } .chdr, .fhdr, .shdr { right: 24% !important; }"
+# the puppet host's room (owner, 2026-12-20): the graphic stands on a board, smaller, at the left; he stands at the right
+# of it and points (puppet.py). The board springs up into place (a lesson from Remotion's spring()).
+BOARD = 0.82
+HOST_ROOM = """
+#root { background: radial-gradient(circle at 38% 30%, #1c2b44 0%, #0a111e 62%, #05080f 100%) !important; }
+#root::before, #root::after { content: ""; position: absolute; bottom: 0; width: calc(var(--u) * 16); height: 16%;
+  background: linear-gradient(90deg, #6f7b89, #c3ccd6 45%, #6f7b89); border-radius: calc(var(--u) * 4); }
+#root::before { left: 13%; } #root::after { left: 70%; }
+.clip { border-radius: calc(var(--u) * 26); overflow: hidden; z-index: 1;
+  box-shadow: 0 0 0 calc(var(--u) * 12) #c8d1dc, 0 0 0 calc(var(--u) * 15) #7d8896, 0 calc(var(--u) * 40) calc(var(--u) * 80) rgba(0,0,0,.65); }"""
+BOARD_JS = """
+gsap.set(".clip", { transformOrigin: "0% 0%", x: {x}, y: {y}, scale: {s} });
+tl.from(".clip", { y: "+={dy}", opacity: 0, duration: 0.7, ease: "back.out(1.7)" }, 0);"""
 
 
 def render_full_scene(spec: dict, work: Path, width: int, height: int, fps: int, frames: int, lang: str, out_mp4: Path, log=print,
@@ -887,8 +901,11 @@ def render_full_scene(spec: dict, work: Path, width: int, height: int, fps: int,
         try:
             card = {**v, **({"tile": "assets/tile_0.png"} if tile_path else {})}
             html, _ = _page(kind, width, height, [card])
-            if room:   # the puppet host stands at the right (puppet.py): the chart keeps clear of him
+            if room:   # the puppet host stands at the right (puppet.py): the graphic on its board keeps clear of him
                 html = html.replace("</style>", HOST_ROOM + "\n</style>", 1)
+                js = (BOARD_JS.replace("{x}", str(round(width * 0.025))).replace("{y}", str(round(height * 0.04)))
+                      .replace("{s}", str(BOARD)).replace("{dy}", str(round(height * 0.08))))
+                html = html.replace("tl.set({}, {},", js + "\ntl.set({}, {},", 1)
             html += f"<!-- {json.dumps(spec, ensure_ascii=False, sort_keys=True)} {lang} -->"
             proj = work / kind
             n_anim = FRAMES[kind]
