@@ -5425,6 +5425,14 @@ def _rendered(vid: int, proj: Path) -> dict | None:
     f = proj / "final.mp4"
     if not r or not f.exists() or abs(f.stat().st_mtime - float(r.get("at") or 0)) > 1 or r.get("key") != _render_key(meta):
         return None
+    # a scene picture newer than the render (put in by hand, or by a path that did not count it in meta.redrawn): stale.
+    # 2026-12-20: #137's cap pictures were replaced and the kept render, with the old cap, went on to review.
+    shown = proj / "images"
+    try:
+        if shown.is_dir() and any(x.stat().st_mtime > f.stat().st_mtime + 1 for x in shown.glob("*.png")):
+            return None
+    except OSError:
+        return None
     return r
 
 

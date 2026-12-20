@@ -96,3 +96,17 @@ def test_a_video_with_no_script_is_written_beside_the_line(monkeypatch):
     assert started == [(141, True)] and saved["status"] == "running" and 141 in jobs._writers
     monkeypatch.setattr(jobs, "load_storyboard", lambda vid: {"scenes": []})   # machine work: the line takes it
     assert not jobs._to_writer({"id": 137, "channel_id": 65, "meta": {}})
+
+
+def test_a_kept_render_is_stale_when_a_picture_is_newer(monkeypatch, tmp_path):
+    import os
+    from app import jobs
+    (tmp_path / "images").mkdir()
+    f = tmp_path / "final.mp4"; f.write_bytes(b"x")
+    pic = tmp_path / "images" / "047.png"; pic.write_bytes(b"p")
+    os.utime(pic, (f.stat().st_mtime - 100,) * 2)
+    meta = {"rendered": {"at": f.stat().st_mtime, "key": jobs._render_key({})}}
+    monkeypatch.setattr(jobs.db, "get_video", lambda vid: {"meta": meta})
+    assert jobs._rendered(1, tmp_path)
+    os.utime(pic, (f.stat().st_mtime + 100,) * 2)
+    assert jobs._rendered(1, tmp_path) is None
