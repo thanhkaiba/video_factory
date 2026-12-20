@@ -378,7 +378,7 @@ def held_runs(scenes: list[dict], layers_of: dict | None = None) -> dict[int, in
         # a date label or a card does not split the run: it is laid on the held clip at its own scene (owner,
         # 2026-12-20: RO #136 zoomed into the same picture again every few seconds)
         return sc.get("hold") is not None and not (sc.get("clip") or sc.get("graphic") or sc.get("image_b")
-                                                   or sc.get("shot") or sc.get("in_shot") is not None)
+                                                   or sc.get("span") or sc.get("in_span") is not None)
 
     out: dict[int, int] = {}
     i = 0
@@ -400,11 +400,11 @@ def shots_of(scenes: list[dict]) -> dict[int, tuple[int, int]]:
     shown)}. A shot stops before any scene that does not say it belongs to it, so a stale plan never swallows a scene."""
     out: dict[int, tuple[int, int]] = {}
     for i, sc in enumerate(scenes):
-        s = sc.get("shot")
-        if not isinstance(s, dict) or sc.get("in_shot") is not None:
+        s = sc.get("span")
+        if not isinstance(s, dict) or sc.get("in_span") is not None:
             continue
         b = i
-        while b + 1 < len(scenes) and b + 1 <= int(s.get("to", i)) and scenes[b + 1].get("in_shot") == i:
+        while b + 1 < len(scenes) and b + 1 <= int(s.get("to", i)) and scenes[b + 1].get("in_span") == i:
             b += 1
         show = int(s.get("show", i))
         out[i] = (b, show if i <= show <= b else i)

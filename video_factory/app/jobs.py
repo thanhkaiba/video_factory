@@ -5082,7 +5082,7 @@ def _run_pipeline(vid: int) -> None:
                 sb["shots_planned"] = len(scenes)
                 save_storyboard(vid, sb)
             for i, sc in enumerate(scenes):
-                for k in ("shot", "in_shot"):
+                for k in ("span", "in_span"):
                     if sc.get(k) is not None:
                         timeline[i][k] = sc[k]
         events = subtitles.build_events(timeline, cfg["language"], cfg["format"], cfg.get("subtitle_style") or "page")

@@ -910,12 +910,12 @@ def plan_shots(ch: dict, sb: dict, timeline: list[dict], log=print) -> int:
     """Group the scenes of a calm-paced video into shots: runs of scenes on one idea that keep ONE picture on screen
     (`show`, one of them) while their lines are read, each long enough to read and to finish its animation
     (SHOT_HOLD). Voices and subtitles stay scene by scene; only the picture is held. Stored on the scenes: the first
-    scene of a shot carries shot={to, show}, the others in_shot=<first>. Returns how many scenes joined a shot."""
+    scene of a shot carries span={to, show}, the others in_span=<first>. Returns how many scenes joined a shot."""
     scenes = sb.get("scenes") or []
     n = len(scenes)
     for sc in scenes:
-        sc.pop("shot", None)
-        sc.pop("in_shot", None)
+        sc.pop("span", None)
+        sc.pop("in_span", None)
     if n < 4 or len(timeline) != n:
         return 0
     durs = [float(t.get("dur") or 0) for t in timeline]
@@ -1000,9 +1000,9 @@ def plan_shots(ch: dict, sb: dict, timeline: list[dict], log=print) -> int:
     joined = 0
     for a, (b, show) in heads.items():
         if b > a or show != a:
-            scenes[a]["shot"] = {"to": b, "show": show}
+            scenes[a]["span"] = {"to": b, "show": show}
         for m in range(a + 1, b + 1):
-            scenes[m]["in_shot"] = a
+            scenes[m]["in_span"] = a
             joined += 1
     shots = len(heads)
     kept = sum(1 for a, (b, s) in heads.items() if _visual(scenes[s]) != "photo")

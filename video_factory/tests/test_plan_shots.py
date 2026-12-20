@@ -31,9 +31,9 @@ def test_editor_shots_checked(monkeypatch):
                                                                    {"first": 3, "last": 5, "show": 3}]})
     joined = script.plan_shots({"config": {}}, sb, _tl([5, 6, 6, 5, 7, 7]))
     s = sb["scenes"]
-    assert s[1]["shot"] == {"to": 2, "show": 1} and s[2]["in_shot"] == 1
-    assert s[3].get("shot") is None or s[3]["shot"]["to"] == 3
-    assert s[4].get("in_shot") is None   # a new chapter opens its own shot
+    assert s[1]["span"] == {"to": 2, "show": 1} and s[2]["in_span"] == 1
+    assert s[3].get("span") is None or s[3]["span"]["to"] == 3
+    assert s[4].get("in_span") is None   # a new chapter opens its own shot
     assert joined >= 1
 
 
@@ -44,8 +44,8 @@ def test_short_map_holds_through_next_photos_without_editor(monkeypatch):
     sb = _sb(["photo", "map_route_full", "photo", "photo", "chart_bar", "photo"])
     script.plan_shots({"config": {}}, sb, _tl([5, 4, 4, 4, 5, 5]))
     s = sb["scenes"]
-    assert s[1]["shot"]["to"] == 3 and s[2]["in_shot"] == 1 and s[3]["in_shot"] == 1   # 4+4+4 = 12 s >= 11 s
-    assert s[4].get("in_shot") is None   # never over a chart
+    assert s[1]["span"]["to"] == 3 and s[2]["in_span"] == 1 and s[3]["in_span"] == 1   # 4+4+4 = 12 s >= 11 s
+    assert s[4].get("in_span") is None   # never over a chart
 
 
 def test_mark_scene_starts_its_own_shot(monkeypatch):
@@ -53,7 +53,7 @@ def test_mark_scene_starts_its_own_shot(monkeypatch):
     sb = _sb(["photo"] * 4)
     script.plan_shots({"config": {}}, sb, _tl([4, 4, 4, 4], {2: {"mark": {"when": "1990"}}}))
     s = sb["scenes"]
-    assert s[0]["shot"]["to"] == 1 and s[2].get("in_shot") is None
+    assert s[0]["span"]["to"] == 1 and s[2].get("in_span") is None
 
 
 def test_too_long_shot_split(monkeypatch):
@@ -61,9 +61,9 @@ def test_too_long_shot_split(monkeypatch):
     sb = _sb(["photo"] * 6)
     script.plan_shots({"config": {}}, sb, _tl([8] * 6))
     s = sb["scenes"]
-    assert s[0]["shot"]["to"] < 5 and any(x.get("shot") for x in s[1:])
+    assert s[0]["span"]["to"] < 5 and any(x.get("span") for x in s[1:])
 
 
 def test_render_shots_of_stops_at_stale_plan():
-    scenes = [{"shot": {"to": 3, "show": 1}}, {"in_shot": 0}, {}, {"in_shot": 0}]
+    scenes = [{"span": {"to": 3, "show": 1}}, {"in_span": 0}, {}, {"in_span": 0}]
     assert render.shots_of(scenes) == {0: (1, 1)}
