@@ -211,6 +211,9 @@ async def same_origin_only(request: Request, call_next):
 
 @app.on_event("startup")
 def _startup() -> None:
+    from . import fullspeed
+
+    fullspeed.install()   # every program the app starts runs on the performance cores, not parked on the efficient ones
     def _share() -> None:   # the owner's other machines find this one on his Tailscale network (app/peers.py)
         from . import tailnet
 

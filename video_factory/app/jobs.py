@@ -80,6 +80,9 @@ def clip_flags(vid: int) -> tuple[dict[int, str], dict[int, str]]:
         return dict(_clip_flags.get(vid, {})), dict(_clip_taken.get(vid, {}))
 
 
+from . import fullspeed as _fullspeed  # noqa: E402
+
+_fullspeed.install()   # (also for a video run outside the app: its FFmpeg and voices at full speed)
 Cancelled = proc.Cancelled  # raised inside the worker when a video is cancelled or the queue is put on hold
 
 _worker = {"ident": 0, "vid": 0}  # the video in its GPU steps (script to music) and its thread (0 = none)
