@@ -6315,9 +6315,12 @@ def short_cover(vid: int, t0: float, length: float, headline: str, out: Path) ->
     size = len(headline) * (2 if wide else 1)
     n = 1 if size <= 12 else 2 if size <= 26 else 3   # (compose draws three lines at most)
     if wide:   # cut between letters, after a comma or a closing mark where one is near
-        words, cur = [], ""
-        for c in headline.replace(" ", ""):
+        words, cur, text = [], "", headline.replace(" ", "")
+        for k, c in enumerate(text):
             cur += c
+            nxt = text[k + 1] if k + 1 < len(text) else ""
+            if c.isascii() and c.isalnum() and nxt.isascii() and nxt.isalnum():   # never inside a number or a word
+                continue
             if c in "、。，！？」』）" or len(cur) * 2 >= size / n:
                 words.append(cur)
                 cur = ""

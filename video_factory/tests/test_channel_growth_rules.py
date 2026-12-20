@@ -60,3 +60,4 @@ def test_a_japanese_headline_is_cut_into_lines_too(tmp_path, monkeypatch):
     head = "日本の石油備蓄248日分、それで足りるのか？"
     jobs.short_cover(1, 0, 30, head, tmp_path / "c.jpg")
     assert len(got["lines"]) == 3 and "".join(got["lines"]) == head
+    assert any("248" in ln for ln in got["lines"])   # a number is never cut
