@@ -50,6 +50,7 @@ SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
 EXT_RE = re.compile(r"^\.[A-Za-z0-9]{1,8}$")
 KEEP_S = 6 * 3600
+OWN_LANE = ("cmd",)   # kinds run beside the queue, not in it
 
 
 class JobError(ValueError):
@@ -392,6 +393,7 @@ class Store:
         self._cv = threading.Condition(self._lock)
         self._thread: threading.Thread | None = None
         self._cancel: set[str] = set()
+        self._lane_lock = threading.Lock()
 
     def submit(self, kind: str, spec: dict, who: str) -> dict:
         if kind not in self.runners:
@@ -403,6 +405,13 @@ class Store:
         (d / "spec.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
         job = {"id": jid, "kind": kind, "who": who, "key": str(spec.get("key") or ""), "status": "queued", "done": 0,
                "total": total, "error": "", "result": {}, "created": time.time(), "started": 0.0, "finished": 0.0, "dir": str(d)}
+        if kind in OWN_LANE:
+            # a command (a check, an install) never waits hours behind a render or a voice job (2026-12-20: a 1-minute
+            # check of why the 4090 was slow could only run after two renders); commands run one at a time
+            with self._lock:
+                self._jobs[jid] = job
+            threading.Thread(target=self._run_lane, args=(jid,), daemon=True, name="peer-cmd").start()
+            return job
         with self._cv:
             self._jobs[jid] = job
             self._q.append(jid)
@@ -411,6 +420,10 @@ class Store:
                 self._thread = threading.Thread(target=self._loop, daemon=True, name="peer-jobs")
                 self._thread.start()
         return job
+
+    def _run_lane(self, jid: str) -> None:
+        with self._lane_lock:
+            self.run_one(jid)
 
     def get(self, jid: str) -> dict | None:
         with self._lock:

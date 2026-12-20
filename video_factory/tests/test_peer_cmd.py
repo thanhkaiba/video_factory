@@ -51,3 +51,25 @@ def test_refused_when_commands_off(store, monkeypatch):
     monkeypatch.setattr(config, "get", lambda k, d=None: d)
     with pytest.raises(peerjob.Refused):
         store.submit("cmd", {"script": "echo hi"}, "me")
+
+
+def test_a_command_does_not_wait_behind_a_long_job(tmp_path, monkeypatch):
+    import threading
+
+    monkeypatch.setattr(config, "DATA", tmp_path / "data")
+    (tmp_path / "data").mkdir(exist_ok=True)
+    monkeypatch.setattr(config, "get", lambda k, d=None: True if k == "peer_commands" else d)
+    release = threading.Event()
+
+    def slow(spec, work, out, progress):
+        release.wait(20)
+        return {}
+
+    st = peerjob.Store({**peerjob.RUNNERS, "music": slow})
+    real = peerjob.plan
+    monkeypatch.setattr(peerjob, "plan", lambda kind, spec: 1 if kind == "music" else real(kind, spec))
+    long = st.submit("music", {"seconds": 5}, "me")
+    v = _wait(st, st.submit("cmd", {"shell": "python", "script": "print('ok')"}, "me")["id"])
+    assert v["status"] == "done" and st.view(long["id"])["status"] in ("queued", "running")
+    release.set()
+    assert _wait(st, long["id"])["status"] == "done"
