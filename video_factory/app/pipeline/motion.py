@@ -35,12 +35,25 @@ def code_rev() -> str:
     if not hasattr(code_rev, "v"):
         import hashlib
 
+        import importlib
+        import marshal
+
         h = hashlib.sha256()
         for f in ("motion.py", "geomap.py"):
             try:
                 h.update((Path(__file__).with_name(f)).read_bytes())
+                continue
             except OSError:
                 pass
+            # the packed app (the release the other machines run) has no source files: its compiled code stands in
+            # (2026-12-20: the 4090 hashed nothing, so its fixed maps came back from the last render unchanged)
+            try:
+                mod = importlib.import_module(f"{__package__}.{f[:-3]}")
+                h.update(marshal.dumps(mod.__loader__.get_code(mod.__name__)))
+            except Exception:  # noqa: BLE001 - the app's build, last
+                from .. import updater
+
+                h.update(str(updater.version()).encode())
         code_rev.v = h.hexdigest()[:12]
     return code_rev.v
 GSAP_VERSION = "3.15.1"
