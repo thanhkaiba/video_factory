@@ -3026,18 +3026,29 @@ def cast_voices(ch: dict, sb: dict, scenes: list[dict], log) -> None:
         log(f"Chưa phân vai giọng được ({e}); thoại đọc bằng giọng người kể đổi tông.")
         return
     by_id = {str(v["id"]): v for v in voices}
-    told = []
+    told, foreign = [], []
+    lang = languages.get(cfg.get("language") or "vi")
+    marks = {lang["name"].lower(), str(cfg.get("language") or "").lower(), f"({str(cfg.get('language') or '').upper()})".lower()}
+    native = lambda v: any(m and m in f"{v.get('name', '')} {v.get('note', '')}".lower() for m in marks)  # noqa: E731
     for c in need:
         vid = picked.get(c["name"])
         if not vid:
             continue
         v = by_id[vid]
+        if cfg.get("language") not in ("en", "vi") and not native(v):
+            foreign.append(f"{c['name']} ({v['name']})")
         want = script.AGE_OF.get(c.get("timbre") or "", "adult")
         shift = script.AGE_SHIFT.get(want) if want != "adult" and v.get("age") != want else None
         sb.setdefault("voices", {})[cast.slug(c["name"])] = {"voice": vid, "name": v["name"], "shift": list(shift) if shift else []}
         told.append(f"{c['name']} → {v['name']}" + (" (chỉnh cho hợp tuổi)" if shift else ""))
     if told:
         log("Phân vai giọng cho video này: " + "; ".join(told) + ".")
+    if foreign:   # said loudly: the account has no voice of this language for them (add one from ElevenLabs' library)
+        msg = (f"Không có giọng {lang['name']} bản xứ phù hợp cho: " + ", ".join(foreign)
+               + f". Họ đang đọc bằng giọng nước ngoài: thêm giọng {lang['name']} (đúng giới, tuổi) vào tài khoản ElevenLabs rồi đọc lại.")
+        log(msg)
+        if sb.get("_video"):
+            db.notify(int(sb["_video"]), "step", msg[:300], link=f"#/v/{int(sb['_video'])}")
 
 
 _RUBBER: dict[str, bool] = {}

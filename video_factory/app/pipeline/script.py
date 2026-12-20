@@ -1512,7 +1512,11 @@ def cast_voices(ch: dict, people: list[dict], voices: list[dict], narrator: str,
     out = _ask(
         f"You are the casting director of a narrated {lang['name']} story channel. Each character must be read by a real voice "
         "that fits who they are and that they KEEP in every episode. From the voice list choose one voice per character.\n"
-        "Rules, in this order: (1) gender must match - a mother, grandmother or girl gets a female voice, a father or "
+        f"Rules, in this order: (0) the voice must sound like a native {lang['name']} speaker: a voice whose label or name "
+        f"says another accent or language (american, british, australian, an English name with no {lang['name']} mark) "
+        f"is taken only when no {lang['name']} voice of the right gender is left - a {lang['name']} audience hears a "
+        "foreign accent at once (owner 2026-12-20: the German channel's men spoke with American voices). "
+        "(1) gender must match - a mother, grandmother or girl gets a female voice, a father or "
         "grandfather a male one; judge a voice's gender from its label, or from its name when there is no label "
         "(a given name usually tells). (2) Age next: an old character gets the oldest-sounding voice of that gender, a "
         "young one the youngest; for a child prefer a young female voice (it is pitched up a little afterwards). "
