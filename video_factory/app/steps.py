@@ -159,6 +159,16 @@ def default_machine(cfg: dict, step: str) -> str:
         except Exception:  # noqa: BLE001 - an unknown engine: as before
             pass
     if not w and config.step_rented(cfg, wk):
+        # a channel that has its work done on the owner's own machine (where_peer) does not rent for the steps it
+        # left to the machine's choice: they go to that machine too (2026-12-20: JP #138's pictures and render were
+        # on the 4090, its music defaulted to "GPU thuê" and a Vast 4090 was rented unasked)
+        wp = cfg.get("where_peer") if isinstance(cfg.get("where_peer"), dict) else {}
+        where = cfg.get("where") if isinstance(cfg.get("where"), dict) else {}
+        own = [str(wp.get(k) or "") for k, v in where.items() if v == "peer" and wp.get(k)]
+        if own:
+            return f"peer:{own[0]}"
+        if cfg.get("render_peer"):
+            return f"peer:{cfg['render_peer']}"
         return "rent"
     return "local"
 
