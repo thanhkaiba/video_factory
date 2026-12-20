@@ -29,7 +29,12 @@ class FakeBox:
         return {"blob": sha, "ext": Path(path).suffix.lower()}
 
     def submit(self, kind, spec):
+        self.submits = getattr(self, "submits", 0) + 1
         return self.store.submit(kind, spec, "me")["id"]
+
+    def by_key(self, key):
+        j = self.store.by_key(key, "me")
+        return j["id"] if j else None
 
     def wait(self, jid, cb=None, timeout=0):
         for _ in range(6000):
@@ -160,3 +165,35 @@ def test_a_channel_keeps_its_peer_machines_when_saved(tmp_path, monkeypatch):
     from app import db
 
     assert "where_peer" in db.CHANNEL_DEFAULTS and "render_peer" in db.CHANNEL_DEFAULTS
+
+
+def test_a_render_sent_again_joins_the_job_the_lender_already_has(world, monkeypatch):
+    """A restart (or a stopped run queued again) sends the same render: it follows the job already on the lender,
+    queued, rendering or done, instead of a second job behind it."""
+    import threading
+
+    proj, music, box = world
+    go, calls = threading.Event(), []
+
+    def slow(project, *a, **k):
+        calls.append(1)
+        go.wait(10)
+        (Path(project) / "final.mp4").write_bytes(b"V")
+        return Path(project) / "final.mp4"
+
+    monkeypatch.setattr(render, "assemble", slow)
+    tl = [{"image": str(proj / "images" / "001.png"), "audio": str(proj / "audio" / "000.wav"), "dur": 4.0}]
+    first = threading.Thread(target=lambda: peerrender.render_remote("x", proj, tl, 1280, 720, False, None, {}, log=lambda m: None))
+    first.start()
+    for _ in range(200):
+        if calls:
+            break
+        time.sleep(0.02)
+    said = []
+    second = threading.Thread(target=lambda: peerrender.render_remote("x", proj, tl, 1280, 720, False, None, {}, log=said.append))
+    second.start()
+    time.sleep(0.3)
+    go.set()
+    first.join(10); second.join(10)
+    assert box.submits == 1 and len(calls) == 1
+    assert any("không gửi lại" in m for m in said)

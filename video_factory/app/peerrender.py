@@ -213,10 +213,34 @@ def render_remote(name: str, proj: Path, timeline: list[dict], width: int, heigh
     else:
         lack = set(lack)
         asked = True
+    by_path = {str(p): sha for (_, p), sha in zip(items, shas)}
+    refs = [{"rel": rel, "blob": by_path[str(p)], "ext": p.suffix.lower()} for rel, p in sorted(files.items())]
+    font_refs = [{"name": p.name, "blob": by_path[str(p)], "ext": p.suffix.lower()} for p in fonts]
+    spec = {"project": key or f"{_me()}_{proj.name}", "files": refs, "fonts": font_refs, "timeline": tl,
+            "music": mus, "fx": fx_s, "width": width, "height": height, "subs": bool(subs),
+            "fps": int(config.get("fps") or 30), "crossfade": float(config.get("crossfade") or 0)}
+    # The same render sent again (this app restarted, its run was stopped and queued again) joins the job the lender
+    # has under this key - queued, rendering or done, its video already on R2 - instead of a second job behind it
+    # (2026-12-20: a restart meant dropping JP's and the German video's jobs on the 4090 and sending them again).
+    jkey = "render-" + hashlib.sha256(json.dumps(spec, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:32]
+    spec["key"] = jkey
+    r2_key = ""
+    try:
+        from . import r2
+
+        if r2.enabled():
+            r2_key = f"render/{spec['project']}/{jkey[7:19]}.mp4"
+    except Exception:  # noqa: BLE001 - fetched from the lender, as before
+        r2_key = ""
+    jid = b.by_key(jkey)
+    if jid:
+        log(f"Máy {name} đã có việc dựng này từ lần gửi trước: theo tiếp việc đó, không gửi lại.")
+        lack = set()
     send = {sha: p for (_, p), sha in zip(items, shas) if sha in lack}
     mb = sum(p.stat().st_size for p in send.values()) / 2**20
-    log(f"Dựng hộ trên máy {name}: {len(items)} tệp ({len(fonts)} phông chữ), "
-        + (f"máy đó đã có {len(set(shas)) - len(send)}, gửi {len(send)} tệp mới ({mb:.0f} MB)..." if asked else "kiểm tra từng tệp, gửi tệp nó chưa có..."))
+    if not jid:
+        log(f"Dựng hộ trên máy {name}: {len(items)} tệp ({len(fonts)} phông chữ), "
+            + (f"máy đó đã có {len(set(shas)) - len(send)}, gửi {len(send)} tệp mới ({mb:.0f} MB)..." if asked else "kiểm tra từng tệp, gửi tệp nó chưa có..."))
     done = [0]
 
     def up(sha):
@@ -227,25 +251,13 @@ def render_remote(name: str, proj: Path, timeline: list[dict], width: int, heigh
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(up, sorted(send)))
-    by_path = {str(p): sha for (_, p), sha in zip(items, shas)}
-    refs = [{"rel": rel, "blob": by_path[str(p)], "ext": p.suffix.lower()} for rel, p in sorted(files.items())]
-    font_refs = [{"name": p.name, "blob": by_path[str(p)], "ext": p.suffix.lower()} for p in fonts]
-    log(f"Tệp đã đủ trên máy {name} sau {time.time() - t0:.0f} giây; máy đó bắt đầu dựng.")
-    spec = {"project": key or f"{_me()}_{proj.name}", "files": refs, "fonts": font_refs, "timeline": tl,
-            "music": mus, "fx": fx_s, "width": width, "height": height, "subs": bool(subs),
-            "fps": int(config.get("fps") or 30), "crossfade": float(config.get("crossfade") or 0)}
-    r2_key = ""
-    try:
-        from . import r2
+    if not jid:
+        log(f"Tệp đã đủ trên máy {name} sau {time.time() - t0:.0f} giây; máy đó nhận việc dựng.")
+        if r2_key:
+            from . import r2
 
-        if r2.enabled():
-            import uuid
-
-            r2_key = f"render/{spec['project']}/{uuid.uuid4().hex[:12]}.mp4"
             spec["upload_url"] = r2.presign("PUT", r2_key, 12 * 3600)
-    except Exception:  # noqa: BLE001 - fetched from the lender, as before
-        r2_key = ""
-    jid = b.submit("render", spec)
+        jid = b.submit("render", spec)
     seen = [0]
 
     def show(j: dict) -> None:
