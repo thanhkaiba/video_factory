@@ -152,6 +152,28 @@ def _public(channel_id: str) -> dict:
             "items": items, "how": "public"}
 
 
+def _owner_of(channel_id: str, cid: int) -> int:
+    """Another of the app's channels whose YouTube login reads this YouTube channel (0: none). Trà Sen's YouTube
+    channel became Martorul Tăcut's (2026-12-20): Trà Sen kept reading its public page and showed the other's banner."""
+    for ch in db.list_channels():
+        o = int(ch["id"])
+        if o != cid:
+            d = load(o)
+            if d.get("channel_id") == channel_id and d.get("how") == "api":
+                return o
+    return 0
+
+
+def _forget(cid: int, other: int) -> None:
+    """This channel's copy of a YouTube channel now another's: its numbers and pictures set aside, not deleted."""
+    f = folder(cid)
+    aside = f / "_youtube_moved"
+    aside.mkdir(parents=True, exist_ok=True)
+    for name in ("youtube.json", "avatar.jpg", "banner.jpg"):
+        if (f / name).exists():
+            (f / name).replace(aside / name)
+
+
 def refresh(cid: int) -> dict:
     """Read the channel again (API with its login, else its public page), keep the pictures, note today's first reading."""
     with _lock:
@@ -166,6 +188,10 @@ def refresh(cid: int) -> dict:
             channel_id = d.get("channel_id") or ch.get("yt_channel_id") or (ch.get("config") or {}).get("yt_public_id") or ""
             if not re.match(r"^UC[\w-]{20,}$", channel_id):
                 raise ValueError("Chưa biết kênh YouTube của kênh này: kết nối YouTube ở trang kênh.")
+            other = _owner_of(channel_id, cid)
+            if other:   # that YouTube channel was connected to another of the app's channels: this one forgets it
+                _forget(cid, other)
+                raise ValueError("Kênh YouTube cũ đã chuyển sang kênh khác trong app: kết nối YouTube mới ở trang kênh.")
             fresh = _public(channel_id)
             if not fresh["items"] and d.get("items"):
                 fresh.pop("items")
