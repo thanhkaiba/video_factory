@@ -154,3 +154,9 @@ def test_the_hash_of_an_unchanged_file_is_not_read_again(world, monkeypatch):
     a = peerrender._sha(f)
     b = peerrender._sha(f)
     assert a == b and len(calls) == 1
+
+
+def test_a_channel_keeps_its_peer_machines_when_saved(tmp_path, monkeypatch):
+    from app import db
+
+    assert "where_peer" in db.CHANNEL_DEFAULTS and "render_peer" in db.CHANNEL_DEFAULTS

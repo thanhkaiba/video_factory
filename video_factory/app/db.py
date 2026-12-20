@@ -138,6 +138,8 @@ CHANNEL_DEFAULTS = {
     "visual_ai": "",    # the picture director (shots, picture prompts, picture checks); "" = as the writer
     "director_ai": "",  # the overall director (rhythm, teaser, on-screen marks); "human" = the owner directs; "" = as the writer
     "factory": "",
+    "where_peer": {},   # {step key: machine name} for a step the channel gives to "peer" (steps.apply); kept when the channel is saved
+    "render_peer": "",  # the machine that renders this channel's videos (jobs._render_peer)
     "where": {},        # Xưởng, step by step: {voice|image|clip|music: "local"|"rent"} (missing: as "factory")      # Xưởng: "local" (this machine's card) | "rent" (a rented GPU) | "" = the machine's own choice
     "gpu_provider": "", # Xưởng, rented: vast | runpod ("" = the machine's)
     "writer_provider": "",  # legacy (read as fallback)

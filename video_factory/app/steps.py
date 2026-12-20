@@ -284,6 +284,10 @@ def problems(step: str, cfg: dict, machine: str, vid: int | None = None) -> list
         from . import peerjob
 
         out += peerjob.preflight(machine.partition(":")[2], ps, c)
+    if vid and step in ("sfx", "sound") and (config.PROJECTS / str(vid) / "music.mp3").exists():
+        # the music is made already and is kept: what making it needs is not asked again (#129, 2026-12-20: stopped
+        # for "Nhạc: thiếu model ACE-Step" on a re-render whose music.mp3 was there)
+        out = [x for x in out if not str(x).startswith("Nhạc")]
     return list(dict.fromkeys(out))
 
 
