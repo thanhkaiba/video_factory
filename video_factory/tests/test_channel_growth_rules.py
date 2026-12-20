@@ -66,3 +66,16 @@ def test_a_japanese_headline_is_cut_into_lines_too(tmp_path, monkeypatch):
 def test_japanese_lines_break_after_the_marks():
     from app import jobs
     assert jobs._cjk_lines("ホルムズ海峡、「11日後」に何が起きた？", 3) == ["ホルムズ海峡、", "「11日後」", "に何が起きた？"]
+
+
+def test_a_video_queued_without_a_topic_takes_the_directors_next_proposal(monkeypatch):
+    from app import jobs, topic_director
+    monkeypatch.setattr(topic_director, "propose", lambda ch: {"assessment": "Hooks with a clock kept viewers.", "keep": ["Hilde's tea"], "change": ["not the church again"],
+                                                               "proposals": [{"topic": "Die stumme Glocke", "title": "", "why": "made"},
+                                                                             {"topic": "Landunter", "title": "", "why": "a storm tide is new"}]})
+    saved = {}
+    monkeypatch.setattr(jobs.db, "update_video", lambda vid, **kw: saved.update(kw))
+    v = {"topic": "", "notes": ""}
+    jobs._director_pick({"config": {"content_type": "story"}}, 1, v, ["Die stumme Glocke"], lambda m: None)
+    assert v["topic"] == "Landunter" == saved["topic"]
+    assert "a storm tide is new" in v["notes"] and "not the church again" in v["notes"]

@@ -3959,6 +3959,8 @@ def _run_pipeline(vid: int) -> None:
             stage("research", 0.01)
             try:
                 existing = [x["topic"] for x in db.list_videos(ch["id"]) if x["id"] != vid]
+                if auto:   # the director's reading of the earlier videos chooses, as on the "Tạo video" page
+                    _director_pick(ch, vid, v, existing, log)
                 topic, brief = script.research(ch, v["topic"].strip(), v["notes"], existing, log)
                 research_file.write_text(brief, encoding="utf-8")
                 if auto:
@@ -6397,6 +6399,34 @@ def set_short_cover(vid: int, cid: int, sid: str, t0: float, length: float, head
             time.sleep(30)
 
     threading.Thread(target=go, daemon=True).start()
+
+
+def _director_pick(ch: dict, vid: int, v: dict, existing: list[str], log) -> None:
+    """A video queued without a topic takes the director's first proposal not already made or queued, with his
+    reasons and his view of the earlier videos (what kept viewers, what lost them, the comments, the series so far) in
+    its notes for the writer. Owner 2026-12-20: "mỗi lần làm video mới thì đạo diễn nắm được nên làm gì" - before,
+    only a video made from the page's proposal had it; one queued on its own got the earlier titles alone. The topic
+    is left to the research step's own choice when the director has nothing (no AI, a failure)."""
+    from . import topic_director
+
+    if ch["config"].get("content_type") in ("book", "vietsub", "audiostory"):
+        return
+    try:
+        got = topic_director.propose(ch)
+    except Exception as e:  # noqa: BLE001 - the research step chooses alone
+        log(f"Đạo diễn chưa đề xuất được ({str(e)[:160]}): AI tự chọn chủ đề.")
+        return
+    taken = {" ".join(str(t).lower().split()) for t in existing}
+    pick = next((p for p in got.get("proposals") or [] if " ".join(p["topic"].lower().split()) not in taken), None)
+    if not pick:
+        return
+    advice = " ".join(x for x in [got.get("assessment") or "",
+                                  ("Giữ: " + "; ".join(got.get("keep") or [])) if got.get("keep") else "",
+                                  ("Đổi: " + "; ".join(got.get("change") or [])) if got.get("change") else ""] if x)
+    notes = "\n".join(x for x in (v.get("notes") or "", topic_director.note_for(pick["why"], advice)) if x.strip())
+    v["topic"], v["notes"] = pick["topic"], notes
+    db.update_video(vid, topic=pick["topic"], notes=notes)
+    log(f"Đạo diễn chọn chủ đề: {pick['topic']} ({pick['why'][:200]})")
 
 
 def pillar_playlist_name(ch: dict, pillar: str) -> str:
