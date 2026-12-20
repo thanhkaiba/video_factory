@@ -508,8 +508,17 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
         if sc.get("graphic"):
             from . import motion
 
+            host = bool(sc.get("puppet") and fx.get("puppet_files"))   # the channel's puppet host (puppet.py) stands in
+            side = "r"
+            if host:
+                from . import puppet
+
+                side = puppet.side_for(sc["graphic"], width, height)
             if motion.render_full_scene(sc["graphic"], project / "motion" / f"g{i if gi is None else gi:03d}", width, height, fps, frames,
-                                        fx.get("language") or "en", out, log=log):
+                                        fx.get("language") or "en", out, log=log, room=host and side == "r"):
+                if host:
+                    puppet.dress(out, sc, i, not (i and scenes[i - 1].get("puppet")), fx["puppet_files"], width, height, fps, frames,
+                                 log=log, side=side)
                 return
         ov = None
         layers = list(layers_of.get(i) or [])

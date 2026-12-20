@@ -860,7 +860,11 @@ def render_still_preview(spec: dict, out_png: Path, width: int = 1280, height: i
     return out_png
 
 
-def render_full_scene(spec: dict, work: Path, width: int, height: int, fps: int, frames: int, lang: str, out_mp4: Path, log=print) -> bool:
+HOST_ROOM = ".crows, .ftrack, .scols { right: 24% !important; } .chdr, .fhdr, .shdr { right: 24% !important; }"
+
+
+def render_full_scene(spec: dict, work: Path, width: int, height: int, fps: int, frames: int, lang: str, out_mp4: Path, log=print,
+                      room: bool = False) -> bool:
     """Render a full-screen 16:9 explainer clip (map_route_full | chart_bar | flow_chain | split_compare) into `out_mp4`.
     Uses HyperFrames + GSAP when installed, else crisp Pillow editorial graphics with smooth FFmpeg zoom."""
     from . import render as _render
@@ -883,6 +887,8 @@ def render_full_scene(spec: dict, work: Path, width: int, height: int, fps: int,
         try:
             card = {**v, **({"tile": "assets/tile_0.png"} if tile_path else {})}
             html, _ = _page(kind, width, height, [card])
+            if room:   # the puppet host stands at the right (puppet.py): the chart keeps clear of him
+                html = html.replace("</style>", HOST_ROOM + "\n</style>", 1)
             html += f"<!-- {json.dumps(spec, ensure_ascii=False, sort_keys=True)} {lang} -->"
             proj = work / kind
             n_anim = FRAMES[kind]

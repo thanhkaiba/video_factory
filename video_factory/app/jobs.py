@@ -5192,6 +5192,15 @@ def _run_pipeline(vid: int) -> None:
         rcfg = {**cfg, "music_db": float(vmeta["music_db"] if vmeta.get("music_db") is not None else (cfg.get("music_db") or 0))}
         from . import brand
         rcfg["watermark"] = str(brand.for_video(ch) or "")   # the channel's badge in a corner (empty: none)
+        if cfg.get("puppet") and cfg.get("explainer_graphics"):   # the channel's puppet host on its maps and charts (puppet.py)
+            from .pipeline import puppet
+
+            rcfg["puppet_files"] = puppet.files(cfg["puppet"])
+            if rcfg["puppet_files"]:
+                pkey = f"{cfg['puppet']}@{puppet.rev(cfg['puppet'])}"
+                for tl in timeline:
+                    if tl.get("graphic"):
+                        tl["puppet"] = pkey   # (in each scene's key: a new drawing, those scenes made again)
         if (cfg.get("music_review") or vmeta.get("trial")) and track and not vmeta.get("music_ok"):   # a trial never renders: its parts are looked at
             # the channel wants its music heard before the render: a short mix of the real sound, then the video waits
             log("Trộn thử tiếng (giọng, nhạc, tiếng động) để bạn nghe và duyệt nhạc...")

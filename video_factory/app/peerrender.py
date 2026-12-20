@@ -195,7 +195,7 @@ def render_remote(name: str, proj: Path, timeline: list[dict], width: int, heigh
     tl = _refs(timeline, proj, files)
     fx_s = _refs({k: v for k, v in (fx or {}).items() if k in (
         "transition", "look", "motion_strength", "voice_master", "parallax", "language", "motion_graphics", "music_db",
-        "watermark", "watermark_pos")}, proj, files)
+        "watermark", "watermark_pos", "puppet_files")}, proj, files)
     mus = _refs(str(music), proj, files) if music else None
     if subs and (proj / "subs.ass").is_file():
         files["subs.ass"] = proj / "subs.ass"

@@ -156,6 +156,26 @@ def frame_box(stops: list[dict], route: list[list[float]], w: int, h: int) -> di
     return {"clon": clon, "clat": clat, "lon0": lo0, "lon1": lo1, "lat0": la0, "lat1": la1}
 
 
+def screen_points(spec: dict, w: int, h: int) -> list[tuple[float, float, float]]:
+    """Where a map's stops (weight 4) and lanes (weight 1) fall on the frame, as shares of it (x, y, weight): the
+    puppet host stands in the bottom corner that hides the least (puppet.py)."""
+    d = card_data(spec, w, h, log=lambda m: None)
+    if not d:
+        return []
+    b = d["box"]
+    sx, sy = (b["lon1"] - b["lon0"]) or 1.0, (b["lat1"] - b["lat0"]) or 1.0
+
+    def at(lon: float, lat: float) -> tuple[float, float]:
+        lon -= b["clon"]
+        lon -= 360 * round((lon - (b["lon0"] + b["lon1"]) / 2) / 360)
+        return (lon - b["lon0"]) / sx, (b["lat1"] - lat) / sy
+
+    out = [(*at(s["lon"], s["lat"]), 4.0) for s in d["stops"]]
+    for leg in d["legs"]:
+        out += [(*at(lon, lat), 1.0) for lon, lat in leg]
+    return out
+
+
 # ---------------------------------------------------------------------------------------------- the relief
 RELIEF_URL = "https://naciscdn.org/naturalearth/10m/raster/NE1_HR_LC_SR_W.zip"   # public domain, ~320 MB
 

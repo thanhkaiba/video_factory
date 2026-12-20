@@ -191,6 +191,7 @@ CHANNEL_DEFAULTS = {
     "country": "",      # the viewers' country (ISO code) for the flag on the page; "" = from the language
     "name_vi": "",      # the channel's name in Vietnamese, shown after it in brackets
     "voice_after_pictures": True,   # pictures and thumbnail before the voices (owner, 2026-12-20: voice credits)
+    "puppet": "",   # the channel's puppet host on its maps and charts: a folder of data/puppets (puppet.py)
     "chapter_seconds": 100,  # one chapter (an on-screen card, a YouTube chapter) per this many seconds; explainers want fewer, bigger parts
     "yt_owner_todo": [],  # what the owner must change by hand on YouTube Studio (the API cannot): [{what, value, file}]
     "yt_verify_note": "",  # the owner's own note: which phone number verified the channel's YouTube (shown on the overview)  # the owner's own action for the ending's figure on Flow ("" = it taps the subscribe button)
