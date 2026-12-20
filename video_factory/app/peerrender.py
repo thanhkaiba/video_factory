@@ -178,6 +178,16 @@ def _get_ranges(url: str, dest: Path, size: int, log, parts: int = 4) -> Path:
 def render_remote(name: str, proj: Path, timeline: list[dict], width: int, height: int, subs: bool, music: Path | None,
                   fx: dict, log=print, tick=lambda f: None, key: str = "") -> Path:
     """render.assemble on the machine `name` around: returns proj/final.mp4, made there and brought back."""
+    # made already (on that machine or here) from exactly these inputs, and brought back: not sent again (2026-12-20:
+    # after a restart RO, already back and only waiting for its check, was sent to the 4090 again - 14 min of Wi-Fi)
+    from .pipeline import render as _render
+
+    proj = Path(proj)
+    vkey = _render.video_key(proj, timeline, width, height, subs, music, fx)
+    if _render._kept(proj / "final.mp4", vkey):
+        log(f"Video đã dựng xong trên máy {name} ở lần trước và đã về máy này (cùng ảnh, giọng, âm thanh, phụ đề): dùng lại.")
+        tick(1.0)
+        return proj / "final.mp4"
     from . import peerjob
 
     proj = Path(proj)
@@ -294,6 +304,7 @@ def render_remote(name: str, proj: Path, timeline: list[dict], width: int, heigh
                 r2.remove(r2_key)
         if not got:
             _fetch_big(b, jid, "final.mp4", out, log)
+        _render._keep(out, vkey)
         log(f"Video dựng trên máy {name} đã về máy này ({out.stat().st_size / 2**20:.0f} MB).")
         return out
     finally:

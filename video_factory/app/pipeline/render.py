@@ -411,6 +411,26 @@ def shots_of(scenes: list[dict]) -> dict[int, tuple[int, int]]:
     return out
 
 
+def video_key(project: Path, scenes: list[dict], width: int, height: int, subs: bool, music: Path | None, fx: dict | None = None) -> str:
+    """What the whole video is made from (pictures, voices, sounds, subtitles, settings): the same key, the same video.
+    final.key holds it next to final.mp4, whether the video was made here or on another machine (peerrender)."""
+    fx = fx or {}
+    fps = int(config.get("fps") or 30)
+    fade = float(config.get("crossfade") or 0)
+    if len(scenes) < 2 or not TRANSITIONS.get(fx.get("transition") or "mix"):
+        fade = 0.0
+    subs_file = project / "subs.ass"
+    try:
+        subs_text = subs_file.read_text(encoding="utf-8") if subs and subs_file.exists() else ""
+    except OSError:
+        subs_text = ""
+    return _sig([{**sc, "_f": [_stamp(sc.get(k)) for k in ("image", "image_b", "audio", "clip", "sfx") if sc.get(k)]} for sc in scenes],
+                _stamp(music) if music else None, subs, _sig(subs_text),
+                {k: fx.get(k) for k in ("transition", "look", "motion_strength", "voice_master", "parallax", "language", "motion_graphics", "music_db")},
+                _stamp(fx.get("watermark")) if fx.get("watermark") else None, width, height, fps, fade, config.get("crossfade"), encoder(),
+                *([_gfx_rev()] if any(sc.get("graphic") or sc.get("cards") or sc.get("mark") for sc in scenes) else []))
+
+
 def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: bool, music: Path | None, log=print, tick=lambda f: None, fx: dict | None = None) -> Path:
     """scenes: [{image, audio, dur, voice_start, motion, clip?}] -> project/final.mp4
 
@@ -429,16 +449,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
     # a render stopped after the whole video was made (an update, a restart, the check cut short) is not done again:
     # the same pictures, voices, sounds, subtitles and settings give the same video
     final = project / "final.mp4"
-    subs_file = project / "subs.ass"
-    try:
-        subs_text = subs_file.read_text(encoding="utf-8") if subs and subs_file.exists() else ""
-    except OSError:
-        subs_text = ""
-    final_key = _sig([{**sc, "_f": [_stamp(sc.get(k)) for k in ("image", "image_b", "audio", "clip", "sfx") if sc.get(k)]} for sc in scenes],
-                     _stamp(music) if music else None, subs, _sig(subs_text),
-                     {k: fx.get(k) for k in ("transition", "look", "motion_strength", "voice_master", "parallax", "language", "motion_graphics", "music_db")},
-                     _stamp(fx.get("watermark")) if fx.get("watermark") else None, width, height, fps, fade, config.get("crossfade"), encoder(),
-                     *([_gfx_rev()] if any(sc.get("graphic") or sc.get("cards") or sc.get("mark") for sc in scenes) else []))
+    final_key = video_key(project, scenes, width, height, subs, music, fx)
     if _kept(final, final_key):
         log("Video đã dựng xong ở lần trước (cùng ảnh, giọng, âm thanh và phụ đề): dùng lại, không dựng lại.")
         tick(1.0)

@@ -197,3 +197,20 @@ def test_a_render_sent_again_joins_the_job_the_lender_already_has(world, monkeyp
     first.join(10); second.join(10)
     assert box.submits == 1 and len(calls) == 1
     assert any("không gửi lại" in m for m in said)
+
+
+def test_a_video_already_brought_back_is_not_sent_again(world, monkeypatch):
+    """After a restart the render step runs again for a video already back here and waiting for its check: the same
+    inputs give the same video, nothing goes to the lender."""
+    proj, music, box = world
+    made = []
+    monkeypatch.setattr(render, "assemble", lambda project, *a, **k: made.append(1) or (Path(project) / "final.mp4").write_bytes(b"V" * 2000) and Path(project) / "final.mp4")
+    tl = [{"image": str(proj / "images" / "001.png"), "audio": str(proj / "audio" / "000.wav"), "dur": 4.0}]
+    peerrender.render_remote("x", proj, tl, 1280, 720, False, None, {}, log=lambda m: None)
+    said = []
+    out = peerrender.render_remote("x", proj, tl, 1280, 720, False, None, {}, log=said.append)
+    assert out.read_bytes() == b"V" * 2000 and box.submits == 1 and len(made) == 1
+    assert any("dùng lại" in m for m in said)
+    (proj / "audio" / "000.wav").write_bytes(b"new voice")   # a changed input: rendered again
+    peerrender.render_remote("x", proj, tl, 1280, 720, False, None, {}, log=lambda m: None)
+    assert box.submits == 2
