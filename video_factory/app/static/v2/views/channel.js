@@ -763,12 +763,24 @@ async function renderOverview(pane, ch, opp, nav, reloadChannel) {
               <a class="pub-title" href="https://www.youtube.com/${it.short ? "shorts/" : "watch?v="}${encodeURIComponent(it.id)}" target="_blank" rel="noopener" title="${esc(it.title)}">${esc(it.title || "(Không tiêu đề)")}</a>
               <div class="between tiny" style="margin-top:4px">
                 <span>${it.at ? new Date(it.at).toLocaleDateString("vi-VN") : ""}</span>
+                ${privLbl ? `<button type="button" class="btn small primary" style="padding:2px 6px;font-size:11.5px" data-yt-pub="${esc(it.id)}">Công khai ngay</button>` : ""}
                 <button type="button" class="btn small ghost" style="padding:2px 6px;font-size:11.5px" data-yt-edit="${esc(it.id)}">✏️ Sửa</button>
               </div>
             </div>
           </article>`;
         }).join("")}
       </div>`;
+      $$("[data-yt-pub]", host).forEach((b) => {
+        b.onclick = async () => {
+          const item = arr.find((x) => x.id === b.dataset.ytPub);
+          if (!confirm(`Công khai ngay video "${item?.title || b.dataset.ytPub}" trên YouTube? Mọi người sẽ xem được.`)) return;
+          b.disabled = true;
+          try {
+            await api(`/api/channels/${ch.id}/yt/${encodeURIComponent(b.dataset.ytPub)}/privacy`, "POST", { privacy: "public" });
+            reloadChannel();
+          } catch (e) { b.disabled = false; alert(e.message || String(e)); }
+        };
+      });
       $$("[data-yt-edit]", host).forEach((b) => {
         b.onclick = () => {
           const item = arr.find((x) => x.id === b.dataset.ytEdit);

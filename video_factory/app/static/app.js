@@ -1427,13 +1427,22 @@ async function drawOverview(ch, light = false) {
   const bests = "", _oldBests = topOne ? `<div class="card ov-topcard"><h2>Tiêu biểu tháng này</h2><div class="ov-top1">${card(topOne)}<span class="ov-kind ${topOne.short ? "sh" : "yt"}" title="${topOne.short ? "Short" : "Video YouTube"}" aria-label="${topOne.short ? "Short" : "Video YouTube"}">${topOne.short ? SVG_SH : SVG_YT}</span></div></div>` : "";
   const shorts = (y.shorts || []).length ? `<div class="card"><div class="head"><h2><span class="ov-hico sh" aria-hidden="true">${OVI.sh}</span>Short</h2><span class="badge">${y.shorts.length}</span></div><div class="ov-shorts" tabindex="0" aria-label="Short, kéo ngang để xem thêm">${y.shorts.map((i) => card(i)).join("")}</div></div>` : "";
   const longs = (y.longs || []).length ? `<div class="card"><div class="head"><h2><span class="ov-hico yt" aria-hidden="true">${OVI.yt}</span>Video</h2><span class="badge">${y.longs.length}</span></div><div class="ov-grid">${y.longs.slice(0, 9).map((i) => card(i)).join("")}</div>${y.longs.length > 9 ? `<button class="btn small" id="ov-more" type="button" style="margin-top:10px">Xem thêm ${y.longs.length - 9} video</button>` : ""}</div>` : "";
+  // the owner's own: videos viewers cannot see yet (a channel that uploads private), each with a button that makes it
+  // public at once (owner, 2026-12-20: "#138 was private and the page showed one video")
+  const hid = [...(y.all_longs || []), ...(y.all_shorts || [])].filter((i) => (i.privacy || "public") !== "public");
+  const priv = hid.length ? `<div class="card"><div class="head"><h2><span class="ov-hico yt" aria-hidden="true">${OVI.yt}</span>Chưa công khai</h2><span class="badge">${hid.length}</span></div><p class="muted" style="margin:0 0 10px">Người xem chưa thấy các video này (${hid.some((i) => i.privacy === "unlisted") ? "riêng tư hoặc không công khai" : "riêng tư"}).</p><div class="ov-grid">${hid.map((i) => `<div>${card(i)}<div class="between tiny" style="margin-top:6px"><span>${i.privacy === "unlisted" ? "Không công khai" : "Riêng tư"}</span><button class="btn small primary" type="button" data-pub="${esc(i.id)}">Công khai ngay</button></div></div>`).join("")}</div></div>` : "";
   const noYt = !y.channel_id ? note('Chưa biết kênh YouTube của kênh này. Đăng nhập YouTube ở <a href="' + hashOf("channel", ch.id, "factory") + '">Xưởng</a> của kênh để thấy ảnh kênh, lượt xem và các video.') : "";
   if (!light) top.innerHTML = hero + (y.channel_id ? yppCard(y) : "") + noYt;
   const yk = $("#ov-yt-kpis"); if (yk) yk.innerHTML = y.channel_id ? ytRows : '<p class="muted">Chưa có số liệu YouTube.</p>';
   const ya = $("#ov-yt-at"); if (ya && y.at) ya.textContent = `${ch.yt_connected ? "Đã kết nối · " : ""}cập nhật ${ago(y.at)}`;
   const fk = $("#ov-fb-kpis"); if (fk && fb) fk.innerHTML = fbRows;
   if (light) return;   // the 10-second tick: only the numbers, the rest (cards, lists, what was opened) stays
-  const vb = $("#ov-vids"); if (vb) { vb.innerHTML = bests + shorts + longs + '<div class="card" id="ov-assets"></div>'; drawAssets(ch); }
+  const vb = $("#ov-vids"); if (vb) { vb.innerHTML = bests + priv + shorts + longs + '<div class="card" id="ov-assets"></div>'; drawAssets(ch); }
+  document.querySelectorAll("[data-pub]").forEach((bt) => { bt.onclick = () => {
+    const it = hid.find((i) => i.id === bt.dataset.pub);
+    if (!confirm(`Công khai ngay video "${it?.title || bt.dataset.pub}" trên YouTube? Mọi người sẽ xem được.`)) return;
+    act(async () => { bt.disabled = true; await api(`/api/channels/${ch.id}/yt/${encodeURIComponent(bt.dataset.pub)}/privacy`, "POST", { privacy: "public" }); toast("Đã công khai video."); drawOverview(ch); });
+  }; });
   if ($("#bn-file")) $("#bn-file").onchange = (e) => { const f = e.target.files[0]; if (!f) return; const r = new FileReader();
     r.onload = () => act(async () => { const o = await api(`/api/channels/${ch.id}/banner`, "POST", { image: r.result }); toast(o.note); drawOverview(ch); }); r.readAsDataURL(f); };
   if ($("#bn-ai")) $("#bn-ai").onclick = () => bannerDraw(ch);
