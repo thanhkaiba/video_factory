@@ -21,3 +21,23 @@ def test_each_new_video_takes_the_shape_used_longest_ago(tmp_path, monkeypatch):
 
 def test_a_channel_that_does_not_ask_keeps_its_way():
     assert script.next_structure({"id": 7, "config": {}}) == ""
+
+
+def test_a_short_cover_shows_the_scene_of_its_stretch_with_its_headline(tmp_path, monkeypatch):
+    import json
+    from PIL import Image
+    from app import jobs
+
+    proj = tmp_path / "p"
+    (proj / "images").mkdir(parents=True)
+    (proj / "scenes_at.json").write_text(json.dumps([[0, 10, 0], [10, 30, 0], [40, 5, 0]]))
+    for i, c in enumerate(((200, 0, 0), (0, 200, 0), (0, 0, 200))):
+        Image.new("RGB", (1920, 1080), c).save(proj / "images" / f"{i:03d}.png")
+    monkeypatch.setattr(jobs, "project_dir", lambda vid: proj)
+    monkeypatch.setattr(jobs.db, "get_video", lambda vid: {"channel_id": 1})
+    monkeypatch.setattr(jobs.db, "get_channel", lambda cid: {"config": {"language": "en"}})
+    got = {}
+    monkeypatch.setattr(jobs.thumbnail, "compose", lambda base, out, lines, *a, **k: got.update(lines=lines, base=Image.open(base).copy()) or Image.new("RGB", (720, 1280)).save(out))
+    assert jobs.short_cover(1, 5, 30, "Why did the tower clock run twelve minutes slow?", tmp_path / "c.jpg")
+    assert 2 <= len(got["lines"]) <= 3
+    assert got["base"].size == (720, 1280) and got["base"].getpixel((360, 900))[1] > 150   # the green scene (longest inside)

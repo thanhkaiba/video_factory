@@ -6253,6 +6253,7 @@ def more_shorts(vid: int, full_id: str, publish_at: str | None = None) -> int:
         used.append((t0, t0 + length))
         db.update_video(vid, meta={**db.get_video(vid)["meta"], "shorts_more": have})
         db.log(vid, f"Đã đăng Short thứ {k}: https://youtube.com/shorts/{sid}")
+        set_short_cover(vid, ch["id"], sid, t0, length, hook)
         made += 1
     return made
 
@@ -6276,6 +6277,8 @@ def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
                              lambda m: db.log(vid, f"Shorts: {m}"), lambda f: None)
         db.update_video(vid, meta={**db.get_video(vid)["meta"], "teaser_id": tid})
         db.log(vid, f"Đã đăng Shorts dẫn về tập: https://youtube.com/shorts/{tid}")
+        if info.get("t0") is not None and info.get("length"):
+            set_short_cover(vid, ch["id"], tid, float(info["t0"]), float(info["length"]), headline)
     except Exception as e:
         db.log(vid, f"Chưa đăng được Shorts từ tập này: {e}")
         raise
@@ -6283,6 +6286,78 @@ def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
         teaser_comment(vid, log=lambda m: db.log(vid, m))
     except Exception as e:  # noqa: BLE001 - the Short is up; its pinned comment is a nicety
         db.log(vid, f"Shorts: chưa ghim được bình luận ({str(e)[:160]}).")
+
+
+def short_cover(vid: int, t0: float, length: float, headline: str, out: Path) -> Path | None:
+    """A Short's own cover (9:16): the longest scene picture inside its stretch with its headline over it. Owner
+    2026-12-20: a Short has a thumbnail too - not seen in the swipe feed, but on the channel's Shorts tab, in search and
+    on the home grid, where viewers choose; YouTube otherwise takes any frame (subtitles and all)."""
+    proj = project_dir(vid)
+    try:
+        spans = json.loads((proj / "scenes_at.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    t1 = t0 + length
+    best, most = None, 0.0
+    for i, sp in enumerate(spans):
+        a, d = float(sp[0]), float(sp[1])
+        inside = max(0.0, min(a + d, t1) - max(a, t0))
+        pic = proj / "images" / f"{i:03d}.png"
+        if inside > most and pic.exists() and not pic.with_suffix(".review").exists():
+            best, most = pic, inside
+    if not best:
+        return None
+    from PIL import Image, ImageFilter, ImageOps
+
+    cfg = db.get_channel(db.get_video(vid)["channel_id"])["config"]
+    words = str(headline).split()
+    n = 1 if len(headline) <= 12 else 2 if len(headline) <= 26 else 3   # (compose draws three lines at most)
+    target, lines = len(headline) / n, [""]
+    for w in words:   # n lines of about equal length (the font is sized by the longest)
+        if lines[-1] and len(lines[-1]) + 1 + len(w) / 2 > target and len(lines) < n:
+            lines.append(w)
+        else:
+            lines[-1] = (lines[-1] + " " + w).strip()
+    # the whole picture across the frame, below the words, on a blurred copy of itself (a 16:9 picture cut to 9:16
+    # loses its sides: half a face)
+    pic = Image.open(best).convert("RGB")
+    bg = ImageOps.fit(pic, (720, 1280), Image.LANCZOS).filter(ImageFilter.GaussianBlur(26)).point(lambda x: int(x * 0.55))
+    fg = ImageOps.fit(pic, (720, 540), Image.LANCZOS)   # (a little of a wide picture's sides goes, the middle stays)
+    bg.paste(fg, (0, 1280 - 140 - fg.height))
+    base = out.with_name(out.stem + ".base.png")
+    bg.save(base)
+    try:
+        thumbnail.compose(base, out, lines, "", cfg.get("language") or "vi", "short", thumbnail.accent_from(best),
+                          font=str(cfg.get("thumb_font") or ""))
+    except Exception:  # noqa: BLE001 - the Short keeps YouTube's frame
+        return None
+    finally:
+        base.unlink(missing_ok=True)
+    return out if out.exists() else None
+
+
+def set_short_cover(vid: int, cid: int, sid: str, t0: float, length: float, headline: str) -> None:
+    """Draw the Short's cover and set it once YouTube has processed the Short (not before: it is then not applied).
+    In the background: the Short is up either way."""
+    def go():
+        out = project_dir(vid) / f"cover_{sid}.jpg"
+        if not short_cover(vid, t0, length, headline, out):
+            return
+        for _ in range(40):   # up to 20 minutes
+            try:
+                st = youtube._service(cid).videos().list(part="status", id=sid).execute()["items"][0]["status"]
+                if st.get("uploadStatus") == "processed":
+                    youtube.set_thumbnail(cid, sid, out)
+                    db.log(vid, f"Đã đặt ảnh bìa cho Short {sid}.")
+                    return
+                if st.get("uploadStatus") in ("failed", "rejected", "deleted"):
+                    return
+            except Exception as e:  # noqa: BLE001
+                db.log(vid, f"Chưa đặt được ảnh bìa cho Short {sid} ({str(e)[:160]}).")
+                return
+            time.sleep(30)
+
+    threading.Thread(target=go, daemon=True).start()
 
 
 def pillar_playlist_name(ch: dict, pillar: str) -> str:
