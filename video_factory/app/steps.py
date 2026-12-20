@@ -23,7 +23,8 @@ from . import config, db, gates
 
 # "sfx" and "sound" (the music, and the mix) are steps of their own (owner, 2026-12-19: "tách ra giọng riêng, music
 # riêng, fx riêng"): each may run on its own machine, in a batch of its own (picbatch.py)
-ORDER = ["topic", "script", "voice", "frame", "images", "clips", "sfx", "sound", "render", "thumb", "publish"]
+# (the voices after the pictures: the owner, 2026-12-20 - jobs.voice_after_pictures)
+ORDER = ["topic", "script", "frame", "images", "voice", "clips", "sfx", "sound", "render", "thumb", "publish"]
 TITLE = {"topic": "Chủ đề", "script": "Kịch bản", "voice": "Giọng", "frame": "Dựng khung", "images": "Ảnh", "clips": "Clip",
          "sfx": "Tiếng động", "sound": "Nhạc nền", "render": "Ghép video", "thumb": "Thumbnail+Short", "publish": "Đăng"}
 # what each step makes, said at the next stop ("Bước trước đã làm: ...")

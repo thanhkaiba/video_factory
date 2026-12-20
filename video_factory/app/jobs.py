@@ -3242,7 +3242,7 @@ def _ambience(proj: Path, text: str, name: str, log, api_ok: bool = False) -> Pa
     return target if target.exists() else None
 
 
-def _idle_work(vid: int, ch: dict, sb: dict, log, sounds: bool = True):
+def _idle_work(vid: int, ch: dict, sb: dict, log, sounds: bool = True, voices: bool = True):
     """Work for the rented card while the owner reviews (gates.ask's `idle`): the voices still to read, one scene at a
     time, then (`sounds`) the sounds of the scenes that stay a still picture (a clip's sound is made from the clip, later).
     Stops between pieces once the owner has answered; whatever is left is done at its usual place."""
@@ -3250,7 +3250,8 @@ def _idle_work(vid: int, ch: dict, sb: dict, log, sounds: bool = True):
     scenes = sb["scenes"]
 
     def run(ev) -> None:
-        left = [i for i in range(len(scenes)) if not scene_files(vid, i)[0].exists()]
+        later = not voices or (voice_after_pictures(cfg) and any(not scene_files(vid, i)[1].exists() for i in range(len(scenes))))
+        left = [] if later else [i for i in range(len(scenes)) if not scene_files(vid, i)[0].exists()]
         if left:
             directing = cfg.get("voice_direction", True)
             log(f"Tranh thủ lúc chờ duyệt: đọc giọng {len(left)} cảnh.")
@@ -4137,7 +4138,13 @@ def _run_pipeline(vid: int) -> None:
             db.update_video(vid, meta={k: x for k, x in (db.get_video(vid) or {}).get("meta", {}).items() if k != "pictures_first"})
         first = False
     only = pictures_only(db.get_video(vid))   # (RO #139, 2026-12-20: a stepwise video read its voices anyway)
-    if stepwise and not first and not only:   # the voices are a step of their own: read now, on the machine the owner chose for them
+    late = (voice_after_pictures(cfg) and not first and not only and not _ahead_only()
+            and any(not scene_files(vid, i)[0].exists() for i in range(n))
+            and (any(not scene_files(vid, i)[1].exists() for i in range(n)) or not (proj / "thumbnail.jpg").exists()))
+    if late:
+        defer_voice = False
+        log("Giọng đọc làm sau khi vẽ xong ảnh và thumbnail (đỡ tốn credit giọng nếu ảnh phải làm lại).")
+    elif stepwise and not first and not only:   # the voices are a step of their own: read now, on the machine the owner chose for them
         defer_voice = False
         steps.before(vid, "voice", cfg, log)
         _voices_beside(vid, cfg, lambda: read_voices(late=True), log) if beside else read_voices()
@@ -4668,7 +4675,18 @@ def _run_pipeline(vid: int) -> None:
     if pictures_first(db.get_video(vid)):   # a batch's pictures (picbatch.py): the voices and the rest come later
         _batch_pictures_stop(vid, stepwise)
     if gates.on(cfg) and not flowdraw.manual_ext(cfg):   # the owner's third stop: the pictures (the voices are not reviewed)
-        _pictures_gate(vid, ch, sb, log, idle=_idle_work(vid, ch, sb, log))
+        _pictures_gate(vid, ch, sb, log, idle=_idle_work(vid, ch, sb, log, voices=not late))
+    if late:   # the pictures are there: the thumbnail, then the voices (voice_after_pictures)
+        _check(vid)
+        try:
+            _thumbnail(vid, ch, cfg, sb, proj, img_backend, log)
+        except llm.QuotaError:
+            raise
+        except Exception as e:  # noqa: BLE001 - made again at its own step after the render
+            log(f"Chưa làm được thumbnail trước giọng ({str(e)[:160]}): làm ở bước Thumbnail sau khi dựng.")
+        if stepwise:
+            steps.before(vid, "voice", cfg, log)
+        read_voices()
     _join_voices(vid)   # the clips, the hand-off and the render need every voice
     if defer_voice:   # what the waits left of the voices
         read_voices(late=True)
@@ -6831,8 +6849,8 @@ def _batch_turn() -> bool:
 
 
 # the steps in the order a video meets them, and from which of them each stage on (what is still ahead of it)
-_STEP_ORDER = ["voice", "image", "clip", "image", "music"]
-_STAGE_AT = {"": 0, "research": 0, "script": 0, "voice": 0, "refs": 1, "images": 1, "sheets": 1, "handoff": 2, "clips": 2, "thumbnail": 3, "sfx": 4, "sound": 4}
+_STEP_ORDER = ["voice", "image", "voice", "clip", "image", "music"]   # (the voices may come after the pictures)
+_STAGE_AT = {"": 0, "research": 0, "script": 0, "voice": 0, "refs": 1, "images": 1, "sheets": 1, "handoff": 3, "clips": 3, "thumbnail": 4, "sfx": 5, "sound": 5}
 _STEP_FEATS = {"voice": {"tts", "align"}, "image": {"images"}, "clip": {"clips"}, "music": {"music", "sfx"}}
 
 
@@ -6932,6 +6950,13 @@ def _rent_turn() -> bool:
         _ahead_job(vid)   # the script (and a voice read on this machine's CPU); the video then waits in the queue again
         return True
     return False
+
+
+def voice_after_pictures(cfg: dict) -> bool:
+    """The owner, 2026-12-20 ("giọng nhanh hết credit"): the pictures and the thumbnail are made before the voices, so a
+    video stopped or redone at its pictures has spent no voice credits. Not where the pictures are made from the voices:
+    the 3D way (rig) and the channel's own footage (cut to each line's length)."""
+    return bool(cfg.get("voice_after_pictures", True)) and not rig.on(cfg) and cfg.get("picture_source") != "footage"
 
 
 def pictures_only(v: dict | None) -> bool:

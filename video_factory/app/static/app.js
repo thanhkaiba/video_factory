@@ -169,7 +169,7 @@ const STATUS = {
   queued: ["Đang chờ", ""], script_review: ["Chờ duyệt kịch bản", "warn"], refs: ["Chờ bạn: ảnh tham khảo", "warn"], music: ["Chờ duyệt nhạc", "warn"], gate: ["Dừng chờ bạn duyệt", "warn"], running: ["Đang làm", "run"], review: ["Chờ duyệt", "warn"], uploading: ["Đang upload", "run"],
   scheduled: ["Đã hẹn giờ", "ok"], published: ["Đã đăng", "ok"], error: ["Lỗi", "bad"], cancelled: ["Đã huỷ", ""],
 };
-const ORDER = ["research", "script", "voice", "frame", "images", "clips", "thumbnail", "sfx", "sound", "render"];
+const ORDER = ["research", "script", "frame", "images", "thumbnail", "voice", "clips", "sfx", "sound", "render"];
 const VORDER = ["download", "transcribe", "translate", "thumbnail", "render"];  // stages of a Vietsub video
 const orderOf = (v) => (VORDER.includes(v.stage) || v.meta?.source ? VORDER : ORDER);
 const STAGE = { download: "tải video nguồn", transcribe: "nhận dạng lời nói", translate: "dịch phụ đề", research: "AI chọn chủ đề, tìm hiểu hoặc lên dàn ý", script: "viết và duyệt kịch bản", voice: "đọc giọng", frame: "dựng khung (dàn cảnh, kịch bản hình ảnh)", images: "sinh ảnh", sheets: "duyệt ảnh mẫu", clips: "tạo clip AI", thumbnail: "làm thumbnail", sfx: "làm tiếng động", sound: "làm nhạc nền và trộn âm", render: "dựng video", check: "kiểm tra file video" };

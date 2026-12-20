@@ -39,7 +39,7 @@ def _meta(vid: int) -> dict:
 class Order(unittest.TestCase):
     def test_the_owners_order(self):
         self.assertEqual([steps.TITLE[s] for s in steps.ORDER],
-                         ["Chủ đề", "Kịch bản", "Giọng", "Dựng khung", "Ảnh", "Clip", "Tiếng động", "Nhạc nền", "Ghép video",
+                         ["Chủ đề", "Kịch bản", "Dựng khung", "Ảnh", "Giọng", "Clip", "Tiếng động", "Nhạc nền", "Ghép video",
                           "Thumbnail+Short", "Đăng"])
 
     def test_the_pipeline_meets_its_stops_in_that_order(self):
@@ -328,10 +328,10 @@ class SceneReview(unittest.TestCase):
         db.update_video(vid, title="Tập 5", meta={**_meta(vid), "steps": st})
         with mock.patch.object(db, "notify") as bell:
             with self.assertRaises(steps.StepStop):
-                steps.before(vid, "frame", {})
+                steps.before(vid, "clips", {})   # (the voices come after the pictures: owner, 2026-12-20)
         kind, text = bell.call_args[0][1:3]
         self.assertEqual(kind, "review")   # the voices wait for the owner's ears
-        self.assertEqual(text, "Tập 5: xong Giọng — chọn máy cho bước Dựng khung")
+        self.assertEqual(text, "Tập 5: xong Giọng — chọn máy cho bước Clip")
         self.assertEqual(bell.call_args[1]["link"], f"#/v/{vid}")
         with mock.patch.object(steps, "here_can", return_value={}), mock.patch.object(steps, "_rent_info", return_value={"enabled": False, "live": False}), \
                 mock.patch("app.peers.scan", return_value=[]), mock.patch.object(steps, "_context", side_effect=RuntimeError):
@@ -341,20 +341,20 @@ class SceneReview(unittest.TestCase):
         db.update_video(vid, meta={**_meta(vid), "review_ok": {"voice": time.time()}, "step_wait": None})
         with mock.patch.object(db, "notify") as bell:
             with self.assertRaises(steps.StepStop):
-                steps.before(vid, "frame", {})
+                steps.before(vid, "clips", {})
         self.assertEqual(bell.call_args[0][1], "step")
 
     def test_approving_the_scene_page_lets_the_next_step_run(self):
-        vid = _video({"where": {"image": "rent"}})
+        vid = _video({"where": {"clip": "rent"}})
         st = {"topic": {"machine": "local", "confirmed_at": 1}, "voice": {"machine": "local", "confirmed_at": 2}}
         db.update_video(vid, meta={**_meta(vid), "steps": st})
         with mock.patch.object(db, "notify"), self.assertRaises(steps.StepStop):
-            steps.before(vid, "images", {})   # (no Dựng khung for this channel: the stop after the voices is the pictures')
+            steps.before(vid, "clips", {})   # (the stop after the voices: the clips')
         db.update_video(vid, status="gate")
         self.assertEqual(steps.approved(vid, "images"), {})   # another step's page: not this stop
         got = steps.approved(vid, "voice")
-        self.assertEqual(got, {"step": "images", "resume": True})
-        self.assertEqual(_meta(vid)["steps"]["images"]["machine"], "rent")   # the channel's machine for it
+        self.assertEqual(got, {"step": "clips", "resume": True})
+        self.assertEqual(_meta(vid)["steps"]["clips"]["machine"], "rent")   # the channel's machine for it
 
     def test_marked_scenes_are_set_aside_to_be_made_again(self):
         from app import scenereview
