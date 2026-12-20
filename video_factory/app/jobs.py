@@ -2770,9 +2770,13 @@ def make_thumbnail_set(ch: dict, sb: dict, proj: Path, img_backend: str, log, re
         accent = thumbnail.standout_accent(bg, thumbnail.accent_from(bg) or sb.get("thumb_accent") or cfg.get("thumb_color") or "#FFE600")
         design = None
         try:
+            if cfg.get("thumb_style") == "jp_news":
+                raise _NoDesign   # the card has its fixed places: no designer's layout to ask for
             design = script.design_thumbnail(bg, c["lines"], c["highlight"], cfg["format"], accent)
         except llm.QuotaError:
             raise
+        except _NoDesign:
+            pass
         except Exception as e:  # noqa: BLE001
             log(f"Bỏ qua bước đặt chữ thumbnail {c['kind']}: {e}")
         if design:
@@ -2840,9 +2844,18 @@ def make_thumbnail_set(ch: dict, sb: dict, proj: Path, img_backend: str, log, re
     return True
 
 
+class _NoDesign(Exception):
+    """A thumbnail look with fixed places (jp_news) asks no designer for a layout."""
+
+
 def thumb_look(cfg: dict) -> dict:
     """The channel's text look for thumbnails (thumbnail.compose `look`): "" = the usual bold one, "cute" = cutetext.py."""
+    host = ""
+    if cfg.get("puppet"):   # the channel's host stands on its thumbnail (jp_news), surprised
+        f = config.DATA / "puppets" / str(cfg["puppet"]) / f"{cfg.get('thumb_pose') or 'surprise'}.png"
+        host = str(f) if f.exists() else ""
     return {"style": cfg.get("thumb_style") or "", "outline": cfg.get("thumb_outline") or "", "icon": cfg.get("thumb_icon") or "",
+            "host": host, "frame": cfg.get("thumb_color") or "",
             # a poster's corner tag: "VIETSUB" for a channel that subtitles others' films, none for one making its own
             "tag": str(cfg["thumb_tag"]) if "thumb_tag" in cfg else ("" if flowdraw.on(cfg) else "VIETSUB")}
 

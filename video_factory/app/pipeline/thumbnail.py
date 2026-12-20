@@ -291,6 +291,15 @@ def compose(background: Path, out: Path, lines: list[str], highlight: str, lang:
                        tag=(look or {}).get("tag", "VIETSUB")) if name else None
         img.save(out, "JPEG", quality=93)
         return where
+    if (look or {}).get("style") == "jp_news" and fmt != "short":   # the dense Japanese news card (jpthumb.py)
+        from . import jpthumb
+
+        path, _ = fonts.thumbnail_pick(lang, font)
+        img = _pop(img)
+        where = jpthumb.card(img, lines, highlight, str(path), (look or {}).get("frame") or "#FFD23F",
+                             (look or {}).get("host") or None) if path else None
+        img.save(out, "JPEG", quality=93)
+        return where or None
     if (look or {}).get("style") == "cute":
         from . import cutetext
 
