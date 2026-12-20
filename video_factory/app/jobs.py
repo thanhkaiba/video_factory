@@ -5529,16 +5529,16 @@ def _motion_cards(cfg: dict, sb: dict, scenes: list[dict], timeline: list[dict])
     if hook and timeline:
         timeline[0].setdefault("cards", []).append({"kind": "hook", "vars": {"text": hook}})
     n_ch, last, seen, names = 0, None, set(), 0
-    total_ch = len(list(dict.fromkeys(script.chapter_name(sc.get("chapter") or "") for sc in scenes if script.chapter_name(sc.get("chapter") or ""))))
+    all_ch = list(dict.fromkeys(script.chapter_name(sc.get("chapter") or "") for sc in scenes if script.chapter_name(sc.get("chapter") or "")))
+    total_ch = len(all_ch)
     for i, (sc, tl) in enumerate(zip(scenes, timeline)):
         name = script.chapter_name(sc.get("chapter") or "")
         if name and name != last:
             n_ch += 1
             last = name
             if i > 0:
-                tl.setdefault("cards", []).append({"kind": "chapter", "vars": {"label": motion.chapter_label(lang, n_ch), "title": name,
-                                                                         **({"pos": n_ch, "of": total_ch} if 3 <= total_ch <= 12 else {})}})
-        if i == 0 or any(c["kind"] == "chapter" for c in tl.get("cards") or []):
+                tl.setdefault("cards", []).append(_chapter_card(cfg, lang, n_ch, name, all_ch))
+        if i == 0 or any(str(c["kind"]).startswith("chapter") for c in tl.get("cards") or []):
             continue
         for who in sc.get("cast") or []:
             who = str(who).strip()
@@ -5552,6 +5552,25 @@ def _motion_cards(cfg: dict, sb: dict, scenes: list[dict], timeline: list[dict])
         if sc.get("callout") and not tl.get("cards") and not tl.get("mark") and not tl.get("route") and cfg.get("edit_rhythm", True) is not False:
             tl.setdefault("cards", []).append({"kind": "fact", "vars": {"text": sc["callout"]}})
     return bool(hook and timeline)
+
+
+def _chapter_card(cfg: dict, lang: str, n_ch: int, name: str, all_ch: list[str]) -> dict:
+    """The card where chapter n_ch begins. A channel's `chapter_styles` (motion.CHAPTER_KINDS keys) are taken in turn
+    from the second chapter on - the map of the video (agenda) only where there are 3-12 chapters; without the
+    setting, the one card over the picture as before."""
+    total = len(all_ch)
+    label = motion.chapter_label(lang, n_ch)
+    styles = [x for x in cfg.get("chapter_styles") or [] if x in motion.CHAPTER_KINDS]
+    style = styles[(n_ch - 2) % len(styles)] if styles else "rule"
+    if style == "agenda" and not 3 <= total <= 12:
+        style = next((x for x in styles if x != "agenda"), "rule")
+    if style == "wipe":
+        return {"kind": "chapter_wipe", "vars": {"num": f"{n_ch:02d}", "label": label, "title": name}}
+    if style == "shutter":
+        return {"kind": "chapter_shutter", "vars": {"label": label, "title": name}}
+    if style == "agenda":
+        return {"kind": "chapter_agenda", "vars": {"head": motion.AGENDA_HEAD.get(lang, motion.AGENDA_HEAD["en"]), "items": all_ch, "pos": n_ch}}
+    return {"kind": "chapter", "vars": {"label": label, "title": name, **({"pos": n_ch, "of": total} if 3 <= total <= 12 else {})}}
 
 
 def _chapters(scenes: list[dict], timeline: list[dict]) -> str:

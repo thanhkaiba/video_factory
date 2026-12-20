@@ -83,7 +83,14 @@ def code_rev() -> str:
 GSAP_VERSION = "3.15.1"
 FPS = 30
 FRAMES = {"hook": 102, "chapter": 126, "name": 114, "mark": 168, "fact": 96, "route": 174,
-          "map_route_full": 225, "chart_bar": 195, "flow_chain": 210, "split_compare": 195}
+          "map_route_full": 225, "chart_bar": 195, "flow_chain": 210, "split_compare": 195,
+          "chapter_wipe": 108, "chapter_shutter": 114, "chapter_agenda": 126}
+# a chapter's way in (a channel's chapter_styles, taken in turn): owner 2026-12-21, after Japanese explainers - one card
+# for every chapter felt the same. rule = the card over the picture; wipe = a colour panel sweeps the frame; shutter = two
+# dark halves close on the title and open; agenda = the video's map, the chapters so far ticked, this one lit.
+CHAPTER_KINDS = {"rule": "chapter", "wipe": "chapter_wipe", "shutter": "chapter_shutter", "agenda": "chapter_agenda"}
+AGENDA_HEAD = {"ja": "この動画の地図", "en": "WHERE WE ARE", "vi": "CHÚNG TA ĐANG Ở ĐÂY", "de": "WO WIR STEHEN", "pl": "GDZIE JESTEŚMY",
+               "ro": "UNDE AM AJUNS", "fr": "OÙ EN SOMMES-NOUS", "es": "DÓNDE ESTAMOS"}
 def _step_no(idx: int) -> str:
     """A stage's number on a flow chain, in no language and in every font: 1, 2, 3 (it said "STEP 01" in English on
     JP #133, 2026-12-20)."""
@@ -159,10 +166,32 @@ def _even(x: float) -> int:
 BOX = {"hook": (0.0, 0.33, 1.0, 0.34), "chapter": (0.03, 0.28, 0.68, 0.44), "name": (0.035, 0.555, 0.5, 0.17), "mark": (0.0, 0.0, 1.0, 0.40),
        "fact": (0.035, 0.60, 0.62, 0.20), "route": (0.50, 0.07, 0.465, 0.56),
        "map_route_full": (0.0, 0.0, 1.0, 1.0), "chart_bar": (0.0, 0.0, 1.0, 1.0),
-       "flow_chain": (0.0, 0.0, 1.0, 1.0), "split_compare": (0.0, 0.0, 1.0, 1.0)}
+       "flow_chain": (0.0, 0.0, 1.0, 1.0), "split_compare": (0.0, 0.0, 1.0, 1.0),
+       "chapter_wipe": (0.0, 0.0, 1.0, 1.0), "chapter_shutter": (0.0, 0.0, 1.0, 1.0), "chapter_agenda": (0.0, 0.0, 1.0, 1.0)}
 ROUTE_MAP = (0.9, 0.82)   # the map inside the route card's box (shares of the box): the tile is cut to this shape
 
 CSS = {
+    "chapter_wipe": """
+.wr, .wy { position: absolute; inset: 0; }
+.wr { background: #e63946; } .wy { background: #ffd23f; }
+.wtxt { position: absolute; left: 8%; right: 8%; top: 26%; color: #111; opacity: 0; }
+.wnum { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 150); line-height: 1; color: transparent; -webkit-text-stroke: calc(var(--u) * 4) #111; }
+.wlabel { font-weight: 700; letter-spacing: .3em; font-size: calc(var(--u) * 32); margin: calc(var(--u) * 6) 0 calc(var(--u) * 14); }
+.wtitle { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 92); line-height: 1.1; }""",
+    "chapter_shutter": """
+.sh-t, .sh-b { position: absolute; left: 0; right: 0; height: 50.5%; background: #0b0f1a; }
+.sh-t { top: 0; } .sh-b { bottom: 0; }
+.sline { position: absolute; left: 10%; right: 10%; top: 50%; height: calc(var(--u) * 6); margin-top: calc(var(--u) * -3); background: linear-gradient(90deg, #e63946, #ffd23f); }
+.slabel { position: absolute; left: 0; right: 0; top: 36%; text-align: center; color: #ffd23f; font-weight: 700; letter-spacing: .3em; font-size: calc(var(--u) * 34); opacity: 0; }
+.stitle { position: absolute; left: 6%; right: 6%; top: 54%; text-align: center; font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 86); line-height: 1.1; opacity: 0; }""",
+    "chapter_agenda": """
+.ag { position: absolute; left: 0; top: 0; bottom: 0; width: 50%; padding: 6% 3% 0 5%; box-sizing: border-box; background: rgba(8,10,20,.93);
+  border-right: calc(var(--u) * 6) solid #ffd23f; }
+.aghead { color: #ffd23f; font-weight: 700; letter-spacing: .2em; font-size: calc(var(--u) * 32); margin-bottom: calc(var(--u) * 24); }
+.agi { display: flex; align-items: center; gap: calc(var(--u) * 16); font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 40); line-height: 1.2;
+  color: rgba(255,255,255,.42); margin: calc(var(--u) * 12) 0; opacity: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transform-origin: 0 50%; }
+.agi b { flex: none; min-width: calc(var(--u) * 58); padding: calc(var(--u) * 4) calc(var(--u) * 8); border-radius: calc(var(--u) * 8); background: rgba(255,255,255,.16); color: #fff; text-align: center; font-size: calc(var(--u) * 30); }
+.agi.done b { background: #2a9d8f; } .agi.now { color: #fff; } .agi.now b { background: #e63946; }""",
     "hook": """
 .hook { position: absolute; left: 6%; right: 6%; top: 0; bottom: 0; display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: calc(var(--u) * 10) calc(var(--u) * 12);
   font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 78); line-height: 1.12; text-align: center; text-transform: uppercase; }
@@ -298,6 +327,18 @@ CSS = {
 
 
 def _markup(kind: str, k: int, v: dict) -> str:
+    if kind == "chapter_wipe":
+        return (f'<div class="wr"></div><div class="wy"></div><div class="wtxt"><div class="wnum">{_esc(v.get("num", ""))}</div>'
+                f'<div class="wlabel">{_esc(v.get("label", ""))}</div><div class="wtitle">{_esc(v.get("title", ""))}</div></div>')
+    if kind == "chapter_shutter":
+        return (f'<div class="sh-t"></div><div class="sh-b"></div><div class="sline"></div>'
+                f'<div class="slabel">{_esc(v.get("label", ""))}</div><div class="stitle">{_esc(v.get("title", ""))}</div>')
+    if kind == "chapter_agenda":
+        items, pos = list(v.get("items") or []), int(v.get("pos") or 0)
+        lo = max(0, min(pos - 4, len(items) - 8))   # at most 8 lines, this chapter among them
+        rows = "".join(f'<div class="agi {"done" if n < pos else "now" if n == pos else ""}"><b>{"✓" if n < pos else n}</b>{_esc(t)}</div>'
+                       for n, t in enumerate(items[lo:lo + 8], start=lo + 1))
+        return f'<div class="ag"><div class="aghead">{_esc(v.get("head", ""))}</div>{rows}</div>'
     if kind == "hook":
         words = str(v.get("text") or "").split()[:14]
         return '<div class="hook">' + "".join(f'<span class="{"hot" if i == len(words) - 1 else ""}">{_esc(w)}</span>' for i, w in enumerate(words)) + "</div>"
@@ -409,6 +450,27 @@ TWEENS = {
     "hook": """
 tl.fromTo(q("span"), { opacity: 0, y: 40, scale: 1.25 }, { opacity: 1, y: 0, scale: 1, duration: 0.32, ease: "back.out(2.2)", stagger: 0.11 }, t + 0.1);
 tl.to(q("span"), { opacity: 0, y: -24, duration: 0.3, ease: "power2.in", stagger: 0.02 }, t + 2.95);""",
+    "chapter_wipe": """
+tl.fromTo(q(".wr, .wy"), { xPercent: -101 }, { xPercent: 0, duration: 0.45, ease: "power3.out", stagger: 0.08 }, t);
+tl.fromTo(q(".wtxt"), { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, t + 0.5);
+tl.fromTo(q(".wnum"), { scale: 1.6 }, { scale: 1, duration: 0.6, ease: "back.out(1.8)", transformOrigin: "0 50%" }, t + 0.5);
+tl.to(q(".wtxt"), { opacity: 0, y: -30, duration: 0.35, ease: "power2.in" }, t + 2.7);
+tl.to(q(".wy, .wr"), { xPercent: 101, duration: 0.45, ease: "power3.in", stagger: 0.1 }, t + 2.85);""",
+    "chapter_shutter": """
+tl.fromTo(q(".sh-t"), { yPercent: -101 }, { yPercent: 0, duration: 0.45, ease: "power3.out" }, t);
+tl.fromTo(q(".sh-b"), { yPercent: 101 }, { yPercent: 0, duration: 0.45, ease: "power3.out" }, t);
+tl.fromTo(q(".sline"), { scaleX: 0 }, { scaleX: 1, duration: 0.55, ease: "power3.inOut" }, t + 0.4);
+tl.fromTo(q(".slabel"), { opacity: 0, y: -16 }, { opacity: 1, y: 0, duration: 0.4, ease: "power2.out" }, t + 0.55);
+tl.fromTo(q(".stitle"), { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.55, ease: "power3.out" }, t + 0.65);
+tl.to(q(".slabel, .stitle"), { opacity: 0, duration: 0.3, ease: "power2.in" }, t + 2.9);
+tl.to(q(".sline"), { scaleX: 0, duration: 0.3, ease: "power2.in" }, t + 2.95);
+tl.to(q(".sh-t"), { yPercent: -101, duration: 0.45, ease: "power3.in" }, t + 3.1);
+tl.to(q(".sh-b"), { yPercent: 101, duration: 0.45, ease: "power3.in" }, t + 3.1);""",
+    "chapter_agenda": """
+tl.fromTo(q(".ag"), { xPercent: -101 }, { xPercent: 0, duration: 0.5, ease: "power3.out" }, t);
+tl.fromTo(q(".agi"), { opacity: 0, x: -24 }, { opacity: 1, x: 0, duration: 0.35, ease: "power2.out", stagger: 0.09 }, t + 0.45);
+tl.fromTo(q(".agi.now"), { scale: 1 }, { scale: 1.08, duration: 0.45, ease: "back.out(2.5)" }, t + 1.4);
+tl.to(q(".ag"), { xPercent: -101, duration: 0.45, ease: "power3.in" }, t + 3.6);""",
     "chapter": """
 tl.to(q(".shade"), { opacity: 1, duration: 0.5, ease: "power1.out" }, t);
 tl.fromTo(q(".rule"), { scaleX: 0 }, { scaleX: 1, duration: 0.7, ease: "power3.inOut" }, t + 0.15);
