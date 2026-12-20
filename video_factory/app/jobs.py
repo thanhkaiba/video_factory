@@ -5248,10 +5248,8 @@ def _run_pipeline(vid: int) -> None:
                 mark = clip.with_suffix(".review")
                 if mark.exists() and mark.read_text(encoding="ascii") == str(clip.stat().st_mtime_ns):
                     problems.append(f"Cảnh {i+1}: chưa duyệt được chuyển động")
-            img = item["image"]
-            marker = img.with_suffix(".review")
-            if marker.exists() and img.exists() and marker.read_text(encoding="ascii") == str(img.stat().st_mtime_ns):
-                problems.append(f"Cảnh {i+1}: ảnh bị loại hoặc chưa kiểm được")
+            # (a picture kept as the best of its tries is no longer listed here: the owner, 2026-12-20, "bỏ bước kiểm
+            # ảnh cuối" - #133 listed 24 of them, mostly nitpicks, and held the video; the picture step logs each one)
         if cfg.get("dialogue_drama"):
             motion = sum(x["dur"] for x in timeline if x.get("clip"))
             log(f"Thời lượng có clip chuyển động: {motion:.1f}/{t:.1f} giây.")
