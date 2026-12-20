@@ -52,6 +52,44 @@ def _refs(obj, proj: Path, files: dict[str, Path]):
     return obj
 
 
+_SHA_LOCK = __import__("threading").Lock()
+
+
+def _sha(p: Path) -> str:
+    """The file's sha256, remembered by its size and time (a video sent again is not read again: 1.4 GB took a
+    minute to hash each time, 2026-12-20)."""
+    from .gpu_remote import sha256_file
+
+    st = p.stat()
+    key = f"{p.resolve()}|{st.st_size}|{st.st_mtime_ns}"
+    cache = Path(config.DATA) / "peerjobs" / "sha_cache.json"
+    with _SHA_LOCK:
+        if not hasattr(_sha, "memo"):
+            try:
+                _sha.memo = json.loads(cache.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                _sha.memo = {}
+        got = _sha.memo.get(key)
+    if got:
+        return got
+    got = sha256_file(p)
+    with _SHA_LOCK:
+        _sha.memo[key] = got
+        if len(_sha.memo) % 200 == 0 or len(_sha.memo) < 5:
+            _save_sha(cache)
+    return got
+
+
+def _save_sha(cache: Path) -> None:
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        tmp = cache.with_suffix(".tmp")
+        tmp.write_text(json.dumps(dict(list(_sha.memo.items())[-50000:])), encoding="utf-8")
+        tmp.replace(cache)
+    except OSError:
+        pass
+
+
 def _me() -> str:
     from . import peers
 
@@ -116,21 +154,37 @@ def render_remote(name: str, proj: Path, timeline: list[dict], width: int, heigh
                  "depth": "chiều sâu 2.5D"}
         raise peerjob.PeerError(f"Máy {name} chưa có: {', '.join(names[k] for k in lack)} (video sẽ khác video dựng ở đây).")
     b = peerjob.box(name, "render")
-    log(f"Dựng hộ trên máy {name}: gửi {len(files)} tệp và {len(fonts)} phông chữ (tệp trùng và tệp máy đó đã có thì không gửi lại)...")
-    t0, done = time.time(), [0]
+    t0 = time.time()
+    items = sorted(files.items()) + [(None, f) for f in fonts]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        shas = list(pool.map(lambda it: _sha(it[1]), items))
+    with _SHA_LOCK:
+        _save_sha(Path(config.DATA) / "peerjobs" / "sha_cache.json")
+    lack = b.missing(sorted(set(shas)))
+    if lack is None:   # an older lender: asked file by file
+        lack = set(shas)
+        asked = False
+    else:
+        lack = set(lack)
+        asked = True
+    send = {sha: p for (_, p), sha in zip(items, shas) if sha in lack}
+    mb = sum(p.stat().st_size for p in send.values()) / 2**20
+    log(f"Dựng hộ trên máy {name}: {len(items)} tệp ({len(fonts)} phông chữ), "
+        + (f"máy đó đã có {len(set(shas)) - len(send)}, gửi {len(send)} tệp mới ({mb:.0f} MB)..." if asked else "kiểm tra từng tệp, gửi tệp nó chưa có..."))
+    done = [0]
 
-    def up(item):
-        rel, p = item
-        ref = b.blob(p)
+    def up(sha):
+        b.blob(send[sha], sha=sha, known_missing=asked)
         done[0] += 1
         if done[0] % 50 == 0:
-            log(f"Đã gửi {done[0]}/{len(files)} tệp ({time.time() - t0:.0f} giây).")
-        return {"rel": rel, **ref}
+            log(f"{'Đã gửi' if asked else 'Đã kiểm tra'} {done[0]}/{len(send)} tệp{' mới' if asked else ''} ({time.time() - t0:.0f} giây).")
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        refs = list(pool.map(up, sorted(files.items())))
-        font_refs = list(pool.map(lambda p: {"name": p.name, **b.blob(p)}, fonts))
-    log(f"Đã gửi đủ tệp sau {time.time() - t0:.0f} giây; máy {name} bắt đầu dựng.")
+        list(pool.map(up, sorted(send)))
+    by_path = {str(p): sha for (_, p), sha in zip(items, shas)}
+    refs = [{"rel": rel, "blob": by_path[str(p)], "ext": p.suffix.lower()} for rel, p in sorted(files.items())]
+    font_refs = [{"name": p.name, "blob": by_path[str(p)], "ext": p.suffix.lower()} for p in fonts]
+    log(f"Tệp đã đủ trên máy {name} sau {time.time() - t0:.0f} giây; máy đó bắt đầu dựng.")
     spec = {"project": key or f"{_me()}_{proj.name}", "files": refs, "fonts": font_refs, "timeline": tl,
             "music": mus, "fx": fx_s, "width": width, "height": height, "subs": bool(subs),
             "fps": int(config.get("fps") or 30), "crossfade": float(config.get("crossfade") or 0)}

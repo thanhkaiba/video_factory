@@ -17,7 +17,10 @@ class FakeBox:
     def __init__(self, store):
         self.store, self.sent = store, []
 
-    def blob(self, path):
+    def missing(self, shas):
+        return [x for x in shas if not peerjob.has_blob(x)]
+
+    def blob(self, path, sha="", known_missing=False):
         data = Path(path).read_bytes()
         sha = hashlib.sha256(data).hexdigest()
         if not peerjob.has_blob(sha):
@@ -138,3 +141,16 @@ def test_a_lender_without_this_machines_map_engine_is_refused(world, monkeypatch
     monkeypatch.setattr(peerjob, "find", lambda name, kind="": {"name": name, "can": {"voxcpm": True}})
     with pytest.raises(peerjob.PeerError, match="bản cũ"):
         peerrender.render_remote("x", proj, [{"image": str(proj / "images" / "001.png"), "dur": 1}], 1280, 720, False, None, {}, log=lambda m: None)
+
+
+def test_the_hash_of_an_unchanged_file_is_not_read_again(world, monkeypatch):
+    proj, music, box = world
+    from app import gpu_remote
+
+    calls = []
+    real = gpu_remote.sha256_file
+    monkeypatch.setattr(gpu_remote, "sha256_file", lambda p: calls.append(p) or real(p))
+    f = proj / "images" / "001.png"
+    a = peerrender._sha(f)
+    b = peerrender._sha(f)
+    assert a == b and len(calls) == 1

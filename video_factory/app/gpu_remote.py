@@ -62,14 +62,17 @@ class Box:
     def health(self, timeout: float = 15) -> dict:
         return http.get_json(self.base + "/health", headers=self.headers, timeout=timeout)
 
-    def blob(self, path: Path) -> dict:
-        """The file uploaded (once) -> {"blob": sha, "ext": ".wav"} to name it in a job."""
+    def blob(self, path: Path, sha: str = "", known_missing: bool = False) -> dict:
+        """The file uploaded (once) -> {"blob": sha, "ext": ".wav"} to name it in a job. `sha`: its hash when the
+        caller has it; `known_missing`: the machine said it lacks it (no HEAD asked first)."""
         path = Path(path)
-        sha = sha256_file(path)
+        sha = sha or sha256_file(path)
         ref = {"blob": sha, "ext": path.suffix.lower()}
         if sha in self._sent:
             return ref
         try:
+            if known_missing:
+                raise http.HttpError("HTTP 404 (said missing)")
             http.request(f"{self.base}/blobs/{sha}", method="HEAD", headers=self.headers, timeout=30)
         except http.HttpError as e:
             if "HTTP 404" not in str(e):
@@ -81,6 +84,15 @@ class Box:
                 raise GpuError(f"GPU thuê: không gửi được {path.name}: {e2}") from e2
         self._sent.add(sha)
         return ref
+
+    def missing(self, shas: list[str]) -> list[str] | None:
+        """Which of these files the machine lacks, asked once (None: it cannot say - an older app; ask file by file)."""
+        try:
+            got = http.post_json(f"{self.base}/blobs/missing", body={"shas": list(shas)}, headers=self.headers, timeout=60)
+            self._sent.update(set(shas) - set(got.get("missing") or []))
+            return list(got.get("missing") or [])
+        except http.HttpError:
+            return None
 
     def submit(self, kind: str, spec: dict) -> str:
         try:

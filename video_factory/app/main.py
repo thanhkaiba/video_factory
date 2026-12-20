@@ -4457,6 +4457,16 @@ def peer_blob_head(sha: str, request: Request):
     return Response(status_code=200 if peerjob.has_blob(sha) else 404)
 
 
+@app.post("/api/peer/gpu/blobs/missing")
+def peer_blobs_missing(body: dict, request: Request):
+    """Which of the borrower's files this machine lacks, in one question (a render's hundreds of files)."""
+    from . import peerjob
+
+    _peer_who(request)
+    shas = [str(x) for x in (body.get("shas") or [])][:20000]
+    return {"missing": [s for s in shas if not peerjob.has_blob(s)]}
+
+
 @app.put("/api/peer/gpu/blobs/{sha}")
 async def peer_blob_put(sha: str, request: Request):
     from . import peerjob
