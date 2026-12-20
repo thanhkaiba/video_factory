@@ -18,6 +18,7 @@ sc["reuse"] = {"from": master index, "view": "wide" | "medium" | "close", "focus
 from __future__ import annotations
 
 import hashlib
+import re
 from pathlib import Path
 
 VIEWS = ("wide", "medium", "close")
@@ -74,6 +75,22 @@ def view_of(sc: dict) -> tuple[str, str]:
 # --- the plan --------------------------------------------------------------------------------------------------------
 def _place(sc: dict) -> str:
     return str(sc.get("setup") or "").split("|", 1)[0] or str(sc.get("place") or "")
+
+
+_STOP = {"the", "a", "an", "of", "in", "at", "on", "to", "by", "near", "outside", "inside", "his", "her", "their", "its"}
+
+
+def _place_words(p: str) -> set[str]:
+    return {w for w in re.findall(r"\w+", p.lower()) if w not in _STOP}
+
+
+def same_place(a: str, b: str) -> bool:
+    """Two scenes' places are one place: either unknown, one name inside the other ("the prison gate" / "the Łódź
+    prison gate"), or most words shared."""
+    wa, wb = _place_words(a), _place_words(b)
+    if not wa or not wb:
+        return True
+    return wa <= wb or wb <= wa or len(wa & wb) / len(wa | wb) >= 0.5
 
 
 def _guard(scenes: list[dict], idx: list[int]) -> list[int]:
@@ -404,6 +421,21 @@ def plan_chapters(ch: dict, sb: dict, drawn: set[int] | None = None, log=print, 
             for k, h in picks:
                 if k < i < k + h:   # (a key's `hold` counts its own sentence)
                     src = k
+            if not same_place(_place(scenes[i]), _place(scenes[src])):
+                # #142 (2026-12-21): two doctors reporting to the prison gate were shown the court corridor held from
+                # the passage's start. The story moved there (this sentence and the next at that place): it holds an
+                # earlier picture of ITS place, or is drawn. A passing mention (one sentence) keeps the passage's
+                # picture - narration names many places, and the owner chose few pictures (#142: 173 mentions, 14 moves).
+                here = _place(scenes[i])
+                alt = next((j for j in reversed(idx) if j < i and (j in own or j in drawn) and j not in gfx
+                            and same_place(here, _place(scenes[j]))), None)
+                nxt = i + 1 if i + 1 in idx else None
+                if alt is not None:
+                    src = alt
+                elif nxt is not None and not same_place(_place(scenes[nxt]), _place(scenes[src])) \
+                        and same_place(_place(scenes[nxt]), here):
+                    own.add(i)
+                    continue
             scenes[i]["reuse"] = {"from": src, "view": "wide", "focus": "center", "hold": True}
             scenes[i].pop("alt_prompt", None)
             saved += 1

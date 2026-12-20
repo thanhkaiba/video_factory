@@ -81,6 +81,24 @@ class Plan(unittest.TestCase):
         self.assertFalse(sources & {0, 1, 12, 13})
         self.assertIn(2, sources)   # the passage's picture: its first scene that is no map
 
+    def test_a_sentence_at_another_place_is_not_held_on_the_passages_picture(self):
+        # #142 (2026-12-21): the doctors reporting to the prison gate were held on the court corridor
+        sb = _story((("Appeal", 40),))   # scenes 0-11 the opening minute, 12-39 one passage
+        sc = sb["scenes"]
+        for i in range(40):
+            sc[i]["place"] = "the court corridor"
+        sc[20]["place"], sc[21]["place"], sc[22]["place"] = "the prison gate", "the Łódź prison gate", "the court corridor"
+        sc[30]["place"] = "a hospital records office"   # one sentence: a passing mention
+        sc[33]["place"] = "the prison gate"             # the gate again, alone: holds the gate picture
+        reuse.plan_chapters({"config": {}}, sb, set(), log=lambda *_: None, ask=lambda *a: [], keys=0, hook=0)
+        self.assertNotIn("reuse", sc[20])                      # drawn itself: the story moved to the gate
+        self.assertEqual(sc[21]["reuse"]["from"], 20)          # the same gate, named longer: holds the gate picture
+        self.assertEqual(sc[22]["reuse"]["from"], 12)          # back in the corridor: the passage's picture
+        self.assertEqual(sc[30]["reuse"]["from"], 12)          # a mention keeps the passage's picture
+        self.assertEqual(sc[33]["reuse"]["from"], 20)
+        self.assertTrue(reuse.same_place("", "the prison gate"))
+        self.assertFalse(reuse.same_place("the court corridor", "the prison gate"))
+
     def test_the_channel_settings_are_kept_and_switch_sharing_on(self):
         for k in ("picture_hold", "chapter_keys", "hook_pictures"):
             self.assertIn(k, db.CHANNEL_DEFAULTS)   # (save_channel keeps only these)
