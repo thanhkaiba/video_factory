@@ -5558,6 +5558,8 @@ def _chapter_card(cfg: dict, lang: str, n_ch: int, name: str, all_ch: list[str])
     """The card where chapter n_ch begins. A channel's `chapter_styles` (motion.CHAPTER_KINDS keys) are taken in turn
     from the second chapter on - the map of the video (agenda) only where there are 3-12 chapters; without the
     setting, the one card over the picture as before."""
+    from .pipeline import motion
+
     total = len(all_ch)
     label = motion.chapter_label(lang, n_ch)
     styles = [x for x in cfg.get("chapter_styles") or [] if x in motion.CHAPTER_KINDS]
