@@ -468,12 +468,12 @@ def written_in_full(prompt: str) -> bool:
 
 
 def _graphic_key(graphic: dict) -> str:
-    """What a map or chart still is drawn from: its spec and the drawing code (motion.code_rev)."""
+    """What a map or chart still is drawn from: its spec and the code that draws stills (motion.still_rev)."""
     import hashlib
 
     from .pipeline import motion
 
-    return hashlib.sha256((json.dumps(graphic, sort_keys=True, ensure_ascii=False) + motion.code_rev()).encode()).hexdigest()[:16]
+    return hashlib.sha256((json.dumps(graphic, sort_keys=True, ensure_ascii=False) + motion.still_rev()).encode()).hexdigest()[:16]
 
 
 def stale_graphics(vid: int, scenes: list[dict], log) -> list[int]:

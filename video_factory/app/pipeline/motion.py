@@ -29,6 +29,30 @@ from .. import config
 HF_VERSION = "0.10.8"
 
 
+def still_rev() -> str:
+    """What the map and chart stills are drawn with (render_still_preview and its helpers, and the map's file): a change
+    to the animated graphics alone (a tween, the host's board) draws no still again."""
+    if not hasattr(still_rev, "v"):
+        import hashlib
+        import inspect
+        import marshal
+
+        h = hashlib.sha256()
+        for fn in (render_still_preview, _prepare_full_spec, _pil_font, _wrap_text):
+            try:
+                h.update(inspect.getsource(fn).encode())
+            except (OSError, TypeError):   # (the packed app has no sources: its compiled code)
+                h.update(marshal.dumps(fn.__code__))
+        try:
+            h.update((Path(__file__).with_name("geomap.py")).read_bytes())
+        except OSError:
+            from . import geomap
+
+            h.update(marshal.dumps(geomap.stills.__code__))
+        still_rev.v = h.hexdigest()[:12]
+    return still_rev.v
+
+
 def code_rev() -> str:
     """What the graphics are drawn with (this file and the map's): a rendered scene with a graphic is made again when
     they change, not taken from the last render (#133, 2026-12-20: fixed labels would have come back as they were)."""

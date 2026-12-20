@@ -86,6 +86,17 @@ def envelope(audio: Path | None, fps: int, frames: int, lead: float = 0.0) -> li
     return out
 
 
+def envelope_of(span: list[dict], fps: int, frames: int) -> list[float]:
+    """The loudness of the voices of the lines a shot is read over, one after the other (each from its scene's start
+    plus its lead)."""
+    out, at = [0.0] * frames, 0.0
+    for sc in span:
+        one = envelope(Path(sc["audio"]) if sc.get("audio") else None, fps, frames, at + float(sc.get("voice_start") or 0))
+        out = [max(x, y) for x, y in zip(out, one)]
+        at += float(sc.get("dur") or 0)
+    return out
+
+
 def mouth_track(env: list[float]) -> list[int]:
     """0 shut, 1 open, 2 wide: from the loudness, each shape held two frames at least (no flicker)."""
     out, cur, held = [], 0, 9
@@ -207,7 +218,7 @@ def side_for(graphic: dict | None, width: int, height: int) -> str:
 
 
 def dress(clip: Path, sc: dict, idx: int, first: bool, parts: dict[str, str], width: int, height: int, fps: int, n: int,
-          log=print, side: str = "r") -> bool:
+          log=print, side: str = "r", span: list[dict] | None = None) -> bool:
     """Lay the puppet over a scene's finished clip of `n` frames (in place). False when he could not be drawn: the clip
     is kept as it was."""
     from . import render as _render
@@ -217,8 +228,8 @@ def dress(clip: Path, sc: dict, idx: int, first: bool, parts: dict[str, str], wi
     work = clip.with_suffix(".puppet")
     try:
         rig = Rig(parts, round(height * HEIGHT))
-        env = envelope(Path(sc["audio"]) if sc.get("audio") else None, fps, n, float(sc.get("voice_start") or 0))
-        pose = pose_for(sc.get("narration") or "", idx, first)
+        env = envelope_of(span, fps, n) if span else envelope(Path(sc["audio"]) if sc.get("audio") else None, fps, n, float(sc.get("voice_start") or 0))
+        pose = pose_for((span[0] if span else sc).get("narration") or "", idx, first)
         if side == "l":   # at the left he points the other way, into the picture
             pose = {"point_l": "point_r", "point_r": "point_l"}.get(pose, pose)
         cw, ch = frames(rig, pose, env, fps, first, idx, work)

@@ -501,7 +501,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
         if mjobs:
             layers_of = motion.make(mjobs, project / "motion", width, height, fx.get("language") or "en", log)
 
-    def _make_clip(i: int, sc: dict, out: Path, frames: int, gi: int | None = None) -> None:
+    def _make_clip(i: int, sc: dict, out: Path, frames: int, gi: int | None = None, span: list[dict] | None = None) -> None:
         if sc.get("clip"):
             ai_clip(Path(sc["clip"]), out, frames, width, height, fps)
             return
@@ -516,9 +516,9 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
                 side = puppet.side_for(sc["graphic"], width, height)
             if motion.render_full_scene(sc["graphic"], project / "motion" / f"g{i if gi is None else gi:03d}", width, height, fps, frames,
                                         fx.get("language") or "en", out, log=log, room=host and side == "r"):
-                if host:
+                if host:   # (a shot read over several lines: his beak follows each of their voices)
                     puppet.dress(out, sc, i, not (i and scenes[i - 1].get("puppet")), fx["puppet_files"], width, height, fps, frames,
-                                 log=log, side=side)
+                                 log=log, side=side, span=span)
                 return
         ov = None
         layers = list(layers_of.get(i) or [])
@@ -581,7 +581,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
             last, show = shots[i]
             span = sum(scenes[k]["dur"] for k in range(i, last + 1))
             src = scenes[show]
-            vis = {**sc, **{k: src.get(k) for k in ("image", "graphic", "motion", "tension", "image_b", "clip", "route")}}
+            vis = {**sc, **{k: src.get(k) for k in ("image", "graphic", "motion", "tension", "image_b", "clip", "route", "puppet")}}
             out = clips_dir / f"{i:03d}.mp4"
             frames = int(round((span + fade) * fps))
             key = clip_key(i, vis, frames, f"shot{show}+" + ",".join(ly["kind"] for ly in layers_of.get(i) or []))
@@ -589,7 +589,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
                 reused += 1
             else:
                 out.with_suffix(".key").unlink(missing_ok=True)
-                _make_clip(i, vis, out, frames, gi=show)
+                _make_clip(i, vis, out, frames, gi=show, span=scenes[i:last + 1])
                 _keep(out, key)
             clips.append((f"clips/{out.name}", span, style[i % len(style)] if style else "fade"))
             tick(0.6 * (last + 1) / len(scenes))
