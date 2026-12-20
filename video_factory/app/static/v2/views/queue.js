@@ -16,7 +16,7 @@ function cardHtml(v) {
       <span class="tiny">#${v.id} · ${esc(ch?.name || "")}</span>
       <span class="badge ${fw ? "primary" : stCls}">${fw ? `Flow ${fw.done ?? 0}/${fw.total ?? 0}` : esc(stLbl)}</span>
     </div>
-    <div class="k-title">${esc(v.title || v.topic || "Chưa đặt tiêu đề")}</div>
+    <div class="k-title"><span style="opacity:.6">#${v.id}</span> ${esc(v.title || v.topic || "Chưa đặt tiêu đề")}</div>
     ${isRun ? `<div><div class="tiny" style="margin-bottom:4px">${esc(v.step || STAGE_LABELS[v.stage] || "Đang xử lý…")} (${pct}%)</div><div class="prog"><i style="width:${pct}%"></i></div></div>` : ""}
     ${isErr && v.error ? `<div class="tiny" style="color:var(--danger);word-break:break-word">${esc(String(v.error).slice(0, 120))}</div>` : ""}
     ${v.publish_at && v.status === "scheduled" ? `<div class="tiny">🕒 Hẹn đăng: <b>${esc(String(v.publish_at).replace("T", " ").slice(0, 16))}</b></div>` : ""}
