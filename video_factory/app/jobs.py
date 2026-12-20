@@ -6288,6 +6288,11 @@ def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
         db.log(vid, f"Shorts: chưa ghim được bình luận ({str(e)[:160]}).")
 
 
+def _script(c: str) -> str:
+    o = ord(c)
+    return "hira" if 0x3040 <= o <= 0x309F else "kata" if 0x30A0 <= o <= 0x30FF else "latin" if c.isascii() else "kanji"
+
+
 def _cjk_lines(text: str, n: int) -> list[str]:
     """Japanese or Chinese text in n lines as even as can be: a number or a Latin word is never cut, a closing mark
     (、。？」) stays with what it closes, an opening one (「) with what it opens; a cut after a mark is preferred."""
@@ -6304,8 +6309,10 @@ def _cjk_lines(text: str, n: int) -> list[str]:
     for m in range(max(1, min(n, len(toks)) - 1), min(n, len(toks)) + 1):   # one line fewer when the marks give it
         for cuts in itertools.combinations(range(1, len(toks)), m - 1):
             parts = ["".join(toks[a:b]) for a, b in zip((0, *cuts), (*cuts, len(toks)))]
-            blind = sum(x[-1] not in "、。，！？」』）" for x in parts[:-1])   # a cut inside a phrase (a word may break)
-            sc = max(len(x) for x in parts) + 4 * blind
+            # a cut inside a phrase may break a word: cheaper where the script changes (kanji / kana / digits), where
+            # words mostly meet, than between two letters of one script
+            blind = sum(0 if x[-1] in "、。，！？」』）" else 1 if _script(x[-1]) != _script(y[0]) else 4 for x, y in zip(parts, parts[1:]))
+            sc = max(len(x) for x in parts) + 1.5 * blind
             if score is None or sc < score:
                 best, score = parts, sc
     return best
