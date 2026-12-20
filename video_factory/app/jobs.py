@@ -7054,6 +7054,8 @@ def _work_once() -> None:
         return
     if config.rented() and not pictures_only(v) and not _rent_ready(v):
         return
+    if _to_writer(v):
+        return   # its script is written beside; the line stays free for a video with machine work
     _off["took"] += 1
     # the video runs in its own thread: once past its GPU steps (gpu_done) the loop takes the next one meanwhile
     with _take_lock:   # the made-ahead thread may have taken it a moment ago: one video, one thread
@@ -7069,6 +7071,32 @@ def _work_once() -> None:
     started = threading.Event()
     threading.Thread(target=_run_job, args=(vid, v, started), daemon=True, name=f"video-{vid}").start()
     started.wait(timeout=10)
+
+
+def _to_writer(v: dict) -> bool:
+    """A video the queue takes that has no script yet is written by a script writer beside the line (as _writers_once
+    does), not on the line itself: writing is Claude's work, and the line must stay free for a video whose pictures,
+    render or thumbnail wait for a machine. Owner 2026-12-20: #137's re-render and thumbnail waited behind #141's
+    script on the line, the 4090 idle. False (the line takes it, as before) when writing ahead is off, the writers are
+    full, the AI is out, the GPU is rented (_rent_turn orders scripts there) or the channel has no script to write."""
+    vid = v["id"]
+    if config.get("write_ahead") is False or config.rented() or _ahead["until"] > time.time():
+        return False
+    if load_storyboard(vid) or vid in _writers or vid == _ahead["vid"]:
+        return False
+    if len(_writers) >= max(0, int(config.get("script_parallel") or 2)):
+        return False
+    ch = db.get_channel(v["channel_id"])
+    if not ch or ch["config"].get("content_type") in ("vietsub", "audiostory"):
+        return False
+    with _take_lock:
+        if (db.get_video(vid) or {}).get("status") != "queued" or vid == _worker["vid"]:
+            return False
+        _writers.add(vid)
+        db.update_video(vid, status="running", error="")
+    db.log(vid, "Viết kịch bản bên cạnh hàng đợi: máy vẫn rảnh cho video khác cần vẽ, dựng.")
+    threading.Thread(target=_ahead_job, args=(vid, True), daemon=True, name=f"script-{vid}").start()
+    return True
 
 
 def _batch_turn() -> bool:

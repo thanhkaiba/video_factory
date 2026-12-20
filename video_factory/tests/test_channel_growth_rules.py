@@ -79,3 +79,20 @@ def test_a_video_queued_without_a_topic_takes_the_directors_next_proposal(monkey
     jobs._director_pick({"config": {"content_type": "story"}}, 1, v, ["Die stumme Glocke"], lambda m: None)
     assert v["topic"] == "Landunter" == saved["topic"]
     assert "a storm tide is new" in v["notes"] and "not the church again" in v["notes"]
+
+
+def test_a_video_with_no_script_is_written_beside_the_line(monkeypatch):
+    from app import jobs
+    started, saved = [], {}
+    monkeypatch.setattr(jobs.config, "rented", lambda: False)
+    monkeypatch.setattr(jobs, "load_storyboard", lambda vid: None)
+    monkeypatch.setattr(jobs.db, "get_channel", lambda cid: {"config": {"content_type": "story"}})
+    monkeypatch.setattr(jobs.db, "get_video", lambda vid: {"status": "queued"})
+    monkeypatch.setattr(jobs.db, "update_video", lambda vid, **kw: saved.update(kw))
+    monkeypatch.setattr(jobs.db, "log", lambda *a, **k: None)
+    monkeypatch.setattr(jobs.threading, "Thread", lambda target, args, **k: type("T", (), {"start": lambda self: started.append(args)})())
+    monkeypatch.setattr(jobs, "_writers", set())
+    assert jobs._to_writer({"id": 141, "channel_id": 63, "meta": {}})
+    assert started == [(141, True)] and saved["status"] == "running" and 141 in jobs._writers
+    monkeypatch.setattr(jobs, "load_storyboard", lambda vid: {"scenes": []})   # machine work: the line takes it
+    assert not jobs._to_writer({"id": 137, "channel_id": 65, "meta": {}})
