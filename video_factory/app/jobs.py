@@ -3230,8 +3230,14 @@ def _ambience(proj: Path, text: str, name: str, log, api_ok: bool = False) -> Pa
                 sfx.keep(target, text, True, api)
         except Exception as e:
             log(f"Bỏ qua âm nền không gian ({text}): {e}")
-    if not target.exists() and not api:
+    # nothing fitted these words before: not searched and listened to again on every run of the video (#129,
+    # 2026-12-20: "wind moaning in a church tower" cost ~70 s on each of three re-runs and was dropped each time)
+    none = target.with_suffix(".none")
+    if not target.exists() and not api and not (none.exists() and none.read_text(encoding="utf-8", errors="replace") == text):
         sfx.find([{"want": text, "line": "", "seconds": 30.0, "ambience": True, "out": str(target)}], log)
+        if not target.exists():
+            target.parent.mkdir(exist_ok=True)
+            none.write_text(text, encoding="utf-8")
     return target if target.exists() else None
 
 
