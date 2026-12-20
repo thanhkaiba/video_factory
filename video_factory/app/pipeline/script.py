@@ -209,7 +209,7 @@ def pick_teaser(lines: list[dict], lo: float, hi: float, title: str = "", lang: 
         "- Prefer runs with feeling (tension, humour, something moving) and concrete pictures over summary or explanation.\n"
         f"Then write HOOK: the headline shown big over the whole clip and used as its title, in {lang or 'the language of the narration'}, "
         "at most 8 words, a curiosity gap about exactly what this clip shows (a number, a stake or a question works); "
-        "true to the clip, no spoiler, no clickbait it does not pay off, not the episode's title."
+        "true to the clip, no spoiler, no clickbait it does not pay off, not the episode's title." + NO_GORE
     )
     return _ask(system, f"Episode: {title}\n\nLines (index, time, narration):\n{rows}\n\nReturn the first and last index of the run, the hook, and in one short sentence why it works.",
                 TEASER_SCHEMA, max_tokens=1500)
@@ -229,6 +229,56 @@ REAL_PEOPLE_THUMB = (
     "nor of a stand-in for one (the accused, the victim, an investigator, a witness, an official): a made-up face is "
     "taken for the real person. Instead of a face, the focal point is a silhouette against light, a figure from behind, "
     "a face lost in deep shadow, hands, or the key object or place; the emotion comes from the light and the stake.")
+# owner 2026-12-20 ("triển hết" after the YouTube research): since July 2026 YouTube takes channels made of off-putting
+# or distressing content out of its Partner Program, AI or not - the packaging intrigues through the mystery instead
+NO_GORE = (" Never lean on gore: no blood, bodies, wounds, weapons in use or words of graphic violence in the title, "
+           "the thumbnail or a Short's headline; intrigue through the mystery instead (a question, a contradiction, a "
+           "missing detail, a stake). A real victim is named and shown with respect.")
+# Each new long video of a channel that asks for it (vary_structure) is told in another shape than its last ones:
+# YouTube's "inauthentic content" means the same template upload after upload (same structure, voice and pictures)
+STRUCTURES = {
+    "chronological": "Tell it in time order, from the first warning sign to the end, each chapter one step further.",
+    "from_the_end": "Open on the end (the verdict, the discovery, the arrest or the outcome), then go back and show how "
+                    "it came to that, the last chapter returning to the opening moment with all it now means.",
+    "witness": "Tell it through what one witness or person close to it saw and knew, step by step, the rest filled in "
+               "as they learned it.",
+    "clue": "Build it around one object, document or clue: open on it, come back to it in each chapter as its meaning "
+            "changes, close on what it finally proved.",
+    "investigation": "Follow the search for the truth: each chapter is one question that was asked and what was found.",
+    "two_timelines": "Cut between two times - the days before, and the search for answers after - until they meet in "
+                     "the last chapter.",
+}
+
+
+def _structures_file(cid) -> Path:
+    from .. import config
+
+    return config.DATA / "channels" / str(cid) / "structures.json"
+
+
+def next_structure(ch: dict) -> str:
+    """The shape the channel used longest ago (never used first), '' when the channel does not ask for it."""
+    if not (ch.get("config") or {}).get("vary_structure") or not ch.get("id"):
+        return ""
+    try:
+        used = [x for x in json.loads(_structures_file(ch["id"]).read_text(encoding="utf-8")) if x in STRUCTURES]
+    except (OSError, ValueError):
+        used = []
+    return min(STRUCTURES, key=lambda k: (used[::-1].index(k) * -1 if k in used else -10 ** 6, list(STRUCTURES).index(k)))
+
+
+def used_structure(ch: dict, key: str) -> None:
+    if key not in STRUCTURES or not ch.get("id"):
+        return
+    f = _structures_file(ch["id"])
+    try:
+        used = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        used = []
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(([x for x in used if x != key] + [key])[-len(STRUCTURES):]), encoding="utf-8")
+
+
 REAL_PEOPLE_REVIEW = (
     "- real people: this video tells real events. A picture showing the face of a real person, or of an invented "
     "stand-in for one (the minister, the official who announced, a company's head), is a fault: a made-up face is taken "
@@ -727,6 +777,11 @@ def generate(ch: dict, topic: str, notes: str, log=print, research_text: str = "
     units, seconds = _budget(cfg)
     system = _system(ch)
     brief = f"Topic: {topic}\n" + (f"Notes from the channel owner: {notes}\n" if notes else "") + _research_block(research_text)
+    shape = next_structure(ch) if cfg["format"] != "short" and cfg.get("content_type") not in STORY_KINDS else ""
+    if shape:   # (owner 2026-12-20: not the same template every upload)
+        brief += (f"\nSTRUCTURE OF THIS VIDEO (the channel's recent videos were told other ways): {STRUCTURES[shape]} "
+                  "The first thirty seconds still open on the most gripping question of the story, with no greeting and "
+                  "no channel introduction, and tell a new viewer who, when and where within them.\n")
 
     if cfg["format"] == "short" or seconds <= 180:
         kind = "vertical YouTube Short" if cfg["format"] == "short" else "short video"
@@ -805,6 +860,9 @@ def generate(ch: dict, topic: str, notes: str, log=print, research_text: str = "
             budget -= 1
         else:
             sc["video_prompt"] = ""
+    if shape:
+        sb["structure"] = shape
+        used_structure(ch, shape)
     return sb
 
 
@@ -2406,7 +2464,7 @@ def title_brief(cfg: dict) -> str:
     """The channel's title rules for whoever writes titles: the chosen style, then the owner's own rules."""
     own = str(cfg.get("title_rules") or "").strip()
     return (_TITLE_RULES[title_style(cfg)] + " No emoji, no hashtags, and never an episode number or the channel "
-            "name at the front (the app adds numbers itself where the channel wants them)."
+            "name at the front (the app adds numbers itself where the channel wants them)." + NO_GORE
             + (f" THE CHANNEL OWNER'S OWN TITLE RULES, which win over everything above: {own[:800]}" if own else ""))
 
 
@@ -3527,6 +3585,7 @@ def market(ch: dict, sb: dict, log=print) -> None:
     )
     if cfg.get("content_type") not in STORY_KINDS:
         system += REAL_PEOPLE_THUMB
+    system += NO_GORE
     cast_names = ", ".join(c["name"] for c in sb.get("cast") or [])
     prompt = (
         f"The writer's working title: {sb.get('title', '')}\nThe writer's thumbnail idea: {' / '.join(sb.get('thumbnail_lines') or [])}\n"
@@ -3759,7 +3818,7 @@ def thumbnail_concepts(ch: dict, sb: dict, recent: list[str] | None = None, log=
         f"`lines`: the thumbnail text in {lang['name']}, one or two lines, AT MOST FOUR WORDS IN ALL, different from the "
         "title (it adds to it, never repeats it); `highlight`: the one word or number that carries the payoff, taken "
         "from the lines. `cast`: the cast names shown (exactly as listed), empty when none. Order the three best first."
-        + (REAL_PEOPLE_THUMB if cfg.get("content_type") not in STORY_KINDS else ""),
+        + (REAL_PEOPLE_THUMB if cfg.get("content_type") not in STORY_KINDS else "") + NO_GORE,
         f"Title: {sb.get('title', '')}\nHook: {sb.get('hook_text', '')}\nSetting: {sb.get('setting', '')}\n"
         f"Look of the period: {sb.get('period_look', '')}\nCast:\n{looks or '(none)'}\n"
         + "".join(f"Side - {f['name']}: {f['look']}\n" for f in sb.get("factions") or [])

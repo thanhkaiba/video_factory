@@ -5743,6 +5743,8 @@ def publish(vid: int) -> None:
                     db.log(vid, f"Đã thêm vào danh sách phát: {vietsub.playlist_name(series)}")
                 except Exception as e:  # noqa: BLE001 - the episode is up; the playlist is said, not fatal
                     db.log(vid, f"Chưa thêm được vào danh sách phát ({str(e)[:160]}).")
+            elif v["meta"].get("pillar") and cfg.get("topics") and cfg.get("pillar_playlists", True):
+                pillar_playlist_add(ch, vid, yid, v["meta"]["pillar"])
             if to.get("facebook", cfg.get("fb_publish", True)) and fb_on:
                 publish_facebook(vid, publish_at)
             elif fb_on and to.get("facebook") is False:
@@ -6281,6 +6283,45 @@ def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
         teaser_comment(vid, log=lambda m: db.log(vid, m))
     except Exception as e:  # noqa: BLE001 - the Short is up; its pinned comment is a nicety
         db.log(vid, f"Shorts: chưa ghim được bình luận ({str(e)[:160]}).")
+
+
+def pillar_playlist_name(ch: dict, pillar: str) -> str:
+    """The playlist of a content pillar: a short name in the channel's language, chosen once per pillar and kept
+    (data/channels/<cid>/playlists.json). Owner 2026-12-20: series and playlists keep viewers watching one video after
+    another, which YouTube rewards; the hub used to file videos by pillar and nothing did since it was taken down."""
+    from .pipeline import script
+
+    f = config.DATA / "channels" / str(ch["id"]) / "playlists.json"
+    try:
+        names = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        names = {}
+    key = " ".join(str(pillar).split())[:300]
+    if names.get(key):
+        return names[key]
+    lang = languages.get(ch["config"].get("language") or "vi")["name"]
+    got = script._ask("You name YouTube playlists.",
+                      f"Channel: {ch['name']}\nContent pillar: {key}\nPlaylists already: {', '.join(names.values()) or '(none)'}\n\n"
+                      f"Name the playlist for the videos of this pillar, in {lang}: 2 to 5 words a viewer would click, "
+                      "plain and specific, different from the other playlists, no channel name, no emoji, no quotes.",
+                      {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"], "additionalProperties": False},
+                      max_tokens=300)
+    name = " ".join(str(got.get("name") or "").strip().strip('"\'').split())[:80]
+    if name:
+        names[key] = name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(names, ensure_ascii=False, indent=1), encoding="utf-8")
+    return name
+
+
+def pillar_playlist_add(ch: dict, vid: int, yid: str, pillar: str) -> None:
+    try:
+        name = pillar_playlist_name(ch, pillar)
+        if name:
+            youtube.add_to_named_playlist(ch["id"], yid, name)
+            db.log(vid, f"Đã thêm vào danh sách phát: {name}")
+    except Exception as e:  # noqa: BLE001 - the video is up; the playlist is said, not fatal
+        db.log(vid, f"Chưa thêm được vào danh sách phát ({str(e)[:160]}).")
 
 
 def _drop_old_uploads(vid: int, new_youtube_id: str) -> None:
