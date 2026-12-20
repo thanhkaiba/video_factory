@@ -467,6 +467,42 @@ def written_in_full(prompt: str) -> bool:
     return len(images.positive(prompt or "").split()) >= OWN_WORDS
 
 
+def _graphic_key(graphic: dict) -> str:
+    """What a map or chart still is drawn from: its spec and the drawing code (motion.code_rev)."""
+    import hashlib
+
+    from .pipeline import motion
+
+    return hashlib.sha256((json.dumps(graphic, sort_keys=True, ensure_ascii=False) + motion.code_rev()).encode()).hexdigest()[:16]
+
+
+def stale_graphics(vid: int, scenes: list[dict], log) -> list[int]:
+    """The map and chart stills drawn by older code or from an older spec, set aside so they are drawn again (#133,
+    2026-12-20: the map framing was fixed, but the stills drawn the day before went into the new video unchanged).
+    A still with no key yet (drawn before keys existed) takes the current key: nothing is redrawn for it."""
+    out = []
+    for i, sc in enumerate(scenes):
+        if not sc.get("graphic"):
+            continue
+        png = scene_files(vid, i)[1]
+        if not png.exists():
+            continue
+        kf = png.with_suffix(".gkey")
+        key = _graphic_key(sc["graphic"])
+        old = kf.read_text(encoding="ascii").strip() if kf.exists() else ""
+        if not old:
+            kf.write_text(key, encoding="ascii")
+        elif old != key:
+            aside = png.parent / "_stale_graphics"
+            aside.mkdir(exist_ok=True)
+            png.replace(aside / png.name)
+            kf.unlink(missing_ok=True)
+            out.append(i)
+    if out:
+        log(f"Bản đồ/biểu đồ: {len(out)} ảnh vẽ bằng mã cũ, vẽ lại: cảnh {', '.join(str(i + 1) for i in out[:20])}.")
+    return out
+
+
 def graphics_here(vid: int, scenes: list[dict], idx: list[int], w: int, h: int, lang: str, log) -> None:
     """The maps and charts of these scenes drawn by code on this machine: the maps in a few renders (geomap.py), the
     rest one by one. A failure leaves the scene without its picture (it is said, never raised: the GPU's part goes on)."""
@@ -486,6 +522,9 @@ def graphics_here(vid: int, scenes: list[dict], idx: list[int], w: int, h: int, 
         for i in idx:
             if not scene_files(vid, i)[1].exists():
                 motion.render_still_preview(scenes[i]["graphic"], scene_files(vid, i)[1], w, h, lang, log)
+        for i in idx:
+            if scene_files(vid, i)[1].exists():
+                scene_files(vid, i)[1].with_suffix(".gkey").write_text(_graphic_key(scenes[i]["graphic"]), encoding="ascii")
         if idx:
             log(f"Bản đồ/biểu đồ: dựng xong {sum(scene_files(vid, i)[1].exists() for i in idx)}/{len(idx)} trên máy này.")
     except Exception as e:  # noqa: BLE001
@@ -4539,6 +4578,8 @@ def _run_pipeline(vid: int) -> None:
                    log, check_cancel=lambda: _check(vid), save=lambda: save_storyboard(vid, sb))
     # the maps and charts are drawn by code on this machine WHILE the GPU draws the pictures, never before them: a rented
     # card waited 5-10 minutes for 94 maps drawn one by one (2026-12-19)
+    if cfg.get("explainer_graphics"):
+        stale_graphics(vid, scenes, log)
     gfx = [i for i, sc in enumerate(scenes) if sc.get("graphic") and not scene_files(vid, i)[1].exists()] if cfg.get("explainer_graphics") else []
     gfx_run = threading.Thread(target=graphics_here, args=(vid, scenes, gfx, w, h, cfg.get("language") or "en", log), daemon=True,
                                name=f"graphics-{vid}") if gfx else None
@@ -6996,6 +7037,7 @@ def _pic_prep(vid: int, log) -> None:
                 from .pipeline import motion
 
                 w, h = images.size_for(cfg["format"])
+                stale_graphics(vid, scenes, log)
                 todo = [i for i, sc in enumerate(scenes) if sc.get("graphic") and not scene_files(vid, i)[1].exists()]
                 if todo:
                     log(f"Lô ảnh: dựng {len(todo)} bản đồ/biểu đồ trên máy này trước khi thuê GPU.")
