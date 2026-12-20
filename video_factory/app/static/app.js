@@ -2171,12 +2171,14 @@ async function renderOutro(el, ch) {
       <div class="card"><div class="head"><h2>2. Đoạn kết (clip + giọng đọc)</h2>${verdict(end)}</div>${vid("outro.mp4")}${o.files["outro_wide.mp4"] ? `<p class="muted" style="margin:8px 0 4px">Bản ngang (cuối video dài):</p>${vid("outro_wide.mp4")}` : ""}
         ${end.error ? note(esc(end.error), "warn") : ""}
         <div class="row" style="margin-top:10px">${o.files["outro.mp4"] ? '<button class="btn primary fit" data-ok="outro">Duyệt đoạn kết</button><button class="btn fit" data-no="outro">Không duyệt</button>' : ""}
-          <button class="btn fit" id="oc-build" ${o.busy || !o.files["clip.mp4"] ? "disabled" : ""}>Dựng lại đoạn kết</button></div></div></div>`;
+          <button class="btn fit" id="oc-build" ${o.busy || !o.files["clip.mp4"] ? "disabled" : ""}>Dựng lại đoạn kết</button>
+          <button class="btn fit" id="oc-logo" ${o.busy ? "disabled" : ""} title="Logo và tên kênh hiện ra trên nền mờ, kèm nhạc (kênh có nhân vật dẫn: nhân vật cảm ơn người xem). Không tốn GPU hay credit.">Dựng đoạn kết logo</button></div></div></div>`;
   const go = (what, body) => act(async () => { await api(`/api/channels/${ch.id}/outro/${what}`, "POST", body); renderOutro(el, ch); });
   $("#oc-on").onchange = (e) => go("switch", { on: e.target.checked });
   $("#oc-line-save").onclick = () => go("line", { text: $("#oc-line").value });
   $("#oc-clip").onclick = async () => { if (await sure(`Google Flow sẽ làm một clip ${o.secs} giây, tốn khoảng ${o.credits} credit (tối đa ${Math.ceil(o.credits * 1.2)}). Làm không?`, "Làm clip")) go("clip"); };
   $("#oc-build").onclick = () => go("build");
+  $("#oc-logo").onclick = () => go("logo");
   el.querySelectorAll("[data-ok]").forEach((b) => { b.onclick = () => go("ok", { step: b.dataset.ok, ok: true }); });
   el.querySelectorAll("[data-no]").forEach((b) => { b.onclick = () => go("ok", { step: b.dataset.no, ok: false }); });
   if (o.busy) setTimeout(() => { if (route.page === "channel" && route.sub === "outro" && route.cid === ch.id) renderOutro(el, ch); }, 5000);

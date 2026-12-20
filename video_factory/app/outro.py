@@ -171,10 +171,14 @@ def _voice_cfg(cfg: dict) -> dict:
 
 
 def speak(cid: int, out: Path) -> Path:
+    return speak_text(cid, line(cid), out)
+
+
+def speak_text(cid: int, text: str, out: Path) -> Path:
     from .pipeline import tts
 
     cfg = db.get_channel(cid)["config"]
-    tts.synthesize([(line(cid), out)], _voice_cfg(cfg))
+    tts.synthesize([(text, out)], _voice_cfg(cfg))
     return out
 
 
@@ -484,7 +488,10 @@ def start(cid: int, what: str) -> None:
 
     if _busy.get(cid):
         raise RuntimeError(f"Đang {_busy[cid]}, đợi xong đã.")
-    fn, label = {"clip": (make_clip, "làm clip trên Google Flow"), "build": (build, "dựng đoạn kết")}[what]
+    from . import brand_end
+
+    fn, label = {"clip": (make_clip, "làm clip trên Google Flow"), "build": (build, "dựng đoạn kết"),
+                 "logo": (brand_end.make, "dựng đoạn kết logo")}[what]
     _busy[cid] = label
 
     def go():

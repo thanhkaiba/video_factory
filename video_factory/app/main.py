@@ -3498,7 +3498,7 @@ def outro_act(cid: int, what: str, body: dict | None = None):
     from . import outro
     body = body or {}
     try:
-        if what in ("clip", "build"):
+        if what in ("clip", "build", "logo"):   # logo: the logo ending (app/brand_end.py)
             outro.start(cid, what)
         elif what == "ok" and body.get("step") in ("clip", "outro"):
             outro.mark(cid, body["step"], ok=bool(body.get("ok")))
