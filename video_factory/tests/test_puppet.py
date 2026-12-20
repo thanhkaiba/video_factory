@@ -57,3 +57,11 @@ def test_a_shot_over_several_lines_follows_each_voice(tmp_path, monkeypatch):
     monkeypatch.setattr(puppet, "envelope", lambda audio, fps, n, lead=0.0: calls.append(round(lead, 2)) or [0.0] * n)
     puppet.envelope_of([{"audio": "a.wav", "dur": 3.0, "voice_start": 0.3}, {"audio": "b.wav", "dur": 2.0, "voice_start": 0.3}], 30, 150)
     assert calls == [0.3, 3.3]
+
+
+def test_no_vignette_darkens_the_host():
+    """#138 (owner 2026-12-20): the cinematic look's vignette darkened the penguin in his corner."""
+    import inspect
+    from app.pipeline import render
+    src = inspect.getsource(render)
+    assert 'not f.startswith("vignette")' in src and "vignette" in render.LOOKS["cinematic"]

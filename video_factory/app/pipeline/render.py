@@ -428,7 +428,8 @@ def video_key(project: Path, scenes: list[dict], width: int, height: int, subs: 
                 _stamp(music) if music else None, subs, _sig(subs_text),
                 {k: fx.get(k) for k in ("transition", "look", "motion_strength", "voice_master", "parallax", "language", "motion_graphics", "music_db")},
                 _stamp(fx.get("watermark")) if fx.get("watermark") else None, width, height, fps, fade, config.get("crossfade"), encoder(),
-                *([_gfx_rev()] if any(sc.get("graphic") or sc.get("cards") or sc.get("mark") for sc in scenes) else []))
+                *([_gfx_rev()] if any(sc.get("graphic") or sc.get("cards") or sc.get("mark") for sc in scenes) else []),
+                *(["host, no vignette"] if fx.get("puppet_files") else []))
 
 
 def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: bool, music: Path | None, log=print, tick=lambda f: None, fx: dict | None = None) -> Path:
@@ -667,7 +668,10 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
         mix_audio(project, music, total, master=(fx or {}).get("voice_master", True), music_db=float((fx or {}).get("music_db") or 0), holds=[(sc["start"], sc["start"] + sc["dur"]) for sc in scenes if sc.get("music_hold")])
     tick(0.75)
 
-    vf = ",".join(f for f in (LOOKS.get(fx.get("look") or ""), "ass=subs.ass:fontsdir=../../fonts" if subs else "") if f) or "null"
+    look = LOOKS.get(fx.get("look") or "") or ""
+    if fx.get("puppet_files"):   # the host stands in a corner: a vignette darkened him (#138, owner 2026-12-20)
+        look = ",".join(f for f in look.split(",") if f and not f.startswith("vignette"))
+    vf = ",".join(f for f in (look, "ass=subs.ass:fontsdir=../../fonts" if subs else "") if f) or "null"
     mark = Path(fx.get("watermark") or "") if fx.get("watermark") else None
     if mark and mark.is_file():
         # the channel's badge in the bottom-right corner (brand.py): top-left it covered the start of the date and
