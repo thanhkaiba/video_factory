@@ -89,6 +89,7 @@ _worker = {"ident": 0, "vid": 0}  # the video in its GPU steps (script to music)
 # Videos past their GPU steps (rendering, checking, handing over to the upload): {video id: thread}. The next video starts
 # its GPU steps meanwhile; at most one render at a time, and at most two videos at once.
 _tails: dict[int, int] = {}
+_on_peer: set[int] = set()   # tails whose render runs on another of the owner's machines (peerrender): this one is free
 _render_lock = threading.Lock()
 
 
@@ -5149,6 +5150,8 @@ def _run_pipeline(vid: int) -> None:
         if on_peer:   # another of the owner's machines renders it (app/peerrender.py); this one's render lock is not held
             from . import peerrender
 
+            _on_peer.add(vid)
+            _wake.set()
             try:
                 peerrender.render_remote(on_peer, proj, timeline, w, h, subs_on, track, rcfg, log, render_tick)
             except (Cancelled, KeyboardInterrupt):
@@ -5157,6 +5160,8 @@ def _run_pipeline(vid: int) -> None:
                 log(f"Dựng hộ trên máy {on_peer} không được ({str(e)[:300]}): dựng trên máy này.")
                 (proj / "final.mp4").unlink(missing_ok=True)
                 on_peer = ""
+            finally:   # back here (its check, or its render here): it holds a place in the queue again
+                _on_peer.discard(vid)
         with _render_lock:
             _check(vid)
             if not on_peer:
@@ -6718,7 +6723,8 @@ def _work_once() -> None:
     if _batch_turn():   # a picture batch draws its videos side by side, taking the machine in turns
         return
     # a video still in its GPU steps, or two at once already (one finishing its render, one waiting for the render): wait
-    if _worker["vid"] or len([x for x in _tails if not picbatch.drawing_now(x)]) >= 2:
+    # (a render on another machine holds nothing here: 2026-12-20 JP's pictures waited behind two 4090 renders)
+    if _worker["vid"] or len([x for x in _tails if not picbatch.drawing_now(x) and x not in _on_peer]) >= 2:
         _wake.wait(timeout=3)
         _wake.clear()
         return
