@@ -287,7 +287,18 @@ CSS = """
 .flat, .globe, .over { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .coast { fill: none; stroke: rgba(140,205,255,.55); stroke-width: calc(var(--u) * 1.6); filter: url(#glow); }
 .border { fill: none; stroke: rgba(255,255,255,.22); stroke-width: calc(var(--u) * 1); stroke-dasharray: calc(var(--u) * 4) calc(var(--u) * 3); }
-.hotland { fill: rgba(230,57,70,.14); stroke: rgba(255,120,120,.6); stroke-width: calc(var(--u) * 1.4); }
+.hotland { fill: rgba(230,57,70,.22); stroke: rgba(255,120,120,.75); stroke-width: calc(var(--u) * 1.8); opacity: 0; }
+.leads { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.lead { stroke: rgba(255,255,255,.7); stroke-width: calc(var(--u) * 2); opacity: 0; }
+.lead.hot { stroke: #ff4d5a; }
+.note { position: absolute; padding: calc(var(--u) * 8) calc(var(--u) * 20); border-radius: calc(var(--u) * 40); background: #ffd23f; color: #0a1424;
+  font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 34); white-space: nowrap; transform: scale(0);
+  box-shadow: 0 calc(var(--u) * 8) calc(var(--u) * 22) rgba(0,0,0,.5); }
+.dg { display: inline-block; height: 1.12em; line-height: 1.12em; overflow: hidden; vertical-align: bottom; }
+.strip { display: flex; flex-direction: column; }
+.strip span { display: block; height: 1.12em; line-height: 1.12em; text-align: center; }
+.odo { display: inline-flex; align-items: flex-end; white-space: nowrap; line-height: 1.12em; }
+.odo .ch { display: inline-block; height: 1.12em; line-height: 1.12em; }
 .rglow { fill: none; stroke: rgba(255,210,63,.45); stroke-width: calc(var(--u) * 16); stroke-linecap: round; stroke-linejoin: round; filter: url(#blur); }
 .rline { fill: none; stroke: #ff4d5a; stroke-width: calc(var(--u) * 6); stroke-linecap: round; stroke-linejoin: round; }
 .rflow { fill: none; stroke: #ffe08a; stroke-width: calc(var(--u) * 3.2); stroke-linecap: round; opacity: 0; }
@@ -353,11 +364,15 @@ function card(k, d, start, secs, still) {
   const taken = [[W * 0.03, H * 0.03, W * 0.66, H * 0.2], [W * 0.08, H * 0.8, W * 0.92, H]];
   // the camera pushes in to 1.07 about the centre: a label must stay inside the frame at the end of the push too
   // (ミナ・アル・ファハル ran off the right edge), so it is kept inside the box that grows to the frame's edge
-  const ZM = 1.08, X0 = W / 2 - (W / 2 - 12 * U) / ZM, X1 = W / 2 + (W / 2 - 12 * U) / ZM,
-        Y0 = H / 2 - (H / 2 - 12 * U) / ZM, Y1 = H / 2 + (H / 2 - 12 * U) / ZM;
+  // (2026-12-21) the push leans toward the bottleneck (the first hot stop), not the middle of the frame
   const pts = d.stops.map(s => flat([s.lon, s.lat]));
+  const hi = d.stops.findIndex(s => s.hot), PUSH = hi >= 0 ? 1.1 : 1.07;
+  const OX = hi >= 0 ? Math.max(W * 0.3, Math.min(W * 0.7, pts[hi][0])) : W / 2, OY = hi >= 0 ? Math.max(H * 0.3, Math.min(H * 0.7, pts[hi][1])) : H / 2;
+  q(".cam").style.transformOrigin = OX + "px " + OY + "px";
+  const ZM = PUSH + 0.01, X0 = OX - (OX - 12 * U) / ZM, X1 = OX + (W - 12 * U - OX) / ZM,
+        Y0 = OY - (OY - 12 * U) / ZM, Y1 = OY + (H - 12 * U - OY) / ZM;
   pts.forEach(([x, y]) => taken.push([x - 16 * U, y - 16 * U, x + 16 * U, y + 16 * U]));
-  const hit = (a) => taken.some(b => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]);
+  const over = (r) => taken.reduce((n, b) => n + Math.max(0, Math.min(r[2], b[2]) - Math.max(r[0], b[0])) * Math.max(0, Math.min(r[3], b[3]) - Math.max(r[1], b[1])), 0);
   d.stops.forEach((s, i) => {
     const [x, y] = pts[i];
     const dot = q(".stop.s" + i); dot.style.left = x + "px"; dot.style.top = y + "px";
@@ -371,7 +386,6 @@ function card(k, d, start, secs, still) {
                    [x + 18 * U, y + 18 * U], [x - tw - 18 * U, y - th - 18 * U], [x - tw / 2, y + 70 * U], [x - tw / 2, y - 70 * U - th]];
     // the first place that covers nothing; when every place covers something, the one that covers least (two stops
     // side by side: one label no longer hides the other whole)
-    const over = (r) => taken.reduce((n, b) => n + Math.max(0, Math.min(r[2], b[2]) - Math.max(r[0], b[0])) * Math.max(0, Math.min(r[3], b[3]) - Math.max(r[1], b[1])), 0);
     let at = null, best = 1e18;
     for (const t of tries.concat([[x - tw / 2, y + 120 * U], [x - tw / 2, y - 120 * U - th], [x + 60 * U, y + 50 * U], [x - tw - 60 * U, y + 50 * U]])) {
       const a = [Math.max(X0, Math.min(X1 - tw, t[0])), Math.max(Y0, Math.min(Y1 - th, t[1]))];
@@ -382,7 +396,33 @@ function card(k, d, start, secs, still) {
     at = [Math.max(X0, Math.min(X1 - tw, at[0])), Math.max(Y0, Math.min(Y1 - th, at[1]))];
     taken.push([at[0], at[1], at[0] + tw, at[1] + th]);
     lb.style.left = at[0] + "px"; lb.style.top = at[1] + "px";
+    // a label set away from its dot gets a line to it (a callout), so it is never read as another place's name
+    const nx = Math.max(at[0], Math.min(at[0] + tw, x)), ny = Math.max(at[1], Math.min(at[1] + th, y));
+    const ld = q(".lead.s" + i);
+    if (ld && Math.hypot(nx - x, ny - y) > 34 * U) {
+      const k = 14 * U / Math.hypot(nx - x, ny - y);
+      ld.setAttribute("x1", x + (nx - x) * k); ld.setAttribute("y1", y + (ny - y) * k); ld.setAttribute("x2", nx); ld.setAttribute("y2", ny);
+    } else if (ld) ld.remove();
   });
+  // the route's note (a distance, the days at sea) at the middle of the longest lane, where it covers least
+  const nt = q(".note");
+  let longest = 0;
+  lens.forEach((L, j) => { if (L > lens[longest]) longest = j; });
+  if (nt && lines.length) {
+    const mid = lines[longest].getPointAtLength(lens[longest] / 2);
+    // (measured from the note itself: the odometer's strips hold every digit twice, its text is ten times longer)
+    const cjk = /[　-鿿]/.test(d.note);
+    const nw = Math.max(nt.offsetWidth || 0, 34 * U * (cjk ? 0.8 : 0.62) * d.note.length + 40 * U), nh = Math.max(nt.offsetHeight || 0, 56 * U);
+    let at = null, best = 1e18;
+    for (const t of [[mid.x - nw / 2, mid.y - nh - 26 * U], [mid.x - nw / 2, mid.y + 26 * U], [mid.x + 26 * U, mid.y - nh / 2], [mid.x - nw - 26 * U, mid.y - nh / 2],
+                     [mid.x - nw / 2, mid.y - nh - 80 * U], [mid.x - nw / 2, mid.y + 80 * U]]) {
+      const a = [Math.max(X0, Math.min(X1 - nw, t[0])), Math.max(Y0, Math.min(Y1 - nh, t[1]))];
+      const o = over([a[0], a[1], a[0] + nw, a[1] + nh]);
+      if (o < best) { best = o; at = a; }
+      if (o === 0) break;
+    }
+    nt.style.left = at[0] + "px"; nt.style.top = at[1] + "px"; nt.style.transformOrigin = (mid.x - at[0]) + "px " + (mid.y - at[1]) + "px";
+  }
   const ships = qa(".ship");
   function sail(t) {   // t: seconds since the ships set out
     ships.forEach((sh, j) => {
@@ -397,7 +437,8 @@ function card(k, d, start, secs, still) {
   }
   if (still) {
     q(".cam").style.opacity = 1; q(".hdr").style.opacity = 1; q(".globe").style.opacity = 0;
-    qa(".stop").forEach(e => e.style.transform = "scale(1)"); qa(".lbl").forEach(e => e.style.opacity = 1);
+    qa(".stop").forEach(e => e.style.transform = "scale(1)"); qa(".lbl, .lead, .hotland").forEach(e => e.style.opacity = 1);
+    if (nt) { nt.style.transform = "scale(1)"; nt.querySelectorAll(".strip").forEach(s => s.style.transform = "translateY(" + (-5 * +s.dataset.i) + "%)"); }
     qa(".ring").forEach(e => e.style.opacity = 0.5);
     fls.forEach(fl => { fl.style.opacity = 0.9; fl.style.strokeDashoffset = 0; }); sail(2.3);
     return;
@@ -420,7 +461,10 @@ function card(k, d, start, secs, still) {
   tl.to(proxy, {g: 1, duration: 2.5, ease: "power2.inOut", onUpdate: globe}, start);
   tl.to(gs, {opacity: 0, duration: 0.7, ease: "power1.in"}, start + 2.1);
   tl.to(q(".cam"), {opacity: 1, duration: 0.7, ease: "power1.out"}, start + 2.1);
-  tl.fromTo(q(".cam"), {scale: 1}, {scale: 1.07, duration: secs - 2.2, ease: "none"}, start + 2.2);
+  tl.fromTo(q(".cam"), {scale: 1}, {scale: PUSH, duration: secs - 2.2, ease: "power1.inOut"}, start + 2.2);
+  // the countries the story is about light up as the globe lands, and pulse once
+  tl.to(q(".hotland"), {opacity: 1, duration: 0.6, ease: "power1.out"}, start + 2.5);
+  tl.to(q(".hotland"), {opacity: 0.55, duration: 0.5, ease: "sine.inOut", yoyo: true, repeat: 3}, start + 3.1);
   tl.to(q(".hdr"), {opacity: 1, duration: 0.5}, start + 0.35);
   // the lanes drawn in the order they come (a branch with its siblings), each stop when its lane reaches it
   const order = d.lane_at, span = 2.4, steps = Math.max(1, Math.max(...order) + 1), each = span / steps;
@@ -435,10 +479,15 @@ function card(k, d, start, secs, still) {
   d.stops.forEach((s, i) => {
     const at = shown[i] ?? (start + 2.6);
     tl.to(q(".stop.s" + i), {scale: 1, duration: 0.35, ease: "back.out(2)"}, at);
-    tl.to(q(".lbl.s" + i), {opacity: 1, duration: 0.35}, at + 0.1);
+    tl.to(qa(".lbl.s" + i + ", .lead.s" + i), {opacity: 1, duration: 0.35}, at + 0.1);
     const ring = q(".ring.s" + i);
     if (ring) tl.fromTo(ring, {scale: 0.6, opacity: 0.9}, {scale: 3, opacity: 0, duration: 1.1, repeat: Math.ceil((secs - (at - start)) / 1.1), ease: "power1.out"}, at);
   });
+  if (nt) {
+    const t1 = start + 2.6 + span + 0.15;
+    tl.to(nt, {scale: 1, duration: 0.5, ease: "back.out(2.4)"}, t1);
+    nt.querySelectorAll(".strip").forEach((s, n, all) => tl.fromTo(s, {yPercent: 0}, {yPercent: -5 * +s.dataset.i, duration: 1.2 + 0.1 * (all.length - n), ease: "power1.out"}, t1 + 0.1));
+  }
   fls.forEach(fl => {
     tl.to(fl, {opacity: 0.9, duration: 0.4}, start + 4.8);
     tl.fromTo(fl, {strokeDashoffset: 0}, {strokeDashoffset: -48 * U * 6, duration: secs - 4.8, ease: "none"}, start + 4.8);
@@ -451,6 +500,8 @@ function card(k, d, start, secs, still) {
 
 def _card_html(k: int, d: dict) -> str:
     stops = d["stops"]
+    leads = "".join(f'<line class="lead s{i}{" hot" if s.get("hot") else ""}"/>' for i, s in enumerate(stops))
+    note = f'<div class="note">{motion._odo(d["note"])}</div>' if d.get("note") else ""
     dots = "".join(f'<div class="stop s{i}{" hot" if s.get("hot") else ""}"></div>' + (f'<div class="ring s{i}"></div>' if s.get("hot") else "")
                    + f'<div class="lbl s{i}{" hot" if s.get("hot") else ""}">{motion._esc(s.get("name", ""))}</div>' for i, s in enumerate(stops))
     hdr = (f'<div class="hdr"><div class="bar"></div><div class="tbox"><div class="title">{motion._esc(d.get("title", ""))}</div>'
@@ -468,7 +519,7 @@ def _card_html(k: int, d: dict) -> str:
     return (f'<div class="stage"><div class="cam">'
             + f'<img class="relief" src="assets/relief_{k}.jpg" alt="">'
             + f'<div class="tint"></div><svg class="flat">{defs}<path class="hotland"/><path class="coast"/><path class="border"/>'
-            f'{lanes}{ships}</svg>{dots}</div>'
+            f'{lanes}{ships}</svg><svg class="leads">{leads}</svg>{dots}{note}</div>'
             f'<svg class="globe">{defs}<path class="atmo"/><path class="sphere"/><path class="grat"/><path class="gland"/></svg>'
             f'<div class="vig"></div>{hdr}{src}</div>')
 
@@ -549,7 +600,36 @@ def card_data(spec: dict, w: int, h: int, log=print) -> dict | None:
         while s["lon"] - box["clon"] < -180:
             s["lon"] += 360
     return {"title": str(spec.get("title") or ""), "subtitle": str(spec.get("subtitle") or ""), "source": str(spec.get("source") or ""),
-            "stops": stops, "legs": legs, "leg_stops": pairs, "lane_at": lane_at, "box": box, "hot_countries": [str(x) for x in spec.get("hot_countries") or []]}
+            "stops": stops, "legs": legs, "leg_stops": pairs, "lane_at": lane_at, "box": box, "hot_countries": country_names(spec.get("hot_countries") or []),
+            "note": " ".join(str(spec.get("note") or "").split())[:24]}
+
+
+ALIASES = {"usa": "United States of America", "us": "United States of America", "united states": "United States of America",
+           "america": "United States of America", "uk": "United Kingdom", "britain": "United Kingdom", "great britain": "United Kingdom",
+           "south korea": "South Korea", "korea": "South Korea", "north korea": "North Korea", "russia": "Russia",
+           "czech republic": "Czechia", "uae": "United Arab Emirates", "drc": "Dem. Rep. Congo", "congo": "Congo",
+           "ivory coast": "Côte d'Ivoire", "bosnia": "Bosnia and Herz.", "holland": "Netherlands", "the netherlands": "Netherlands"}
+
+
+def country_names(names: list) -> list[str]:
+    """The countries to light up, as the map file names them (world-atlas: 'United States of America', 'Dem. Rep.
+    Congo'): the director's plain English names matched without case, through a few common aliases; unknown ones dropped."""
+    known: dict[str, str] = {}
+    try:
+        topo = json.loads((_mods() / TOPO["countries-10m.json"]).read_text(encoding="utf-8"))
+        for g in topo["objects"]["countries"]["geometries"]:
+            nm = str((g.get("properties") or {}).get("name") or "")
+            if nm:
+                known[nm.lower()] = nm
+    except (OSError, ValueError, KeyError):
+        return [str(x) for x in names][:4]   # (no map file here: the page matches them itself)
+    out = []
+    for x in names:
+        k = " ".join(str(x or "").split()).lower()
+        nm = known.get(k) or known.get(ALIASES.get(k, "").lower())
+        if nm and nm not in out:
+            out.append(nm)
+    return out[:4]
 
 
 def _project(work: Path, lang: str) -> Path:

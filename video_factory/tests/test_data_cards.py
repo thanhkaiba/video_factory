@@ -94,3 +94,43 @@ class DrawTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MapTouchesTest(unittest.TestCase):
+    STOPS = [{"name": "A", "lat": 26.6, "lon": 50.2, "hot": False}, {"name": "B", "lat": 26.6, "lon": 56.3, "hot": True}]
+
+    def test_the_map_keeps_lit_countries_and_a_route_note_with_a_number(self):
+        c = script._clean_graphic({"kind": "map_route_full", "title": "T", "stops": self.STOPS, "countries": ["Iran", " "], "route_note": "約12,000km"})
+        self.assertEqual(c["hot_countries"], ["Iran"])
+        self.assertEqual(c["note"], "約12,000km")
+        c = script._clean_graphic({"kind": "map_route_full", "title": "T", "stops": self.STOPS, "countries": [], "route_note": "とても遠い"})
+        self.assertNotIn("note", c)
+        self.assertNotIn("hot_countries", c)
+
+    def test_the_route_note_is_translated(self):
+        c = {"kind": "map_route_full", "title": "T", "subtitle": "", "source": "", "stops": self.STOPS, "note": "20日"}
+        texts = script._extract_graphic_texts(c)
+        self.assertEqual(texts[-1], "20日")
+        self.assertEqual(script._apply_graphic_texts(c, texts[:-1] + ["20 Tage"])["note"], "20 Tage")
+
+    def test_country_names_match_the_atlas(self):
+        from unittest import mock
+
+        from app.pipeline import geomap
+
+        topo = '{"objects": {"countries": {"geometries": [{"properties": {"name": "United States of America"}}, {"properties": {"name": "Iran"}}]}}}'
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "world-atlas" / "countries-10m.json"
+            f.parent.mkdir()
+            f.write_text(topo, encoding="utf-8")
+            with mock.patch.object(geomap, "_mods", return_value=Path(d)):
+                self.assertEqual(geomap.country_names(["usa", "IRAN", "Narnia"]), ["United States of America", "Iran"])
+
+    def test_the_map_page_carries_the_note_and_callout_lines(self):
+        from app.pipeline import geomap
+
+        d = {"title": "T", "subtitle": "", "source": "", "stops": [{**s} for s in self.STOPS], "legs": [[[50.2, 26.6], [56.3, 26.6]]],
+             "leg_stops": [(0, 1)], "lane_at": [0], "box": {}, "hot_countries": [], "note": "20日"}
+        html = geomap._card_html(0, d)
+        self.assertIn('class="note"', html)
+        self.assertEqual(html.count('<line class="lead'), 2)

@@ -2708,6 +2708,8 @@ EXPLAINER_SCHEMA = {
                     "title": {"type": "string"},
                     "subtitle": {"type": "string"},
                     "source": {"type": "string"},
+                    "countries": {"type": "array", "items": {"type": "string"}},
+                    "route_note": {"type": "string"},
                     "stops": {
                         "type": "array",
                         "items": {
@@ -2760,7 +2762,7 @@ EXPLAINER_SCHEMA = {
                         "additionalProperties": False,
                     },
                 },
-                "required": ["i", "kind", "title", "subtitle", "source", "stops", "items", "steps", "left", "right"],
+                "required": ["i", "kind", "title", "subtitle", "source", "stops", "items", "steps", "left", "right", "countries", "route_note"],
                 "additionalProperties": False,
             },
         }
@@ -2796,6 +2798,12 @@ def _clean_graphic(g: dict) -> dict | None:
         extra = {"fan": bool(g["fan"])} if isinstance(g.get("fan"), bool) else {}   # one place the flow splits from (geomap)
         if g.get("land") is True or (isinstance(g.get("land"), list) and all(isinstance(x, int) for x in g["land"])):
             extra["land"] = g["land"]   # a pipeline: straight over land (geomap)
+        lit = [" ".join(str(c).split())[:40] for c in (g.get("countries") or g.get("hot_countries") or []) if str(c).strip()][:4]
+        if lit:
+            extra["hot_countries"] = lit   # lit up on the map (geomap matches them to the atlas's names)
+        note = " ".join(str(g.get("route_note") or g.get("note") or "").split())[:24]
+        if _num_in(note):
+            extra["note"] = note   # a distance or the days at sea, rolled in on the route
         return {**base, "stops": stops, **extra}
     if kind == "chart_bar":
         items = []
@@ -2903,7 +2911,10 @@ def explainer_pass(ch: dict, sb: dict, research_text: str = "", log=print) -> in
         "with a FULL-SCREEN animated graphic.\n"
         "Map and diagram types:\n"
         "- `map_route_full`: shipping lanes, chokepoints, cables, pipelines, trade routes across 2-5 REAL places in order "
-        "(real decimal `lat`, `lon`; set `hot=true` on the bottleneck/chokepoint). Leave `items`/`steps` empty and `left`/`right` empty.\n"
+        "(real decimal `lat`, `lon`; set `hot=true` on the bottleneck/chokepoint; the camera leans toward it). `countries`: "
+        "0-3 countries the line is about, in plain English ('Iran', 'Japan'), lit up on the map. `route_note`: the "
+        "route's distance or time when the narration or brief says it ('約12,000km', '20日'), else ''. Leave `items`/`steps` "
+        "empty and `left`/`right` empty.\n"
         "- `chart_bar`: 3-6 ranked bars comparing market shares, volumes, costs, distances or capacities mentioned in that scene "
         "(positive numeric `value`, concise `display` string like '90%' or '$14B', `highlight=true` on the key entry). "
         "NEVER invent numbers that contradict the narration or research brief.\n"
@@ -2954,10 +2965,11 @@ def explainer_pass(ch: dict, sb: dict, research_text: str = "", log=print) -> in
 MAP_PICTURE = re.compile(r"\bmaps?\b", re.I)
 MAPS_SCHEMA = {"type": "object", "properties": {"maps": {"type": "array", "items": {"type": "object", "properties": {
     "i": {"type": "integer"}, "title": {"type": "string"}, "subtitle": {"type": "string"}, "fan": {"type": "boolean"}, "land": {"type": "boolean"},
+    "countries": {"type": "array", "items": {"type": "string"}}, "route_note": {"type": "string"},
     "stops": {"type": "array", "items": {"type": "object", "properties": {
         "name": {"type": "string"}, "lat": {"type": "number"}, "lon": {"type": "number"}, "hot": {"type": "boolean"}},
         "required": ["name", "lat", "lon", "hot"], "additionalProperties": False}}},
-    "required": ["i", "title", "subtitle", "fan", "land", "stops"], "additionalProperties": False}}}, "required": ["maps"], "additionalProperties": False}
+    "required": ["i", "title", "subtitle", "fan", "land", "stops", "countries", "route_note"], "additionalProperties": False}}}, "required": ["maps"], "additionalProperties": False}
 
 
 def real_maps(ch: dict, sb: dict, log=print, skip=lambda i: False) -> int:
@@ -2976,7 +2988,9 @@ def real_maps(ch: dict, sb: dict, log=print, skip=lambda i: False) -> int:
               "ports, so the map frames it), `hot=true` on the chokepoint or the place the narration is about. `fan=true` when "
               "the flow splits from one place to several destinations (the stops: the way to that place, then each "
               "destination), false for one journey from stop to stop. `land=true` for a pipeline, road or rail line drawn "
-              "straight over land (false: ships, drawn along the real sea lanes). A short "
+              "straight over land (false: ships, drawn along the real sea lanes). `countries`: 0-3 countries the line is "
+              "about, in plain English, lit up on the map. `route_note`: the distance or time the narration gives for the "
+              "route ('約12,000km', '20日'), else ''. A short "
               f"title saying what the map shows and a short subtitle or '', every label in natural {lang_name}. Never "
               "invent places the narration and the picture do not name or imply.")
 
@@ -3098,6 +3112,8 @@ def _extract_graphic_texts(g: dict | None) -> list[str]:
     kind = g.get("kind")
     if kind == "map_route_full":
         out += [str(s.get("name") or "") for s in g.get("stops") or []]
+        if g.get("note"):
+            out.append(str(g["note"]))
     elif kind in ITEM_KINDS:
         for it in g.get("items") or []:
             out += [str(it.get("label") or ""), str(it.get("display") or "")]
@@ -3125,6 +3141,8 @@ def _apply_graphic_texts(g: dict | None, texts: list[str]) -> dict | None:
     if kind == "map_route_full":
         for s in res.get("stops") or []:
             s["name"] = next(it) or s["name"]
+        if res.get("note"):
+            res["note"] = next(it) or res["note"]
     elif kind in ITEM_KINDS:
         for item in res.get("items") or []:
             item["label"] = next(it) or item["label"]
