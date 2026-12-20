@@ -3306,7 +3306,10 @@ def yt_callback(state: str = "", code: str = "", error: str = ""):
 
 @app.post("/api/channels/{cid}/youtube/disconnect")
 def yt_disconnect(cid: int):
+    from . import ytprofile
+
     db.set_channel_token(cid, None)
+    ytprofile.forget(cid)   # the old channel's banner, picture and videos are no longer shown (owner, 2026-12-20)
     return {"ok": True}
 
 

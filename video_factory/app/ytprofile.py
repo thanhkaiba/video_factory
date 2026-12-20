@@ -164,8 +164,9 @@ def _owner_of(channel_id: str, cid: int) -> int:
     return 0
 
 
-def _forget(cid: int, other: int) -> None:
-    """This channel's copy of a YouTube channel now another's: its numbers and pictures set aside, not deleted."""
+def forget(cid: int) -> None:
+    """This channel's copy of a YouTube channel it no longer has (disconnected, or now another channel's): its numbers,
+    pictures and video list set aside, not deleted."""
     f = folder(cid)
     aside = f / "_youtube_moved"
     aside.mkdir(parents=True, exist_ok=True)
@@ -178,11 +179,17 @@ def refresh(cid: int) -> dict:
     """Read the channel again (API with its login, else its public page), keep the pictures, note today's first reading."""
     with _lock:
         d = load(cid)
-        fresh = None
+        fresh, failed = None, False
         try:
             fresh = _with_api(cid)
         except Exception as e:  # noqa: BLE001 - a login that stopped working: the public page still answers
             d["api_error"] = str(e)[:200]
+            failed = True
+        if fresh is None and not failed and d.get("how") == "api":
+            # the channel had a login and has none now (the owner disconnected it, 2026-12-20: "ngắt kết nối youtube
+            # rồi vẫn hiện ảnh bìa và ảnh đại diện kênh cũ"): the old channel's pictures, numbers and videos go
+            forget(cid)
+            raise ValueError("Chưa kết nối YouTube: kết nối ở trang kênh.")
         if fresh is None:
             ch = db.get_channel(cid) or {}
             channel_id = d.get("channel_id") or ch.get("yt_channel_id") or (ch.get("config") or {}).get("yt_public_id") or ""
@@ -190,7 +197,7 @@ def refresh(cid: int) -> dict:
                 raise ValueError("Chưa biết kênh YouTube của kênh này: kết nối YouTube ở trang kênh.")
             other = _owner_of(channel_id, cid)
             if other:   # that YouTube channel was connected to another of the app's channels: this one forgets it
-                _forget(cid, other)
+                forget(cid)
                 raise ValueError("Kênh YouTube cũ đã chuyển sang kênh khác trong app: kết nối YouTube mới ở trang kênh.")
             fresh = _public(channel_id)
             if not fresh["items"] and d.get("items"):
