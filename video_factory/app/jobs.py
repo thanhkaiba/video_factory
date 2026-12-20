@@ -4220,7 +4220,7 @@ def _run_pipeline(vid: int) -> None:
         db.update_video(vid, meta=meta_now)
     if asks_refs(cfg) and not meta_now.get("refs_done"):
         db.update_video(vid, status="refs", stage="", progress=0.3)
-        log("Giọng đọc xong. Chờ bạn thêm ảnh tham khảo (hoặc bấm tiếp tục) trước khi sinh ảnh.")
+        log("Chờ bạn thêm ảnh tham khảo (hoặc bấm tiếp tục) trước khi sinh ảnh.")   # (the voices may come after the pictures)
         db.notify(vid, "review", f"Cần ảnh tham khảo? {sb['title']}")
         return
     refs = ref_images(vid)
