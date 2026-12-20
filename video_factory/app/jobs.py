@@ -6378,7 +6378,7 @@ def set_short_cover(vid: int, cid: int, sid: str, t0: float, length: float, head
         out = project_dir(vid) / f"cover_{sid}.jpg"
         if not short_cover(vid, t0, length, headline, out):
             return
-        for _ in range(40):   # up to 20 minutes
+        for _ in range(60):   # processing (every 30 s), or YouTube's limit on thumbnails (429: every 30 min, a few hours)
             try:
                 st = youtube._service(cid).videos().list(part="status", id=sid).execute()["items"][0]["status"]
                 if st.get("uploadStatus") == "processed":
@@ -6388,6 +6388,10 @@ def set_short_cover(vid: int, cid: int, sid: str, t0: float, length: float, head
                 if st.get("uploadStatus") in ("failed", "rejected", "deleted"):
                     return
             except Exception as e:  # noqa: BLE001
+                if "429" in str(e) or "too many thumbnails" in str(e).lower():
+                    db.log(vid, f"YouTube tạm giới hạn đặt ảnh bìa: Short {sid} thử lại sau 30 phút.")
+                    time.sleep(1800)
+                    continue
                 db.log(vid, f"Chưa đặt được ảnh bìa cho Short {sid} ({str(e)[:160]}).")
                 return
             time.sleep(30)
