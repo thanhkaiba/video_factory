@@ -2440,7 +2440,8 @@ def _sheet_brief(what: str, intended: str, sb: dict) -> dict:
     granary yard), and every scene drawn from that picture then had it and was rejected for it."""
     bad = learn.avoids(sb, intended)   # (less what the place itself is described with)
     must = f" Every scene will copy this picture, so NOTHING of these may be anywhere in it, however small: {', '.join(bad)}." if bad else ""
-    return {"image_prompt": intended.rstrip(". ") + "." + must, "narration": f"Reference sheet: {what}"}
+    return {"image_prompt": intended.rstrip(". ") + "." + must, "narration": f"Reference sheet: {what}",
+            "real_events": bool(sb.get("_real_events")) and "thumbnail" in what}   # (a cast sheet shows its face)
 
 
 def _master_ok(path: Path, what: str, intended: str, sb: dict, log) -> bool:
@@ -2749,6 +2750,7 @@ def make_thumbnail_set(ch: dict, sb: dict, proj: Path, img_backend: str, log, re
     from PIL import Image
 
     cfg = ch["config"]
+    sb["_real_events"] = cfg.get("content_type") not in script.STORY_KINDS   # (its drafts' check: _sheet_brief)
     concepts = script.thumbnail_concepts(ch, sb, recent, log)
     if len(concepts) < 2:
         return False

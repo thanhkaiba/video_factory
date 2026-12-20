@@ -223,6 +223,12 @@ REAL_PEOPLE_PICTURES = (
     "a made-up face is taken by viewers for the real person. Show the place (the ministry building, the port, the "
     "plant), the object (the document, an empty podium with its microphones, the tanker), or hands without a face. "
     "Unnamed ordinary people in a crowd or at work, seen as a crowd, are fine.")
+# the thumbnail too (RO #139, 2026-12-20: "a face is always the focal point" gave the real killer staring into the camera)
+REAL_PEOPLE_THUMB = (
+    "\n\nREAL EVENTS, REAL PEOPLE: this video tells real events. The thumbnail never shows the face of a real person "
+    "nor of a stand-in for one (the accused, the victim, an investigator, a witness, an official): a made-up face is "
+    "taken for the real person. Instead of a face, the focal point is a silhouette against light, a figure from behind, "
+    "a face lost in deep shadow, hands, or the key object or place; the emotion comes from the light and the stake.")
 REAL_PEOPLE_REVIEW = (
     "- real people: this video tells real events. A picture showing the face of a real person, or of an invented "
     "stand-in for one (the minister, the official who announced, a company's head), is a fault: a made-up face is taken "
@@ -3519,6 +3525,8 @@ def market(ch: dict, sb: dict, log=print) -> None:
         + " `accent`: the colour of the highlighted word - the one that contrasts hardest with the picture you described."
         + (f" The channel keeps one recognisable thumbnail style: the text normally sits on the {cfg['thumb_layout']}; build the picture for that." if cfg.get("thumb_layout") in ("left", "right", "bottom") else "")
     )
+    if cfg.get("content_type") not in STORY_KINDS:
+        system += REAL_PEOPLE_THUMB
     cast_names = ", ".join(c["name"] for c in sb.get("cast") or [])
     prompt = (
         f"The writer's working title: {sb.get('title', '')}\nThe writer's thumbnail idea: {' / '.join(sb.get('thumbnail_lines') or [])}\n"
@@ -3750,7 +3758,8 @@ def thumbnail_concepts(ch: dict, sb: dict, recent: list[str] | None = None, log=
         "letters, captions or signs in it - with every person by their full look and every object by its period form. "
         f"`lines`: the thumbnail text in {lang['name']}, one or two lines, AT MOST FOUR WORDS IN ALL, different from the "
         "title (it adds to it, never repeats it); `highlight`: the one word or number that carries the payoff, taken "
-        "from the lines. `cast`: the cast names shown (exactly as listed), empty when none. Order the three best first.",
+        "from the lines. `cast`: the cast names shown (exactly as listed), empty when none. Order the three best first."
+        + (REAL_PEOPLE_THUMB if cfg.get("content_type") not in STORY_KINDS else ""),
         f"Title: {sb.get('title', '')}\nHook: {sb.get('hook_text', '')}\nSetting: {sb.get('setting', '')}\n"
         f"Look of the period: {sb.get('period_look', '')}\nCast:\n{looks or '(none)'}\n"
         + "".join(f"Side - {f['name']}: {f['look']}\n" for f in sb.get("factions") or [])

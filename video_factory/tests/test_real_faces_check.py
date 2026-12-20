@@ -23,3 +23,15 @@ def test_a_real_events_check_looks_for_faces(monkeypatch):
 
 def test_a_story_check_does_not(monkeypatch):
     assert "REAL EVENTS" not in _asked(monkeypatch, {"image_prompt": "a man", "narration": "n"})
+
+
+def test_a_real_events_thumbnail_shows_no_face(monkeypatch):
+    """RO #139: the packaging asked for 'a face as the focal point' and drew the killer staring at the camera."""
+    seen = {}
+    monkeypatch.setattr(script, "_ask", lambda system, user, schema, **k: seen.setdefault("s", system) and {"concepts": []})
+    sb = {"title": "t", "scenes": [{"narration": "n"}]}
+    script.thumbnail_concepts({"config": {"language": "ro", "content_type": "facts"}}, sb)
+    assert "REAL EVENTS" in seen["s"]
+    seen.clear()
+    script.thumbnail_concepts({"config": {"language": "de", "content_type": "story"}}, sb)
+    assert "REAL EVENTS" not in seen["s"]
