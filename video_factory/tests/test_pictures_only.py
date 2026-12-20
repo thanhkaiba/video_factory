@@ -20,6 +20,12 @@ class PicturesOnlyTest(unittest.TestCase):
                 jobs._pictures_stop(1)
         self.assertEqual(saved["meta"], {"hub": "x"})   # going on from the stop makes the rest as usual
 
+    def test_a_stepwise_video_draws_before_its_voices_too(self):
+        """RO #139, 2026-12-20: the owner wanted pictures and thumbnail first (ElevenLabs credits run out fast); the
+        stepwise branch read the voices before looking at the mark."""
+        src = open(jobs.__file__, encoding="utf-8").read()
+        self.assertIn("if stepwise and not first and not only:", src)
+
     def test_the_queue_does_not_rent_for_it(self):
         src = open(jobs.__file__, encoding="utf-8").read()
         self.assertIn("if config.rented() and not pictures_only(v) and not _rent_ready(v):", src)

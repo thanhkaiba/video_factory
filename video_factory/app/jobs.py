@@ -4136,7 +4136,8 @@ def _run_pipeline(vid: int) -> None:
         with steps._lock:
             db.update_video(vid, meta={k: x for k, x in (db.get_video(vid) or {}).get("meta", {}).items() if k != "pictures_first"})
         first = False
-    if stepwise and not first:   # the voices are a step of their own: read now, on the machine the owner chose for them
+    only = pictures_only(db.get_video(vid))   # (RO #139, 2026-12-20: a stepwise video read its voices anyway)
+    if stepwise and not first and not only:   # the voices are a step of their own: read now, on the machine the owner chose for them
         defer_voice = False
         steps.before(vid, "voice", cfg, log)
         _voices_beside(vid, cfg, lambda: read_voices(late=True), log) if beside else read_voices()
@@ -4146,7 +4147,7 @@ def _run_pipeline(vid: int) -> None:
         _pic_prep_here(vid, log)
         sb = load_storyboard(vid)
         scenes = sb["scenes"]
-    elif pictures_only(db.get_video(vid)):
+    elif only:
         defer_voice = False
         log("Chỉ vẽ ảnh: giọng đọc để sau, không thuê GPU.")
     elif defer_voice and any(not scene_files(vid, i)[0].exists() for i in range(n)):
