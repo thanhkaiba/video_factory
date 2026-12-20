@@ -6311,13 +6311,23 @@ def short_cover(vid: int, t0: float, length: float, headline: str, out: Path) ->
 
     cfg = db.get_channel(db.get_video(vid)["channel_id"])["config"]
     words = str(headline).split()
-    n = 1 if len(headline) <= 12 else 2 if len(headline) <= 26 else 3   # (compose draws three lines at most)
-    target, lines = len(headline) / n, [""]
+    wide = sum(ord(c) > 0x2E80 for c in headline) > len(headline) / 3   # Japanese, Chinese: no spaces, letters twice as wide
+    size = len(headline) * (2 if wide else 1)
+    n = 1 if size <= 12 else 2 if size <= 26 else 3   # (compose draws three lines at most)
+    if wide:   # cut between letters, after a comma or a closing mark where one is near
+        words, cur = [], ""
+        for c in headline.replace(" ", ""):
+            cur += c
+            if c in "、。，！？」』）" or len(cur) * 2 >= size / n:
+                words.append(cur)
+                cur = ""
+        words += [cur] if cur else []
+    target, lines = size / n, [""]
     for w in words:   # n lines of about equal length (the font is sized by the longest)
-        if lines[-1] and len(lines[-1]) + 1 + len(w) / 2 > target and len(lines) < n:
+        if lines[-1] and (len(lines[-1]) + len(w) / 2) * (2 if wide else 1) > target and len(lines) < n:
             lines.append(w)
         else:
-            lines[-1] = (lines[-1] + " " + w).strip()
+            lines[-1] = (lines[-1] + ("" if wide else " ") + w).strip()
     # the whole picture across the frame, below the words, on a blurred copy of itself (a 16:9 picture cut to 9:16
     # loses its sides: half a face)
     pic = Image.open(best).convert("RGB")

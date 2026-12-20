@@ -41,3 +41,22 @@ def test_a_short_cover_shows_the_scene_of_its_stretch_with_its_headline(tmp_path
     assert jobs.short_cover(1, 5, 30, "Why did the tower clock run twelve minutes slow?", tmp_path / "c.jpg")
     assert 2 <= len(got["lines"]) <= 3
     assert got["base"].size == (720, 1280) and got["base"].getpixel((360, 900))[1] > 150   # the green scene (longest inside)
+
+
+def test_a_japanese_headline_is_cut_into_lines_too(tmp_path, monkeypatch):
+    import json
+    from PIL import Image
+    from app import jobs
+
+    proj = tmp_path / "p"
+    (proj / "images").mkdir(parents=True)
+    (proj / "scenes_at.json").write_text(json.dumps([[0, 60, 0]]))
+    Image.new("RGB", (1920, 1080)).save(proj / "images" / "000.png")
+    monkeypatch.setattr(jobs, "project_dir", lambda vid: proj)
+    monkeypatch.setattr(jobs.db, "get_video", lambda vid: {"channel_id": 1})
+    monkeypatch.setattr(jobs.db, "get_channel", lambda cid: {"config": {"language": "ja"}})
+    got = {}
+    monkeypatch.setattr(jobs.thumbnail, "compose", lambda base, out, lines, *a, **k: got.update(lines=lines) or Image.new("RGB", (720, 1280)).save(out))
+    head = "日本の石油備蓄248日分、それで足りるのか？"
+    jobs.short_cover(1, 0, 30, head, tmp_path / "c.jpg")
+    assert len(got["lines"]) == 3 and "".join(got["lines"]) == head
