@@ -882,6 +882,15 @@ SHOT_HOLD = {"photo": (6.0, 16.0), "map_route_full": (12.0, 24.0), "chart_bar": 
              "flow_chain": (10.0, 22.0)}
 SHOT_MAX = 30.0
 
+# what a full-screen graphic may say, so its type can be big enough to read on a phone (owner, 2026-12-20: a flow of
+# five stages in small type over empty boxes, "chữ bé thì người xem video thấy đc k")
+GRAPHIC_TEXT = (
+    "READABLE ON A PHONE: a graphic is read in a few seconds on a small screen, in big type, so it carries few words: "
+    "a stage name or heading at most 8 Japanese/Chinese characters or 3 words; a detail or point at most 14 characters "
+    "or 6 words, one line of meaning; a metric at most 10 characters ('約6.1倍', '1,224万kL', '+4.4%'); a title at most "
+    "18 characters or 8 words. Never copy the narration's sentence onto the graphic: the voice says it, the graphic "
+    "shows only the names and the numbers. ")
+
 SHOTS_SCHEMA = {"type": "object", "properties": {"shots": {"type": "array", "items": {"type": "object", "properties": {
     "first": {"type": "integer"}, "last": {"type": "integer"}, "show": {"type": "integer"}},
     "required": ["first", "last", "show"], "additionalProperties": False}}}, "required": ["shots"], "additionalProperties": False}
@@ -2712,7 +2721,7 @@ def _clean_graphic(g: dict) -> dict | None:
         return {**base, "items": items}
     if kind == "flow_chain":
         steps = []
-        for st in (g.get("steps") or [])[:5]:
+        for st in (g.get("steps") or [])[:4]:   # (GRAPHIC_TEXT: four stages at most, big type)
             if not isinstance(st, dict):
                 continue
             stage = " ".join(str(st.get("stage") or "").split())[:28]
@@ -2729,7 +2738,7 @@ def _clean_graphic(g: dict) -> dict | None:
                 return None
             h = " ".join(str(d.get("heading") or "").split())[:32]
             m = " ".join(str(d.get("metric") or "").split())[:24]
-            pts = [" ".join(str(p).split())[:58] for p in (d.get("points") or [])[:4] if str(p).strip()]
+            pts = [" ".join(str(p).split())[:58] for p in (d.get("points") or [])[:3] if str(p).strip()]
             tone = "warn" if str(d.get("tone") or "") == "warn" else "cool"
             return {"heading": h, "metric": m, "points": pts, "tone": tone} if (h and (m or pts)) else None
         left, right = side(g.get("left")), side(g.get("right"))
@@ -2767,8 +2776,9 @@ def explainer_pass(ch: dict, sb: dict, research_text: str = "", log=print) -> in
         "- `chart_bar`: 3-6 ranked bars comparing market shares, volumes, costs, distances or capacities mentioned in that scene "
         "(positive numeric `value`, concise `display` string like '90%' or '$14B', `highlight=true` on the key entry). "
         "NEVER invent numbers that contradict the narration or research brief.\n"
-        "- `flow_chain`: 3-5 linked supply-chain or causal stages (`stage`, short `detail`, key `metric`, `hot=true` on the single point of failure).\n"
-        "- `split_compare`: side-by-side comparison (`left` vs `right`: `heading`, big KPI `metric`, 2-4 crisp `points`, `tone`: 'cool' or 'warn').\n"
+        "- `flow_chain`: 3-4 linked supply-chain or causal stages (`stage`, short `detail`, key `metric`, `hot=true` on the single point of failure).\n"
+        "- `split_compare`: side-by-side comparison (`left` vs `right`: `heading`, big KPI `metric`, 2-3 crisp `points`, `tone`: 'cool' or 'warn').\n"
+        + GRAPHIC_TEXT +
         f"Rules: write EVERY visible label, title, subtitle and point in natural, crisp {lang_name} (short scannable phrases, never long sentences). "
         "Include a short `source` line (e.g. 'Source: METI / World Bank 2025') whenever the brief gives a source, else ''. "
         "Vary the four types across the video; never put two identical types back-to-back when another type fits.",
@@ -2880,8 +2890,8 @@ def real_charts(ch: dict, sb: dict, research_text: str = "", log=print, skip=lam
               "share rings, price lines, statistics pages, a chart on a screen) into exact charts built in code. For each "
               "scene whose picture is about data, return one graphic showing that data: `chart_bar` (2-6 bars: real "
               "numeric `value`, short `display` such as '94%' or '1,224万kL', `highlight` on the key one), `split_compare` "
-              "(before vs after, this vs that: `left`/`right` with heading, big metric, 2-4 short points, tone 'cool' or "
-              "'warn') or `flow_chain` (3-5 linked stages). Every number comes from the scene's narration or the research "
+              "(before vs after, this vs that: `left`/`right` with heading, big metric, 2-3 short points, tone 'cool' or "
+              "'warn') or `flow_chain` (3-4 linked stages). " + GRAPHIC_TEXT + " Every number comes from the scene's narration or the research "
               "brief, never invented; when the picture shows shapes without numbers, take the numbers the narration says. "
               f"Every label in natural, short {lang_name}. Return nothing for a scene whose chart is only a small part of a "
               "wider photo or whose numbers you cannot ground. Leave the fields of the other kinds empty.")

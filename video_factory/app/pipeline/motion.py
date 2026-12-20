@@ -193,11 +193,11 @@ CSS = {
 .crule { height: calc(var(--u) * 5); width: calc(var(--u) * 220); background: linear-gradient(90deg, #e63946, #ffd23f); margin-top: calc(var(--u) * 18); transform-origin: 0 50%; }
 .crows { position: absolute; left: 6%; right: 6%; top: 28%; bottom: 20%; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--u) * 26); }
 .crow { display: grid; grid-template-columns: 28% 54% 18%; align-items: center; gap: calc(var(--u) * 18); opacity: 0; }
-.clbl { font-family: VFHead, sans-serif; font-weight: 800; font-size: calc(var(--u) * 32); text-align: right; color: #e8eef7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clbl { font-family: VFHead, sans-serif; font-weight: 800; font-size: calc(var(--u) * 38); text-align: right; color: #e8eef7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctrack { height: calc(var(--u) * 50); background: rgba(255,255,255,.08); border-radius: calc(var(--u) * 10); overflow: hidden; position: relative; }
 .cfill { height: 100%; border-radius: calc(var(--u) * 10); background: linear-gradient(90deg, #2b6cb0, #4fd1c5); transform-origin: 0 50%; }
 .cfill.hot { background: linear-gradient(90deg, #e63946, #ffd23f); box-shadow: 0 0 calc(var(--u) * 24) rgba(255,210,63,.45); }
-.cval { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 36); color: #fff; }
+.cval { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 44); color: #fff; }
 .cval.hot { color: #ffd23f; }
 .msrc { position: absolute; left: 5%; bottom: 4%; font-size: calc(var(--u) * 21); color: rgba(205,218,236,.7); }""",
     "flow_chain": """
@@ -205,17 +205,21 @@ CSS = {
 .fhdr { position: absolute; left: 5%; right: 5%; top: 7%; text-align: center; }
 .ftitle { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 54); color: #fff; opacity: 0; }
 .fsub { font-size: calc(var(--u) * 27); color: #ffd23f; margin-top: calc(var(--u) * 10); font-weight: 700; opacity: 0; }
-.ftrack { position: absolute; left: 4.5%; right: 4.5%; top: 28%; bottom: 20%; display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * 14); }
-.fnode { flex: 1; height: 74%; padding: calc(var(--u) * 26) calc(var(--u) * 22); border-radius: calc(var(--u) * 20);
+.ftrack { position: absolute; left: 3.5%; right: 3.5%; top: 29%; bottom: 24%; display: flex; align-items: stretch; justify-content: center; gap: calc(var(--u) * 12); }
+.fnode { flex: 1; padding: calc(var(--u) * 26) calc(var(--u) * 22); border-radius: calc(var(--u) * 20); text-align: center;
   background: rgba(16,28,46,.92); border: calc(var(--u) * 3) solid rgba(110,160,220,.38); box-shadow: 0 calc(var(--u) * 14) calc(var(--u) * 34) rgba(0,0,0,.45);
-  display: flex; flex-direction: column; justify-content: space-between; opacity: 0; }
+  display: flex; flex-direction: column; justify-content: center; opacity: 0; }
 .fnode.hot { background: rgba(46,16,24,.94); border-color: #ff4d5a; box-shadow: 0 0 calc(var(--u) * 34) rgba(230,57,70,.42); }
-.fnum { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 34); color: #4fd1c5; letter-spacing: .12em; }
+.fnum { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 40); color: #4fd1c5; letter-spacing: .12em; }
 .fnode.hot .fnum { color: #ffd23f; }
-.fstage { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 34); line-height: 1.2; color: #fff; margin-top: calc(var(--u) * 10); }
-.fdet { font-size: calc(var(--u) * 24); line-height: 1.38; color: #cdd9ea; margin-top: calc(var(--u) * 12); }
-.fmet { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 38); color: #ffd23f; margin-top: calc(var(--u) * 16); }
-.farr { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 44); color: #ffd23f; flex: 0 0 auto; opacity: 0; }
+.fstage { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 46); line-height: 1.18; color: #fff; margin-top: calc(var(--u) * 10); }
+.fdet { font-size: calc(var(--u) * 32); line-height: 1.3; color: #cdd9ea; margin-top: calc(var(--u) * 12); }
+.fmet { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 48); line-height: 1.15; color: #ffd23f; margin-top: calc(var(--u) * 22); }
+.ftrack.n5 .fstage { font-size: calc(var(--u) * 36); } .ftrack.n5 .fdet { font-size: calc(var(--u) * 27); } .ftrack.n5 .fmet { font-size: calc(var(--u) * 38); }
+.ftrack.n5 { top: 32%; bottom: 29%; }
+.ftrack.n5 .fnode { padding: calc(var(--u) * 20) calc(var(--u) * 12); }
+.fmet, .fstage { word-break: keep-all; overflow-wrap: anywhere; }
+.farr { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 44); color: #ffd23f; flex: 0 0 auto; align-self: center; opacity: 0; }
 .msrc { position: absolute; left: 5%; bottom: 4%; font-size: calc(var(--u) * 21); color: rgba(205,218,236,.7); }""",
     "split_compare": """
 .stage { position: absolute; inset: 0; background: #09101c; }
@@ -224,14 +228,14 @@ CSS = {
 .scols { position: absolute; left: 5%; right: 5%; top: 21%; bottom: 20%; display: grid; grid-template-columns: 1fr calc(var(--u) * 6) 1fr; gap: calc(var(--u) * 34); align-items: stretch; }
 .sdiv { background: linear-gradient(180deg, transparent, #ffd23f, transparent); transform-origin: 50% 0; }
 .scard { padding: calc(var(--u) * 38) calc(var(--u) * 36); border-radius: calc(var(--u) * 22); background: rgba(18,32,52,.9);
-  border: calc(var(--u) * 3) solid rgba(79,209,197,.45); display: flex; flex-direction: column; justify-content: flex-start; opacity: 0; }
+  border: calc(var(--u) * 3) solid rgba(79,209,197,.45); display: flex; flex-direction: column; justify-content: center; opacity: 0; }
 .scard.warn { background: rgba(44,16,24,.9); border-color: rgba(255,77,90,.75); }
-.shead { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 38); color: #4fd1c5; }
+.shead { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 46); color: #4fd1c5; }
 .scard.warn .shead { color: #ff6b78; }
-.smet { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 74); line-height: 1.08; color: #fff; margin: calc(var(--u) * 22) 0 calc(var(--u) * 26); }
+.smet { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 88); line-height: 1.08; color: #fff; margin: calc(var(--u) * 22) 0 calc(var(--u) * 26); }
 .scard.warn .smet { color: #ffd23f; }
 .spts { display: flex; flex-direction: column; gap: calc(var(--u) * 18); }
-.spt { font-size: calc(var(--u) * 29); line-height: 1.32; color: #e2ebf7; padding-left: calc(var(--u) * 22); border-left: calc(var(--u) * 5) solid #4fd1c5; opacity: 0; }
+.spt { font-size: calc(var(--u) * 38); line-height: 1.3; color: #e2ebf7; padding-left: calc(var(--u) * 22); border-left: calc(var(--u) * 5) solid #4fd1c5; opacity: 0; }
 .scard.warn .spt { border-left-color: #ff4d5a; }
 .msrc { position: absolute; left: 5%; bottom: 4%; font-size: calc(var(--u) * 21); color: rgba(205,218,236,.7); }""",
 }
@@ -326,7 +330,7 @@ def _markup(kind: str, k: int, v: dict) -> str:
         src = f'<div class="msrc">{_esc(v.get("source", ""))}</div>' if v.get("source") else ""
         return (f'<div class="stage"><div class="fhdr"><div class="ftitle">{_esc(v.get("title", ""))}</div>'
                 + (f'<div class="fsub">{_esc(v.get("subtitle", ""))}</div>' if v.get("subtitle") else "")
-                + f'</div><div class="ftrack">{"".join(parts)}</div>{src}</div>')
+                + f'</div><div class="ftrack n{len(steps)}">{"".join(parts)}</div>{src}</div>')
     if kind == "split_compare":
         def col(side: dict, warn: bool) -> str:
             pts = "".join(f'<div class="spt">{_esc(p)}</div>' for p in (side.get("points") or [])[:4])
@@ -724,7 +728,7 @@ def render_still_preview(spec: dict, out_png: Path, width: int = 1280, height: i
             d.rectangle((int(width * 0.06), int(height * 0.20), int(width * 0.06 + 200 * u), int(height * 0.20 + 5 * u)), fill=(230, 57, 70, 255))
             items = [it for it in (v.get("items") or [])[:6] if isinstance(it, dict)]
             mx = max((float(it.get("value") or 0) for it in items), default=1.0) or 1.0
-            f_lbl, f_val = _pil_font(lang, 30 * u, heavy=True), _pil_font(lang, 34 * u, heavy=True)
+            f_lbl, f_val = _pil_font(lang, 38 * u, heavy=True), _pil_font(lang, 44 * u, heavy=True)
             row_h = int((height * 0.58) / max(1, len(items)))
             bar_x, bar_w = int(width * 0.34), int(width * 0.46)
             for idx, it in enumerate(items):
@@ -733,7 +737,7 @@ def render_still_preview(spec: dict, out_png: Path, width: int = 1280, height: i
                 lbl = str(it.get("label") or "")[:24]
                 lw = d.textlength(lbl, font=f_lbl)
                 d.text((bar_x - lw - int(22 * u), ry + int(6 * u)), lbl, font=f_lbl, fill=(232, 238, 247, 255))
-                d.rounded_rectangle((bar_x, ry, bar_x + bar_w, ry + bh), radius=int(10 * u), fill=(255, 255, 255, 22))
+                d.rounded_rectangle((bar_x, ry, bar_x + bar_w, ry + bh), radius=int(10 * u), fill=(34, 46, 64, 255))   # (an alpha fill is drawn opaque white here)
                 fw = max(int(24 * u), int(bar_w * min(1.0, float(it.get("value") or 0) / mx)))
                 col = (255, 210, 63, 255) if it.get("highlight") else (79, 209, 197, 255)
                 d.rounded_rectangle((bar_x, ry, bar_x + fw, ry + bh), radius=int(10 * u), fill=col)
@@ -749,26 +753,36 @@ def render_still_preview(spec: dict, out_png: Path, width: int = 1280, height: i
             n = max(1, len(steps))
             margin, gap = int(width * 0.045), int(38 * u)
             card_w = int((width - 2 * margin - gap * (n - 1)) / n)
-            cy0, cy1 = int(height * 0.30), int(height * 0.80)
-            f_num, f_st, f_det, f_met = _pil_font(lang, 22 * u, True), _pil_font(lang, 30 * u, True), _pil_font(lang, 22 * u, False), _pil_font(lang, 34 * u, True)
+            cy0, cy1 = int(height * 0.29), int(height * 0.79)
+            # big type, the whole block centred in its card (owner, 2026-12-20: small text over an empty middle)
+            f_num, f_st, f_det, f_met = _pil_font(lang, 36 * u, True), _pil_font(lang, 44 * u, True), _pil_font(lang, 30 * u, False), _pil_font(lang, 46 * u, True)
             for idx, st in enumerate(steps):
                 cx0 = margin + idx * (card_w + gap)
                 hot = bool(st.get("hot"))
                 d.rounded_rectangle((cx0, cy0, cx0 + card_w, cy1), radius=int(18 * u),
                                     fill=(46, 16, 24, 240) if hot else (16, 28, 46, 235),
                                     outline=(255, 77, 90, 255) if hot else (110, 160, 220, 120), width=max(2, int(3 * u)))
-                pad = int(20 * u)
-                d.text((cx0 + pad, cy0 + pad), _step_no(idx), font=f_num, fill=(255, 210, 63, 255) if hot else (79, 209, 197, 255))
-                yy = cy0 + int(58 * u)
-                for ln in _wrap_text(d, st.get("stage") or "", f_st, card_w - 2 * pad, 2):
-                    d.text((cx0 + pad, yy), ln, font=f_st, fill=(255, 255, 255, 255))
-                    yy += int(38 * u)
-                yy += int(12 * u)
-                for ln in _wrap_text(d, st.get("detail") or "", f_det, card_w - 2 * pad, 4):
-                    d.text((cx0 + pad, yy), ln, font=f_det, fill=(205, 217, 234, 255))
-                    yy += int(30 * u)
-                if st.get("metric"):
-                    d.text((cx0 + pad, cy1 - int(62 * u)), str(st["metric"])[:18], font=f_met, fill=(255, 210, 63, 255))
+                pad = int(18 * u)
+                st_lines = _wrap_text(d, st.get("stage") or "", f_st, card_w - 2 * pad, 2)
+                det_lines = _wrap_text(d, st.get("detail") or "", f_det, card_w - 2 * pad, 3)
+                met = str(st.get("metric") or "")[:18]
+                block = [(_step_no(idx), f_num, (255, 210, 63, 255) if hot else (79, 209, 197, 255), int(50 * u))]
+                block += [(ln, f_st, (255, 255, 255, 255), int(54 * u)) for ln in st_lines]
+                if det_lines:
+                    block.append(("", f_det, None, int(10 * u)))
+                block += [(ln, f_det, (205, 217, 234, 255), int(40 * u)) for ln in det_lines]
+                if met:
+                    block.append(("", f_met, None, int(16 * u)))
+                    block.append((met, f_met, (255, 210, 63, 255), int(56 * u)))
+                yy = (cy0 + cy1) // 2 - sum(b[3] for b in block) // 2
+                for txt, fnt, col, step in block:
+                    if txt:
+                        size = fnt.size
+                        while d.textlength(txt, font=fnt) > card_w - 2 * pad and size > 18 * u:   # smaller, never cut
+                            size -= 2 * u
+                            fnt = _pil_font(lang, size, True)
+                        d.text((cx0 + (card_w - d.textlength(txt, font=fnt)) / 2, yy), txt, font=fnt, fill=col)
+                    yy += step
                 if idx + 1 < n:
                     ax0, ay = cx0 + card_w + int(6 * u), (cy0 + cy1) // 2
                     d.line([(ax0, ay), (ax0 + gap - int(14 * u), ay)], fill=(255, 210, 63, 255), width=max(3, int(5 * u)))
@@ -778,25 +792,29 @@ def render_still_preview(spec: dict, out_png: Path, width: int = 1280, height: i
             t_txt = str(v.get("title") or "")[:55]
             d.text(((width - d.textlength(t_txt, font=f_title)) / 2, int(height * 0.065)), t_txt, font=f_title, fill=(255, 255, 255, 255))
             d.rectangle((width // 2 - int(3 * u), int(height * 0.22), width // 2 + int(3 * u), int(height * 0.80)), fill=(255, 210, 63, 220))
-            f_h, f_m, f_p = _pil_font(lang, 34 * u, True), _pil_font(lang, 64 * u, True), _pil_font(lang, 26 * u, False)
+            f_h, f_m, f_p = _pil_font(lang, 44 * u, True), _pil_font(lang, 84 * u, True), _pil_font(lang, 36 * u, False)
             for side, x0, x1, default_warn in ((v.get("left") or {}, int(width * 0.05), width // 2 - int(28 * u), False),
                                                (v.get("right") or {}, width // 2 + int(28 * u), int(width * 0.95), True)):
                 warn = (str(side.get("tone")) == "warn") if side.get("tone") else default_warn
                 accent = (255, 77, 90, 255) if warn else (79, 209, 197, 255)
-                d.rounded_rectangle((x0, int(height * 0.22), x1, int(height * 0.80)), radius=int(20 * u),
+                y0, y1 = int(height * 0.22), int(height * 0.80)
+                d.rounded_rectangle((x0, y0, x1, y1), radius=int(20 * u),
                                     fill=(44, 16, 24, 235) if warn else (18, 32, 52, 235), outline=accent, width=max(2, int(3 * u)))
-                px = x0 + int(34 * u)
-                d.text((px, int(height * 0.26)), str(side.get("heading") or "")[:30], font=f_h, fill=accent)
-                d.text((px, int(height * 0.34)), str(side.get("metric") or "")[:20], font=f_m, fill=(255, 210, 63, 255) if warn else (255, 255, 255, 255))
-                py = int(height * 0.48)
-                for pt in (side.get("points") or [])[:4]:
-                    lines = _wrap_text(d, str(pt), f_p, (x1 - x0) - int(90 * u), 2)
-                    if lines:
-                        d.rectangle((px, py + int(4 * u), px + int(5 * u), py + int(len(lines) * 34 * u)), fill=accent)
-                        for ln in lines:
-                            d.text((px + int(18 * u), py), ln, font=f_p, fill=(226, 235, 247, 255))
-                            py += int(34 * u)
-                        py += int(14 * u)
+                px = x0 + int(40 * u)
+                pts = [_wrap_text(d, str(pt), f_p, (x1 - x0) - int(110 * u), 2) for pt in (side.get("points") or [])[:4]]
+                pts = [ls for ls in pts if ls]
+                hgt = int(60 * u) + int(110 * u) + sum(len(ls) * int(48 * u) + int(16 * u) for ls in pts)
+                yy = (y0 + y1) // 2 - hgt // 2   # the block centred in its card
+                d.text((px, yy), str(side.get("heading") or "")[:30], font=f_h, fill=accent)
+                yy += int(60 * u)
+                d.text((px, yy), str(side.get("metric") or "")[:20], font=f_m, fill=(255, 210, 63, 255) if warn else (255, 255, 255, 255))
+                yy += int(110 * u)
+                for lines in pts:
+                    d.rectangle((px, yy + int(6 * u), px + int(6 * u), yy + len(lines) * int(48 * u) - int(4 * u)), fill=accent)
+                    for ln in lines:
+                        d.text((px + int(22 * u), yy), ln, font=f_p, fill=(226, 235, 247, 255))
+                        yy += int(48 * u)
+                    yy += int(16 * u)
     if v.get("source"):
         f_src = _pil_font(lang, 20 * u, False)
         src_s = str(v["source"])[:70]
