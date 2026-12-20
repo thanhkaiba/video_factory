@@ -2,7 +2,7 @@
 frame in a headless Chrome, written as transparent PNG frames, then laid over the scene's clip by FFmpeg (render.py).
 
 Four kinds:
-    hook     the opening line, word by word, at the top of the first scene (instead of the plain subtitle hook)
+    hook     the opening line, word by word, across the middle of the first scene (instead of the plain subtitle hook)
     chapter  a chapter's number and title, where the chapter begins
     name     a person's name, the first time they are on screen
     mark     a history video's date and place, and a map that closes in on a pin
@@ -117,7 +117,9 @@ def _even(x: float) -> int:
 # Each kind: where its box sits in the video frame (x, y, w, h as shares of the frame), its CSS, one card's markup,
 # and the tweens of one card (`q(sel)` finds inside that card, `t` is when it starts). Sizes are in `u`: a pixel of
 # a 1080 p picture, whatever the frame.
-BOX = {"hook": (0.0, 0.04, 1.0, 0.30), "chapter": (0.03, 0.28, 0.68, 0.44), "name": (0.035, 0.555, 0.5, 0.17), "mark": (0.0, 0.0, 1.0, 0.40),
+# the opening line sits across the middle, not the top: the date card and the map inset of the first scene take the top
+# corners at the same moment (RO #136, 2026-12-20: the title was cut by the map and ran over the date)
+BOX = {"hook": (0.0, 0.33, 1.0, 0.34), "chapter": (0.03, 0.28, 0.68, 0.44), "name": (0.035, 0.555, 0.5, 0.17), "mark": (0.0, 0.0, 1.0, 0.40),
        "fact": (0.035, 0.60, 0.62, 0.20), "route": (0.50, 0.07, 0.465, 0.56),
        "map_route_full": (0.0, 0.0, 1.0, 1.0), "chart_bar": (0.0, 0.0, 1.0, 1.0),
        "flow_chain": (0.0, 0.0, 1.0, 1.0), "split_compare": (0.0, 0.0, 1.0, 1.0)}
@@ -125,7 +127,7 @@ ROUTE_MAP = (0.9, 0.82)   # the map inside the route card's box (shares of the b
 
 CSS = {
     "hook": """
-.hook { position: absolute; left: 6%; right: 6%; top: 12%; display: flex; flex-wrap: wrap; justify-content: center; gap: calc(var(--u) * 10) calc(var(--u) * 12);
+.hook { position: absolute; left: 6%; right: 6%; top: 0; bottom: 0; display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: calc(var(--u) * 10) calc(var(--u) * 12);
   font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 78); line-height: 1.12; text-align: center; text-transform: uppercase; }
 /* each word on its own dark plate: readable over any picture, a yellow wall included */
 .hook span { display: inline-block; opacity: 0; padding: 0 calc(var(--u) * 14); border-radius: calc(var(--u) * 10); background: rgba(10,8,18,.78);
