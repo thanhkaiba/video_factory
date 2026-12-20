@@ -227,3 +227,14 @@ def test_a_job_given_up_whose_drop_failed_is_never_joined(world, monkeypatch):
     said = []
     peerrender.render_remote("x", proj, tl, 1280, 720, False, None, {}, log=said.append)
     assert box.submits == 2 and not any("không gửi lại" in m for m in said)
+
+
+def test_depth_here_only_matters_to_a_video_that_asks_for_it(world, monkeypatch):
+    # 2026-12-21: installing 2.5D on the 1660 stopped every render sent to the 4090, parallax or not
+    proj, music, box = world
+    monkeypatch.setattr(peerjob, "render_parts", lambda: {"motion": True, "maps": True, "relief": True, "sea": True, "depth": True})
+    monkeypatch.setattr(render, "assemble", lambda project, *a, **k: (Path(project) / "final.mp4").write_bytes(b"V") and Path(project) / "final.mp4")
+    tl = [{"image": str(proj / "images" / "001.png"), "audio": str(proj / "audio" / "000.wav"), "dur": 4.0}]
+    assert peerrender.render_remote("x", proj, tl, 1280, 720, False, None, {}, log=lambda m: None) == proj / "final.mp4"
+    with pytest.raises(peerjob.PeerError, match="2.5D"):
+        peerrender.render_remote("x", proj, tl, 1280, 720, False, None, {"parallax": True, "look": "x"}, log=lambda m: None)

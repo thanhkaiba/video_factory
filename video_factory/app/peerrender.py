@@ -204,6 +204,8 @@ def render_remote(name: str, proj: Path, timeline: list[dict], width: int, heigh
     if "motion" not in (p.get("can") or {}):   # (a card from before the render job has none of these)
         raise peerjob.PeerError(f"Máy {name} chạy bản cũ, chưa dựng hộ được: cập nhật máy đó trước.")
     mine, theirs = peerjob.render_parts(), p.get("can") or {}
+    if not (fx or {}).get("parallax"):   # depth only matters to a video that asks for it (2026-12-21: installing it
+        mine.pop("depth", None)          # here stopped every render sent to the 4090, depth or not)
     lack = [k for k, v in mine.items() if v and not theirs.get(k)]
     if lack:   # its pictures would not be this machine's: the maps flat, the charts still, no depth
         names = {"motion": "đồ hoạ chuyển động", "maps": "bản đồ", "relief": "nền địa hình bản đồ", "sea": "đường biển",
