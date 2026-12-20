@@ -7,6 +7,9 @@ export const SETTING_GROUPS = [
     id: "core", title: "Cơ bản & Nội dung", icon: "📝",
     fields: [
       { key: "language", label: "Ngôn ngữ kênh", type: "lang", basic: true, kw: "ngon ngu thi truong rpm quoc gia ja de fr en vi" },
+      { key: "country", label: "Quốc gia khán giả (cờ trên trang)", type: "select", basic: true, kw: "quoc gia co nuoc khan gia country flag",
+        opts: [["", "Theo ngôn ngữ kênh"], ["VN", "Việt Nam"], ["JP", "Nhật Bản"], ["DE", "Đức"], ["RO", "Rumani"], ["PL", "Ba Lan"], ["KR", "Hàn Quốc"], ["CN", "Trung Quốc"], ["US", "Mỹ"], ["GB", "Anh"], ["FR", "Pháp"], ["ES", "Tây Ban Nha"], ["IT", "Ý"], ["BR", "Brazil"], ["RU", "Nga"], ["TH", "Thái Lan"], ["ID", "Indonesia"], ["NL", "Hà Lan"], ["HU", "Hungary"], ["CZ", "Séc"], ["TR", "Thổ Nhĩ Kỳ"]] },
+      { key: "name_vi", label: "Tên kênh dịch tiếng Việt (hiện trong ngoặc)", type: "text", basic: true, kw: "ten kenh tieng viet dich nghia" },
       { key: "content_type", label: "Loại kênh", type: "select", basic: true, kw: "loai noi dung facts story news vietsub audiostory book",
         opts: [["facts", "Kiến thức / Explainer"], ["story", "Phim truyện AI nhiều tập"], ["news", "Tin tức"], ["vietsub", "Vietsub / Douyin"], ["audiostory", "Truyện Audio"], ["book", "Chuyển thể sách"]] },
       { key: "format", label: "Khung hình", type: "select", basic: true, kw: "khung hinh 16:9 9:16 short dai doc ngang",

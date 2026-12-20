@@ -1,5 +1,5 @@
 /* Video Factory Studio v2 — App Shell, Hash Router, Sidebar, Ctrl+K Command Palette & Live Polling */
-import { $, $$, S, WAITING_STATUSES, ACTIVE_STATUSES, loadAll, refreshLive, esc, myChannels, channelById, videosOf, langName } from "./api.js";
+import { $, $$, S, WAITING_STATUSES, ACTIVE_STATUSES, loadAll, refreshLive, esc, myChannels, channelById, videosOf, langName, chanNameText, channelCountry, flagSvg } from "./api.js";
 import { renderHome } from "./views/home.js";
 import { renderQueue } from "./views/queue.js";
 import { renderChannelView, renderNewChannel } from "./views/channel.js";
@@ -54,7 +54,7 @@ function renderSidebar() {
   const q = appState.sideFilter.trim().toLowerCase();
   const sorted = [...chans]
     .sort((a, b) => (oppMap.get(b.id)?.score ?? 0) - (oppMap.get(a.id)?.score ?? 0))
-    .filter((c) => !q || `${c.name} ${c.config?.language || ""} ${c.config?.niche || ""}`.toLowerCase().includes(q));
+    .filter((c) => !q || `${chanNameText(c)} ${channelCountry(c)} ${c.config?.language || ""} ${c.config?.niche || ""}`.toLowerCase().includes(q));
 
   const qBadge = $("#side-q-badge");
   if (qBadge) {
@@ -82,9 +82,10 @@ function renderSidebar() {
     const w = videosOf(c.id).filter((v) => WAITING_STATUSES.has(v.status)).length;
     const active = r.name === "channel" && r.cid === c.id;
     const tierCol = o?.tier === "S" ? "#f59e0b" : o?.tier === "A" ? "#22c55e" : o?.tier === "B" ? "#38bdf8" : "#64718a";
-    return `<a class="nav-item ${active ? "active" : ""}" href="#/c/${c.id}/overview" title="${esc(c.name)} · Cơ hội ${o?.score ?? 0}/100">
+    return `<a class="nav-item ${active ? "active" : ""}" href="#/c/${c.id}/overview" title="${esc(chanNameText(c))} · Cơ hội ${o?.score ?? 0}/100">
       <span style="width:8px;height:8px;border-radius:50%;background:${tierCol};flex:0 0 auto"></span>
-      <span class="nav-lbl">${esc(c.name)}</span>
+      ${flagSvg(channelCountry(c), 11)}
+      <span class="nav-lbl">${esc(chanNameText(c))}</span>
       ${w ? `<span class="nav-badge warn">${w}</span>` : (o ? `<span class="tiny num">${o.tier}</span>` : "")}
     </a>`;
   }).join("") || '<div class="tiny" style="padding:8px 10px">Không có kênh khớp.</div>';

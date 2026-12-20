@@ -1,5 +1,5 @@
 /* Unified 5-Zone Channel Workspace: Overview & Opportunity | Production & Smart Create | Cast & Flow | Multi-Platform | Searchable Settings */
-import { $, $$, S, STATUS_META, api, runAction, loadAll, refreshLive, esc, fmtNum, ago, langName, myChannels, channelById, videosOf, toast, pushToFlowExtension } from "../api.js";
+import { $, $$, S, STATUS_META, api, runAction, loadAll, refreshLive, esc, fmtNum, ago, langName, myChannels, channelById, videosOf, toast, pushToFlowExtension, chanName, countryLabel } from "../api.js";
 import { renderChannelSettings } from "./settings.js";
 import { platIcon, platBannerBg } from "../icons.js";
 import { getActiveLeases } from "../machines.js";
@@ -42,7 +42,8 @@ export function renderChannelView(root, cid, tab, nav) {
           ${opp ? `<span class="tier tier-${opp.tier}" style="width:38px;height:38px;font-size:16px">${opp.tier}</span>` : ""}
           <div style="min-width:0">
             <div class="row" style="gap:8px;flex-wrap:wrap">
-              <h1 style="font-size:21px;margin:0">${esc(ch.name)}</h1>
+              <h1 style="font-size:21px;margin:0">${chanName(ch)}</h1>
+              ${countryLabel(ch, 14)}
               <span class="badge">${esc(langName(ch.config?.language))}</span>
               ${ch.config?.explainer_graphics ? '<span class="badge primary">Bản đồ & Dữ liệu</span>' : ""}
               ${opp ? `<span class="badge ok">Cơ hội ${opp.score}/100</span>` : ""}

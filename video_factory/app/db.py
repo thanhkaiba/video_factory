@@ -188,6 +188,8 @@ CHANNEL_DEFAULTS = {
     "short_outro_text": "",  # what the voice says over it ("" = "Đăng ký kênh <name> để xem ..." with a reason)
     "outro_motion": "",
     "yt_account_email": "",  # the owner's own note: the Google account (email) the channel's YouTube belongs to
+    "country": "",      # the viewers' country (ISO code) for the flag on the page; "" = from the language
+    "name_vi": "",      # the channel's name in Vietnamese, shown after it in brackets
     "chapter_seconds": 100,  # one chapter (an on-screen card, a YouTube chapter) per this many seconds; explainers want fewer, bigger parts
     "yt_owner_todo": [],  # what the owner must change by hand on YouTube Studio (the API cannot): [{what, value, file}]
     "yt_verify_note": "",  # the owner's own note: which phone number verified the channel's YouTube (shown on the overview)  # the owner's own action for the ending's figure on Flow ("" = it taps the subscribe button)

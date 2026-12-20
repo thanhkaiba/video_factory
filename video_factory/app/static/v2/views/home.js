@@ -1,5 +1,5 @@
 /* Home View: Action Triage Inbox + Multi-Channel Opportunity & Social Performance Leaderboard (YouTube + Facebook) */
-import { $, $$, S, WAITING_STATUSES, ACTIVE_STATUSES, STATUS_META, api, runAction, loadAll, esc, fmtNum, langName, myChannels, channelById, videosOf, toast } from "../api.js";
+import { $, $$, S, WAITING_STATUSES, ACTIVE_STATUSES, STATUS_META, api, runAction, loadAll, esc, fmtNum, langName, myChannels, channelById, videosOf, toast, chanName, chanNameText, countryLabel } from "../api.js";
 import { platIcon } from "../icons.js";
 
 const filters = { q: "", lang: "", type: "", platform: "", sort: "opportunity" };
@@ -239,7 +239,7 @@ export function renderHome(root, nav) {
       };
       return { ch: c, opp, plats: c.platforms || [], vids };
     });
-    if (q) rows = rows.filter(({ ch }) => (`${ch.name} ${ch.config?.niche || ""} ${ch.config?.topics || ""}`).toLowerCase().includes(q));
+    if (q) rows = rows.filter(({ ch }) => (`${chanNameText(ch)} ${ch.config?.country || ""} ${ch.config?.niche || ""} ${ch.config?.topics || ""}`).toLowerCase().includes(q));
     if (filters.lang) rows = rows.filter(({ ch }) => ch.config?.language === filters.lang);
     if (filters.type) rows = rows.filter(({ ch }) => (ch.config?.content_type || "facts") === filters.type);
     if (filters.platform) rows = rows.filter(({ plats }) => plats.some((p) => p.id === filters.platform && (p.connected || p.enabled)));
@@ -276,7 +276,8 @@ export function renderHome(root, nav) {
         </div>
         <div style="min-width:0">
           <div class="row" style="gap:8px">
-            <strong style="font-size:15px">${esc(ch.name)}</strong>
+            <strong style="font-size:15px">${chanName(ch)}</strong>
+            ${countryLabel(ch)}
             <span class="badge">${esc(langName(ch.config?.language))}</span>
             <span class="badge">${esc(ctype)}</span>
             ${ch.config?.explainer_graphics ? '<span class="badge primary">Bản đồ & Dữ liệu</span>' : ""}
