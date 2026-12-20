@@ -730,7 +730,8 @@ def generate(ch: dict, topic: str, notes: str, log=print, research_text: str = "
         # a channel with a range (duration_min..duration_max): the writer picks the length this story needs
         lo, hi = int(cfg["duration_min"]), int(cfg.get("duration_max") or 0)
         choose = hi > lo
-        n_chapters = max(3, round((hi * 60 if choose else seconds) / 100))
+        # (owner, 2026-12-20: the Japanese explainer's 11 chapters in 14 minutes were too many - a channel says how long a part runs)
+        n_chapters = max(3, round((hi * 60 if choose else seconds) / max(60, int(cfg.get("chapter_seconds") or 100))))
         # a story channel that allows serials (max_parts): the director may tell a big story over several videos
         most = min(5, int(cfg.get("max_parts") or 1)) if split and cfg.get("content_type") in STORY_KINDS else 1
         schema = dict(OUTLINE_SCHEMA, properties=dict(OUTLINE_SCHEMA["properties"]), required=list(OUTLINE_SCHEMA["required"]))
