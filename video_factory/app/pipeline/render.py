@@ -437,7 +437,8 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
     final_key = _sig([{**sc, "_f": [_stamp(sc.get(k)) for k in ("image", "image_b", "audio", "clip", "sfx") if sc.get(k)]} for sc in scenes],
                      _stamp(music) if music else None, subs, _sig(subs_text),
                      {k: fx.get(k) for k in ("transition", "look", "motion_strength", "voice_master", "parallax", "language", "motion_graphics", "music_db")},
-                     _stamp(fx.get("watermark")) if fx.get("watermark") else None, width, height, fps, fade, config.get("crossfade"), encoder())
+                     _stamp(fx.get("watermark")) if fx.get("watermark") else None, width, height, fps, fade, config.get("crossfade"), encoder(),
+                     *([_gfx_rev()] if any(sc.get("graphic") or sc.get("cards") or sc.get("mark") for sc in scenes) else []))
     if _kept(final, final_key):
         log("Video đã dựng xong ở lần trước (cùng ảnh, giọng, âm thanh và phụ đề): dùng lại, không dựng lại.")
         tick(1.0)
@@ -448,7 +449,8 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
         return _sig(kind, _stamp(sc.get("image")), _stamp(sc.get("clip")) if sc.get("clip") else None, sc.get("motion"), sc.get("mark"), sc.get("cards"),
                     frames, width, height, fps, zoom, encoder(),
                     *([sc.get("tension"), _stamp(sc["image_b"]) if sc.get("image_b") else None, sc.get("route")] if sc.get("tension") or sc.get("image_b") or sc.get("route") else []),
-                    *([sc.get("graphic")] if sc.get("graphic") else []))
+                    *([sc.get("graphic")] if sc.get("graphic") else []),
+                    *([_gfx_rev()] if sc.get("graphic") or sc.get("cards") or sc.get("mark") else []))
     keys: dict[int, str] = {}
     # motion graphics (a channel setting, motion.py): the opening line, chapter cards, names, and the date / map cards,
     # each kind drawn in one go before the clips; a scene whose card did not come out gets the still one (or none)
@@ -670,3 +672,9 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
         raise ProcError("FFmpeg không tạo ra final.mp4")
     _keep(out, final_key)
     return out
+
+
+def _gfx_rev() -> str:
+    from . import motion
+
+    return motion.code_rev()

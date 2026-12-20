@@ -27,6 +27,22 @@ from pathlib import Path
 from .. import config
 
 HF_VERSION = "0.10.8"
+
+
+def code_rev() -> str:
+    """What the graphics are drawn with (this file and the map's): a rendered scene with a graphic is made again when
+    they change, not taken from the last render (#133, 2026-12-20: fixed labels would have come back as they were)."""
+    if not hasattr(code_rev, "v"):
+        import hashlib
+
+        h = hashlib.sha256()
+        for f in ("motion.py", "geomap.py"):
+            try:
+                h.update((Path(__file__).with_name(f)).read_bytes())
+            except OSError:
+                pass
+        code_rev.v = h.hexdigest()[:12]
+    return code_rev.v
 GSAP_VERSION = "3.15.1"
 FPS = 30
 FRAMES = {"hook": 102, "chapter": 126, "name": 114, "mark": 168, "fact": 96, "route": 174,
