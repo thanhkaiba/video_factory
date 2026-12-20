@@ -112,8 +112,23 @@ def sea_route(stops: list[dict]) -> list[list[float]]:
 def frame_box(stops: list[dict], route: list[list[float]], w: int, h: int) -> dict:
     """The region shown, in degrees around a central meridian (clon): lon0..lon1 relative to it, lat0..lat1, with room
     for the labels and the title, cut to the frame's shape (equirectangular: degrees are linear)."""
-    pts = route + [[float(s["lon"]), float(s["lat"])] for s in stops]
-    pts = _unwrap(pts)
+    # the route is one line, unwrapped along itself; each stop is the copy of it nearest the route (unwrapping the
+    # stops after the route's end put them a world away: #138's five makers in California, Holland and Tokyo framed
+    # 870 degrees wide, the map a small box at the bottom of the frame, 2026-12-20)
+    pts = _unwrap(route) if route else []
+    mid = sum(p[0] for p in pts) / len(pts) if pts else float(stops[0]["lon"])
+    sp = []
+    for s in stops:
+        lon = float(s["lon"])
+        lon += 360 * round((mid - lon) / 360)
+        sp.append([lon, float(s["lat"])])
+    pts = pts + sp
+    if max(p[0] for p in pts) - min(p[0] for p in pts) > 290:
+        # round the world: the stops are framed (the shortest arc that holds them all), the lanes run off the edges
+        ring = sorted(((float(s["lon"]) % 360), float(s["lat"])) for s in stops)
+        gaps = [((ring[(k + 1) % len(ring)][0] - ring[k][0]) % 360 or (360 if len(ring) == 1 else 0), k) for k in range(len(ring))]
+        start = ring[(max(gaps)[1] + 1) % len(ring)][0]
+        pts = [[start + ((lon - start) % 360), lat] for lon, lat in ring]
     lons, lats = [p[0] for p in pts], [p[1] for p in pts]
     clon = (min(lons) + max(lons)) / 2
     lo0, lo1 = min(lons) - clon, max(lons) - clon
@@ -129,6 +144,10 @@ def frame_box(stops: list[dict], route: list[list[float]], w: int, h: int) -> di
     else:
         extra = span_x / want - span_y
         la0, la1 = la0 - extra / 2, la1 + extra / 2
+    if la1 - la0 > 168:   # more than the world is tall: the frame is the whole height, as wide as its shape allows
+        cx = (lo0 + lo1) / 2
+        la0, la1 = -84.0, 84.0
+        lo0, lo1 = cx - 84 * want, cx + 84 * want
     if la1 > 84:
         la0, la1 = la0 - (la1 - 84), 84.0
     if la0 < -84:

@@ -127,3 +127,19 @@ class GraphicsHere(unittest.TestCase):
             self.assertEqual(drawn, ["chart_bar"])
             with mock.patch.object(jobs, "scene_files", side_effect=RuntimeError("disk")):
                 jobs.graphics_here(1, scenes, [0], 1920, 1080, "ja", lambda m: None)   # said, not raised
+
+
+def test_a_map_with_stops_round_the_world_stays_inside_the_world():
+    """California, Holland and Tokyo (#138), or Kuwait, Japan and the US (#133): the frame was 870 degrees wide and
+    400 tall, the world a small box at the bottom of the picture."""
+    from app.pipeline import geomap
+
+    for stops in ([{"name": "A", "lat": 37.35, "lon": -121.96}, {"name": "B", "lat": 37.55, "lon": -121.99},
+                   {"name": "C", "lat": 51.42, "lon": 5.40}, {"name": "D", "lat": 35.67, "lon": 139.74}],
+                  [{"name": "K", "lat": 29.3, "lon": 48.0}, {"name": "J", "lat": 35.6, "lon": 139.8}, {"name": "U", "lat": 29.7, "lon": -95.0}]):
+        d = geomap.card_data({"stops": stops}, 1920, 1080)
+        b = d["box"]
+        assert -84.01 <= b["lat0"] < b["lat1"] <= 84.01
+        assert b["lon1"] - b["lon0"] <= 300
+        for s in d["stops"]:   # every place is in the picture
+            assert b["lon0"] - 0.01 <= s["lon"] - b["clon"] <= b["lon1"] + 0.01
