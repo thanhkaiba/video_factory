@@ -143,3 +143,18 @@ def test_a_map_with_stops_round_the_world_stays_inside_the_world():
         assert b["lon1"] - b["lon0"] <= 300
         for s in d["stops"]:   # every place is in the picture
             assert b["lon0"] - 0.01 <= s["lon"] - b["clon"] <= b["lon1"] + 0.01
+
+
+def test_a_long_map_scene_is_drawn_to_its_end(tmp_path, monkeypatch):
+    """Owner 2026-12-20: a 9-second drawing held on its last frame stopped the ships after a short run."""
+    from app.pipeline import geomap
+    asked = {}
+    monkeypatch.setattr(geomap, "_render", lambda specs, work, w, h, lang, still, log=print, frames=geomap.FRAMES: asked.setdefault("f", frames) and (None, []))
+    geomap.clip({}, tmp_path, 1920, 1080, 30, 15 * 30, "ja", tmp_path / "m.mp4")
+    assert asked["f"] == 15 * 30
+    asked.clear()
+    geomap.clip({}, tmp_path, 1920, 1080, 30, 4 * 30, "ja", tmp_path / "m.mp4")
+    assert asked["f"] == geomap.FRAMES
+    asked.clear()
+    geomap.clip({}, tmp_path, 1920, 1080, 30, 90 * 30, "ja", tmp_path / "m.mp4")
+    assert asked["f"] == geomap.MAX_FRAMES

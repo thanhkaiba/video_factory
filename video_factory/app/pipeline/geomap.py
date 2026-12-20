@@ -291,7 +291,12 @@ CSS = """
 .rglow { fill: none; stroke: rgba(255,210,63,.45); stroke-width: calc(var(--u) * 16); stroke-linecap: round; stroke-linejoin: round; filter: url(#blur); }
 .rline { fill: none; stroke: #ff4d5a; stroke-width: calc(var(--u) * 6); stroke-linecap: round; stroke-linejoin: round; }
 .rflow { fill: none; stroke: #ffe08a; stroke-width: calc(var(--u) * 3.2); stroke-linecap: round; opacity: 0; }
-.ship { fill: #f4f7fb; stroke: #0a1424; stroke-width: 1.4; opacity: 0; }
+.ship { opacity: 0; }
+.ship .hull { fill: #e8edf4; stroke: #0a1424; stroke-width: 1.4; }
+.ship .deck { fill: #a5372d; }
+.ship .pipe { fill: none; stroke: #e8edf4; stroke-width: 1; opacity: .8; }
+.ship .brdg { fill: #f8fafc; stroke: #0a1424; stroke-width: 1; }
+.ship .wake { fill: url(#wakeg); }
 .sphere { fill: url(#ocean); }
 .gland { fill: #1d3049; stroke: rgba(150,200,255,.45); stroke-width: .6; }
 .grat { fill: none; stroke: rgba(150,190,255,.12); stroke-width: .6; }
@@ -320,7 +325,6 @@ function topo(name) {
   if (!TOPO[name]) { const x = new XMLHttpRequest(); x.open("GET", "assets/" + name, false); x.send(); TOPO[name] = JSON.parse(x.responseText); }
   return TOPO[name];
 }
-const SHIP = "M -1 -0.32 L 0.55 -0.32 L 1 0 L 0.55 0.32 L -1 0.32 Z";
 function card(k, d, start, secs, still) {
   const box = document.getElementById("c" + k), q = (s) => box.querySelector(s), qa = (s) => box.querySelectorAll(s);
   const W = d.w, H = d.h, U = Math.min(W, H) / 1080, R = Math.PI / 180, B = d.box;
@@ -383,9 +387,11 @@ function card(k, d, start, secs, still) {
   function sail(t) {   // t: seconds since the ships set out
     ships.forEach((sh, j) => {
       const li = j % NL, rl = lines[li], L = lens[li], per = Math.ceil(ships.length / NL), nth = Math.floor(j / NL);
-      const f = ((t * 90 * U / L + nth / per + li * 0.37) % 1 + 1) % 1, a = rl.getPointAtLength(f * L), b = rl.getPointAtLength(Math.min(L, f * L + 2));
+      // faster than it was (owner 2026-12-20), and in a short scene fast enough to cover a third of its lane
+      const v = Math.max(140 * U, 0.35 * L / Math.max(1, secs - 4.6));
+      const f = ((t * v / L + nth / per + li * 0.37) % 1 + 1) % 1, a = rl.getPointAtLength(f * L), b = rl.getPointAtLength(Math.min(L, f * L + 2));
       const ang = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
-      sh.setAttribute("transform", `translate(${a.x},${a.y}) rotate(${ang}) scale(${13 * U})`);
+      sh.setAttribute("transform", `translate(${a.x},${a.y}) rotate(${ang}) scale(${SHIP_SIZE * U})`);
       sh.style.opacity = f < 0.03 || f > 0.97 ? 0 : 1;
     });
   }
@@ -453,8 +459,10 @@ def _card_html(k: int, d: dict) -> str:
     defs = ('<defs><filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.2" result="b"/>'
             '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>'
             '<filter id="blur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="6"/></filter>'
+            '<linearGradient id="wakeg" x1="1" y1="0" x2="0" y2="0"><stop offset="0%" stop-color="#e6f1ff" stop-opacity=".55"/>'
+            '<stop offset="100%" stop-color="#e6f1ff" stop-opacity="0"/></linearGradient>'
             '<radialGradient id="ocean" cx="45%" cy="40%" r="65%"><stop offset="0%" stop-color="#16345a"/><stop offset="100%" stop-color="#060f1e"/></radialGradient></defs>')
-    ships = "".join(f'<path class="ship" vector-effect="non-scaling-stroke" d="{SHIP_D}"/>' for _ in range(max(3, len(d["legs"]))))
+    ships = "".join(SHIP_SVG for _ in range(max(3, len(d["legs"]))))
     lanes = "".join(f'<path class="rglow l{j}"/>' for j in range(len(d["legs"]))) + "".join(f'<path class="rline l{j}"/>' for j in range(len(d["legs"]))) \
         + "".join(f'<path class="rflow l{j}"/>' for j in range(len(d["legs"])))
     return (f'<div class="stage"><div class="cam">'
@@ -465,11 +473,21 @@ def _card_html(k: int, d: dict) -> str:
             f'<div class="vig"></div>{hdr}{src}</div>')
 
 
-SHIP_D = "M -1 -0.34 L 0.45 -0.34 Q 0.85 -0.3 1.15 0 Q 0.85 0.3 0.45 0.34 L -1 0.34 Z"
+# a tanker seen from above (owner 2026-12-20: the arrow-like marker was small and did not read as a ship): its wake, the
+# hull with a pointed bow, the red deck with its pipe line, the bridge at the stern
+SHIP_SVG = ('<g class="ship">'
+            '<path class="wake" d="M -1.02 -0.17 L -3.1 -0.55 L -3.1 0.55 L -1.02 0.17 Z"/>'
+            '<path class="hull" vector-effect="non-scaling-stroke" d="M -1 -0.3 L 0.55 -0.3 Q 0.98 -0.26 1.22 0 Q 0.98 0.26 0.55 0.3 L -1 0.3 Q -1.07 0 -1 -0.3 Z"/>'
+            '<path class="deck" d="M -0.58 -0.19 L 0.52 -0.19 Q 0.84 -0.16 1.0 0 Q 0.84 0.16 0.52 0.19 L -0.58 0.19 Z"/>'
+            '<path class="pipe" vector-effect="non-scaling-stroke" d="M -0.55 0 L 0.9 0"/>'
+            '<rect class="brdg" vector-effect="non-scaling-stroke" x="-0.94" y="-0.24" width="0.32" height="0.48" rx="0.04"/>'
+            '</g>')
+SHIP_SIZE = 30   # half the ship's length in px at 1080 (it was 13)
+MAX_FRAMES = 30 * 30   # a map scene longer than 30 s holds its last frame (the ships sail on until then)
 
 
-def page(cards: list[dict], w: int, h: int, still: bool) -> str:
-    secs = (1 / motion.FPS) if still else FRAMES / motion.FPS
+def page(cards: list[dict], w: int, h: int, still: bool, frames: int = FRAMES) -> str:
+    secs = (1 / motion.FPS) if still else frames / motion.FPS
     total = secs * len(cards)
     u = min(w, h) / 1080
     clips = "\n".join(f'<div id="c{k}" class="clip" data-start="{k * secs:.4f}" data-duration="{secs:.4f}" data-track-index="1" '
@@ -494,6 +512,7 @@ html, body {{ margin: 0; background: #07101d; }}
 <script>
 window.__timelines = window.__timelines || {{}};
 const tl = gsap.timeline({{ paused: true }});
+const SHIP_SIZE = {SHIP_SIZE};
 {SCRIPT}
 const CARDS = {data};
 CARDS.forEach((d, k) => card(k, d, k * {secs:.6f}, {secs:.6f}, {"true" if still else "false"}));
@@ -540,7 +559,7 @@ def _project(work: Path, lang: str) -> Path:
     return p
 
 
-def _render(specs: list[dict], work: Path, w: int, h: int, lang: str, still: bool, log=print) -> tuple[Path | None, list[int]]:
+def _render(specs: list[dict], work: Path, w: int, h: int, lang: str, still: bool, log=print, frames: int = FRAMES) -> tuple[Path | None, list[int]]:
     """One HyperFrames render of these maps. Returns the frames folder and which specs came in (in order)."""
     if not ready():
         return None, []
@@ -552,9 +571,9 @@ def _render(specs: list[dict], work: Path, w: int, h: int, lang: str, still: boo
             keep.append(i)
     if not cards:
         return None, []
-    html = page(cards, w, h, still) + f"<!-- {lang} -->"
+    html = page(cards, w, h, still, frames) + f"<!-- {lang} -->"
     proj = work / "geomap"
-    n = (1 if still else FRAMES) * len(cards)
+    n = (1 if still else frames) * len(cards)
     try:   # drawn before (a render resumed): its frames are used again
         if (proj / "index.html").read_text(encoding="utf-8") == html and len(list((proj / "frames").glob("frame_*.png"))) >= n:
             return proj / "frames", keep
@@ -567,7 +586,7 @@ def _render(specs: list[dict], work: Path, w: int, h: int, lang: str, still: boo
         im = relief(d["box"], w, h, log)
         (im if im is not None else Image.new("RGB", (w, h), (12, 22, 38))).save(proj / "assets" / f"relief_{k}.jpg", quality=92)
     (proj / "index.html").write_text(html, encoding="utf-8")
-    return motion._run(proj, n, log, timeout=180 + (8 * len(cards) if still else n // 2)), keep
+    return motion._run(proj, n, log, timeout=180 + (8 * len(cards) if still else int(n * 1.6))), keep   # (~1 s a frame on the 1660)
 
 
 def _frames(fdir: Path) -> list[Path]:
@@ -620,16 +639,18 @@ def stills(specs: list[dict], outs: list[Path], w: int, h: int, lang: str, work:
 
 
 def clip(spec: dict, work: Path, w: int, h: int, fps: int, frames: int, lang: str, out_mp4: Path, log=print) -> bool:
-    """The animated map as the scene's clip (held on its last frame when the scene is longer)."""
+    """The animated map as the scene's clip, as long as the scene: its ships sail on to its end (owner 2026-12-20: a
+    9-second drawing held on its last frame stopped them after a short run); past MAX_FRAMES it holds its last frame."""
     from .. import config
     from . import render as _render_mod
 
-    fdir, keep = _render([spec], work, w, h, lang, False, log)
+    want = max(FRAMES, min(MAX_FRAMES, math.ceil(frames / max(1, fps) * motion.FPS)))
+    fdir, keep = _render([spec], work, w, h, lang, False, log, frames=want)
     if not fdir or not keep:
         return False
     got = _frames(fdir)
     pattern = str(fdir / (got[0].name.rsplit("_", 1)[0] + "_%0" + str(len(got[0].stem.rsplit("_", 1)[1])) + "d.png"))
-    extra_s = max(0.0, frames / max(1, fps) - FRAMES / motion.FPS)
+    extra_s = max(0.0, frames / max(1, fps) - want / motion.FPS)
     vf = f"fps={fps},scale={w}:{h}:flags=lanczos" + (f",tpad=stop_mode=clone:stop_duration={extra_s + 0.5:.3f}" if extra_s > 0 else "") + ",format=yuv420p"
     _render_mod.run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-framerate", str(motion.FPS), "-i", pattern, "-vf", vf,
                      "-frames:v", str(frames), *_render_mod._venc(16), "-an", str(out_mp4)])
