@@ -4091,6 +4091,14 @@ def yt_video_privacy(cid: int, yid: str, body: dict):
         ytprofile.refresh(cid)
     except Exception as e:  # noqa: BLE001
         _fail(ValueError(f"YouTube chưa nhận: {youtube._reason(e)}"))
+    if body.get("privacy") == "public":   # a private Short takes no comment (#129, 2026-12-20): its link comment goes now
+        mine = next((v for v in db.list_videos() if (v.get("meta") or {}).get("teaser_id") == yid
+                     and not (v.get("meta") or {}).get("teaser_comment_id")), None)
+        if mine:
+            try:
+                jobs.teaser_comment(mine["id"], log=lambda m: db.log(mine["id"], m))
+            except Exception:  # noqa: BLE001 - the privacy is changed either way
+                pass
     return {"ok": True}
 
 
