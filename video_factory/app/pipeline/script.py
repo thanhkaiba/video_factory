@@ -944,7 +944,8 @@ CALM_SCENES = (
 # how long a shot stays on screen (seconds): (at least, at most). A map's animation (geomap.py: the globe turns 2.5 s,
 # the route draws, the stops pop up, the flow starts at 4.8 s) needs ~7 s before it can be read; a chart builds in ~2 s.
 SHOT_HOLD = {"photo": (6.0, 16.0), "map_route_full": (12.0, 24.0), "chart_bar": (9.0, 22.0), "split_compare": (10.0, 22.0),
-             "flow_chain": (10.0, 22.0)}
+             "flow_chain": (10.0, 22.0), "stat_big": (6.0, 16.0), "before_after": (8.0, 20.0), "donut": (9.0, 22.0),
+             "unit_grid": (8.0, 20.0), "line_chart": (10.0, 22.0)}
 SHOT_MAX = 30.0
 
 # what a full-screen graphic may say, so its type can be big enough to read on a phone (owner, 2026-12-20: a flow of
@@ -2670,6 +2671,30 @@ def rhythm_pass(ch: dict, sb: dict, log=print) -> None:
         + (f", bỏ {cut} tiếng động lặp." if cut else "."))
 
 
+# the full-screen graphics built in code (motion.py). The data cards (2026-12-21, owner: "cách hiện số liệu, anim hiện
+# biểu đồ, trôi số") all carry their numbers in `items` like chart_bar, so a translation and the checks treat them alike.
+DATA_CARDS = ("stat_big", "before_after", "donut", "unit_grid", "line_chart")
+GRAPHIC_KINDS = ("map_route_full", "chart_bar", "flow_chain", "split_compare") + DATA_CARDS
+ITEM_KINDS = ("chart_bar",) + DATA_CARDS
+CHART_KINDS = ("chart_bar", "split_compare", "flow_chain") + DATA_CARDS   # what real_charts may make
+DATA_CARD_TEXT = (
+    "- `stat_big`: ONE key number said in the scene, shown huge and rolled in like an odometer (one item: `display` "
+    "such as '月250万円' or '3.2兆円', `label` what it counts, `value` the number).\n"
+    "- `before_after`: a price, count or share that changed (exactly two items in order, before then after, same unit: "
+    "`label` such as '2019年' / '2024年' or '値上げ前' / '値上げ後', `display`, numeric `value`; the change badge is worked "
+    "out from the values).\n"
+    "- `donut`: shares of one whole (2-4 items, `value` in percent adding up to at most 100, `highlight` the key one; "
+    "put the rest in an 'others' item only when the narration or brief gives it).\n"
+    "- `unit_grid`: 'X in 10' of something (one item: `value` the percent 0-100, `display` such as '6割' or '60%', "
+    "`label` what share it is), drawn as ten squares with X lit.\n"
+    "- `line_chart`: one quantity over time (3-8 items in time order: `label` the year or period, numeric `value`, "
+    "short `display`; `highlight` the turning point the narration talks about).\n")
+
+
+def _num_in(text: str) -> bool:
+    return bool(re.search(r"\d", str(text or "")))
+
+
 EXPLAINER_SCHEMA = {
     "type": "object",
     "properties": {
@@ -2679,7 +2704,7 @@ EXPLAINER_SCHEMA = {
                 "type": "object",
                 "properties": {
                     "i": {"type": "integer"},
-                    "kind": {"type": "string", "enum": ["map_route_full", "chart_bar", "flow_chain", "split_compare"]},
+                    "kind": {"type": "string", "enum": list(GRAPHIC_KINDS)},
                     "title": {"type": "string"},
                     "subtitle": {"type": "string"},
                     "source": {"type": "string"},
@@ -2751,7 +2776,7 @@ def _clean_graphic(g: dict) -> dict | None:
     title = " ".join(str(g.get("title") or "").split())[:60]
     subtitle = " ".join(str(g.get("subtitle") or "").split())[:80]
     source = " ".join(str(g.get("source") or "").split())[:72]
-    if not title or kind not in ("map_route_full", "chart_bar", "flow_chain", "split_compare"):
+    if not title or kind not in GRAPHIC_KINDS:
         return None
     base = {"kind": kind, "title": title, "subtitle": subtitle, "source": source}
     if kind == "map_route_full":
@@ -2788,6 +2813,43 @@ def _clean_graphic(g: dict) -> dict | None:
         if len(items) < 2:
             return None
         return {**base, "items": items}
+    if kind in DATA_CARDS:
+        items = []
+        for it in (g.get("items") or [])[:8]:
+            if not isinstance(it, dict):
+                continue
+            try:
+                val = float(it["value"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            lbl = " ".join(str(it.get("label") or "").split())[:26]
+            disp = " ".join(str(it.get("display") or "").split())[:14] or f"{val:g}"
+            items.append({"label": lbl, "value": val, "display": disp, "highlight": bool(it.get("highlight"))})
+        if not all(_num_in(it["display"]) for it in items):   # a number card without a number on it says nothing
+            return None
+        if kind in ("stat_big", "unit_grid"):
+            if not items or not items[0]["label"]:
+                return None
+            if kind == "unit_grid" and not 0 < items[0]["value"] <= 100:
+                return None
+            return {**base, "items": items[:1]}
+        if kind == "before_after":
+            if len(items) < 2 or not (items[0]["value"] > 0 and items[1]["value"] >= 0) or items[0]["value"] == items[1]["value"]:
+                return None
+            return {**base, "items": items[:2]}
+        if kind == "donut":
+            items = [it for it in items[:4] if it["label"] and it["value"] > 0]
+            if len(items) < 2 or sum(it["value"] for it in items) > 100.5:
+                return None
+            return {**base, "items": items}
+        if kind == "line_chart":
+            items = [it for it in items if it["label"]]
+            if len(items) < 3:
+                return None
+            hot = [k for k, it in enumerate(items) if it["highlight"]]
+            for k, it in enumerate(items):   # one turning point at most
+                it["highlight"] = bool(hot) and k == hot[0]
+            return {**base, "items": items}
     if kind == "flow_chain":
         steps = []
         for st in (g.get("steps") or [])[:4]:   # (GRAPHIC_TEXT: four stages at most, big type)
@@ -2839,7 +2901,7 @@ def explainer_pass(ch: dict, sb: dict, research_text: str = "", log=print) -> in
         f"Choose about {target} scenes (roughly 45-55% of the video, alternating with atmospheric documentary photos so "
         "the video stays visually dynamic; skip scene 0 and chapter-opening scenes) to replace the background picture "
         "with a FULL-SCREEN animated graphic.\n"
-        "Four visual types:\n"
+        "Map and diagram types:\n"
         "- `map_route_full`: shipping lanes, chokepoints, cables, pipelines, trade routes across 2-5 REAL places in order "
         "(real decimal `lat`, `lon`; set `hot=true` on the bottleneck/chokepoint). Leave `items`/`steps` empty and `left`/`right` empty.\n"
         "- `chart_bar`: 3-6 ranked bars comparing market shares, volumes, costs, distances or capacities mentioned in that scene "
@@ -2847,10 +2909,14 @@ def explainer_pass(ch: dict, sb: dict, research_text: str = "", log=print) -> in
         "NEVER invent numbers that contradict the narration or research brief.\n"
         "- `flow_chain`: 3-4 linked supply-chain or causal stages (`stage`, short `detail`, key `metric`, `hot=true` on the single point of failure).\n"
         "- `split_compare`: side-by-side comparison (`left` vs `right`: `heading`, big KPI `metric`, 2-3 crisp `points`, `tone`: 'cool' or 'warn').\n"
+        "Number cards (fill `items`, leave `stops`/`steps`/`left`/`right` empty), pick the one that fits what the line says:\n"
+        + DATA_CARD_TEXT +
+        "Choose the simplest card for the point: one number -> `stat_big`, a change -> `before_after`, a share -> `donut` "
+        "or `unit_grid`, a trend over years -> `line_chart`, a ranking of 3-6 -> `chart_bar`.\n"
         + GRAPHIC_TEXT +
         f"Rules: write EVERY visible label, title, subtitle and point in natural, crisp {lang_name} (short scannable phrases, never long sentences). "
         "Include a short `source` line (e.g. 'Source: METI / World Bank 2025') whenever the brief gives a source, else ''. "
-        "Vary the four types across the video; never put two identical types back-to-back when another type fits.",
+        "Vary the types across the video; never put two identical types back-to-back when another type fits.",
         f"TITLE: {sb.get('title', '')}\n\n"
         + (f"VERIFIED RESEARCH BRIEF (ground every number and source in this):\n{research_text[:6000]}\n\n" if research_text else "")
         + f"SCENES:\n{listing}",
@@ -2959,8 +3025,8 @@ def real_charts(ch: dict, sb: dict, research_text: str = "", log=print, skip=lam
               "share rings, price lines, statistics pages, a chart on a screen) into exact charts built in code. For each "
               "scene whose picture is about data, return one graphic showing that data: `chart_bar` (2-6 bars: real "
               "numeric `value`, short `display` such as '94%' or '1,224万kL', `highlight` on the key one), `split_compare` "
-              "(before vs after, this vs that: `left`/`right` with heading, big metric, 2-3 short points, tone 'cool' or "
-              "'warn') or `flow_chain` (3-4 linked stages). " + GRAPHIC_TEXT + " Every number comes from the scene's narration or the research "
+              "(this vs that in words: `left`/`right` with heading, big metric, 2-3 short points, tone 'cool' or "
+              "'warn'), `flow_chain` (3-4 linked stages), or one of the number cards:\n" + DATA_CARD_TEXT + GRAPHIC_TEXT + " Every number comes from the scene's narration or the research "
               "brief, never invented; when the picture shows shapes without numbers, take the numbers the narration says. "
               f"Every label in natural, short {lang_name}. Return nothing for a scene whose chart is only a small part of a "
               "wider photo or whose numbers you cannot ground. Leave the fields of the other kinds empty.")
@@ -2973,7 +3039,7 @@ def real_charts(ch: dict, sb: dict, research_text: str = "", log=print, skip=lam
             i = int(g["i"])
         except (KeyError, TypeError, ValueError):
             continue
-        clean = _clean_graphic(g) if i in todo and g.get("kind") in ("chart_bar", "split_compare", "flow_chain") else None
+        clean = _clean_graphic(g) if i in todo and g.get("kind") in CHART_KINDS else None
         if clean:
             scenes[i]["graphic"] = clean
             scenes[i].pop("route", None)
@@ -3032,7 +3098,7 @@ def _extract_graphic_texts(g: dict | None) -> list[str]:
     kind = g.get("kind")
     if kind == "map_route_full":
         out += [str(s.get("name") or "") for s in g.get("stops") or []]
-    elif kind == "chart_bar":
+    elif kind in ITEM_KINDS:
         for it in g.get("items") or []:
             out += [str(it.get("label") or ""), str(it.get("display") or "")]
     elif kind == "flow_chain":
@@ -3059,7 +3125,7 @@ def _apply_graphic_texts(g: dict | None, texts: list[str]) -> dict | None:
     if kind == "map_route_full":
         for s in res.get("stops") or []:
             s["name"] = next(it) or s["name"]
-    elif kind == "chart_bar":
+    elif kind in ITEM_KINDS:
         for item in res.get("items") or []:
             item["label"] = next(it) or item["label"]
             item["display"] = next(it) or item["display"]

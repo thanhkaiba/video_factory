@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -38,7 +39,7 @@ def still_rev() -> str:
         import marshal
 
         h = hashlib.sha256()
-        for fn in (render_still_preview, _prepare_full_spec, _pil_font, _wrap_text):
+        for fn in (render_still_preview, _still_data, _prepare_full_spec, _pil_font, _wrap_text):
             try:
                 h.update(inspect.getsource(fn).encode())
             except (OSError, TypeError):   # (the packed app has no sources: its compiled code)
@@ -84,7 +85,8 @@ GSAP_VERSION = "3.15.1"
 FPS = 30
 FRAMES = {"hook": 102, "chapter": 126, "name": 114, "mark": 168, "fact": 96, "route": 174,
           "map_route_full": 225, "chart_bar": 195, "flow_chain": 210, "split_compare": 195,
-          "chapter_wipe": 108, "chapter_shutter": 114, "chapter_agenda": 126}
+          "chapter_wipe": 108, "chapter_shutter": 114, "chapter_agenda": 126,
+          "stat_big": 150, "before_after": 180, "donut": 180, "unit_grid": 165, "line_chart": 210}
 # a chapter's way in (a channel's chapter_styles, taken in turn): owner 2026-12-21, after Japanese explainers - one card
 # for every chapter felt the same. rule = the card over the picture; wipe = a colour panel sweeps the frame; shutter = two
 # dark halves close on the title and open; agenda = the video's map, the chapters so far ticked, this one lit.
@@ -97,7 +99,12 @@ def _step_no(idx: int) -> str:
     return str(idx + 1)
 
 
-FULL_KINDS = ("map_route_full", "chart_bar", "flow_chain", "split_compare")
+FULL_KINDS = ("map_route_full", "chart_bar", "flow_chain", "split_compare", "stat_big", "before_after", "donut", "unit_grid", "line_chart")
+# the data cards of 2026-12-21 (owner: "cách hiện số liệu, anim hiện biểu đồ, trôi số"): one key number rolled up big
+# (stat_big), a price or count before and after with its change (before_after), shares of a whole (donut), "6 in 10"
+# as ten squares (unit_grid) and a line drawn through the years (line_chart). Numbers roll in like an odometer (_odo):
+# digit strips moved by transforms only, so every frame the renderer seeks to is exact.
+DATA_KINDS = ("stat_big", "before_after", "donut", "unit_grid", "line_chart")
 
 
 def root() -> Path:
@@ -167,10 +174,125 @@ BOX = {"hook": (0.0, 0.33, 1.0, 0.34), "chapter": (0.03, 0.28, 0.68, 0.44), "nam
        "fact": (0.035, 0.60, 0.62, 0.20), "route": (0.50, 0.07, 0.465, 0.56),
        "map_route_full": (0.0, 0.0, 1.0, 1.0), "chart_bar": (0.0, 0.0, 1.0, 1.0),
        "flow_chain": (0.0, 0.0, 1.0, 1.0), "split_compare": (0.0, 0.0, 1.0, 1.0),
-       "chapter_wipe": (0.0, 0.0, 1.0, 1.0), "chapter_shutter": (0.0, 0.0, 1.0, 1.0), "chapter_agenda": (0.0, 0.0, 1.0, 1.0)}
+       "chapter_wipe": (0.0, 0.0, 1.0, 1.0), "chapter_shutter": (0.0, 0.0, 1.0, 1.0), "chapter_agenda": (0.0, 0.0, 1.0, 1.0),
+       "stat_big": (0.0, 0.0, 1.0, 1.0), "before_after": (0.0, 0.0, 1.0, 1.0), "donut": (0.0, 0.0, 1.0, 1.0),
+       "unit_grid": (0.0, 0.0, 1.0, 1.0), "line_chart": (0.0, 0.0, 1.0, 1.0)}
 ROUTE_MAP = (0.9, 0.82)   # the map inside the route card's box (shares of the box): the tile is cut to this shape
 
 CSS = {
+    "stat_big": """
+.stage { position: absolute; inset: 0; background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px), radial-gradient(circle at 30% 20%, #142238 0%, #09101c 75%);
+  background-size: calc(var(--u) * 72) calc(var(--u) * 72), calc(var(--u) * 72) calc(var(--u) * 72), 100% 100%; }
+.dhdr { position: absolute; left: 6%; right: 6%; top: 7%; }
+.dtitle { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 56); line-height: 1.15; color: #fff; opacity: 0; }
+.dsub { font-size: calc(var(--u) * 28); color: #ffd23f; margin-top: calc(var(--u) * 10); font-weight: 700; opacity: 0; }
+.drule { height: calc(var(--u) * 5); width: calc(var(--u) * 220); background: linear-gradient(90deg, #e63946, #ffd23f); margin-top: calc(var(--u) * 18); transform-origin: 0 50%; }
+.msrc { position: absolute; left: 5%; bottom: 4%; font-size: calc(var(--u) * 21); color: rgba(205,218,236,.7); }
+.dg { display: inline-block; height: 1.12em; line-height: 1.12em; overflow: hidden; vertical-align: bottom; }
+.strip { display: flex; flex-direction: column; }
+.strip span { display: block; height: 1.12em; line-height: 1.12em; text-align: center; }
+.odo { display: inline-flex; align-items: flex-end; white-space: nowrap; line-height: 1.12em; }
+.odo .ch { display: inline-block; height: 1.12em; line-height: 1.12em; }
+.sbwrap { position: absolute; left: 4%; right: 4%; top: 24%; bottom: 14%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.sbnum { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 230); color: #ffd23f; text-shadow: 0 calc(var(--u) * 10) calc(var(--u) * 40) rgba(0,0,0,.6); opacity: 0; }
+.sbnum .aff { font-size: .42em; color: #fff; margin: 0 .08em; align-self: flex-end; padding-bottom: .12em; }
+.sbline { height: calc(var(--u) * 8); width: 46%; margin-top: calc(var(--u) * 14); background: linear-gradient(90deg, #e63946, #ffd23f); transform-origin: 50% 50%; }
+.sblabel { font-family: VFHead, sans-serif; font-weight: 800; font-size: calc(var(--u) * 46); color: #e8eef7; margin-top: calc(var(--u) * 26); text-align: center; opacity: 0; }""",
+    "before_after": """
+.stage { position: absolute; inset: 0; background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px), radial-gradient(circle at 30% 20%, #142238 0%, #09101c 75%);
+  background-size: calc(var(--u) * 72) calc(var(--u) * 72), calc(var(--u) * 72) calc(var(--u) * 72), 100% 100%; }
+.dhdr { position: absolute; left: 6%; right: 6%; top: 7%; }
+.dtitle { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 56); line-height: 1.15; color: #fff; opacity: 0; }
+.dsub { font-size: calc(var(--u) * 28); color: #ffd23f; margin-top: calc(var(--u) * 10); font-weight: 700; opacity: 0; }
+.drule { height: calc(var(--u) * 5); width: calc(var(--u) * 220); background: linear-gradient(90deg, #e63946, #ffd23f); margin-top: calc(var(--u) * 18); transform-origin: 0 50%; }
+.msrc { position: absolute; left: 5%; bottom: 4%; font-size: calc(var(--u) * 21); color: rgba(205,218,236,.7); }
+.dg { display: inline-block; height: 1.12em; line-height: 1.12em; overflow: hidden; vertical-align: bottom; }
+.strip { display: flex; flex-direction: column; }
+.strip span { display: block; height: 1.12em; line-height: 1.12em; text-align: center; }
+.odo { display: inline-flex; align-items: flex-end; white-space: nowrap; line-height: 1.12em; }
+.odo .ch { display: inline-block; height: 1.12em; line-height: 1.12em; }
+.bawrap { position: absolute; left: 5%; right: 5%; top: 30%; bottom: 16%; display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * 30); }
+.bacard { flex: 1; max-width: 40%; padding: calc(var(--u) * 34) calc(var(--u) * 30); border-radius: calc(var(--u) * 24); text-align: center; opacity: 0; position: relative;
+  background: rgba(16,28,46,.92); border: calc(var(--u) * 3) solid rgba(160,174,192,.45); }
+.bacard.after { background: rgba(46,16,24,.94); border-color: #ff4d5a; box-shadow: 0 0 calc(var(--u) * 34) rgba(230,57,70,.4); }
+.balbl { font-family: VFHead, sans-serif; font-weight: 800; font-size: calc(var(--u) * 36); color: #cdd9ea; }
+.baval { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 104); color: #fff; margin-top: calc(var(--u) * 14); position: relative; display: inline-block; }
+.bacard.after .baval { color: #ffd23f; }
+.strike { position: absolute; left: -4%; right: -4%; top: 52%; height: calc(var(--u) * 9); background: #e63946; transform: rotate(-8deg) scaleX(0); transform-origin: 0 50%; border-radius: calc(var(--u) * 5); }
+.baarr { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 110); color: #ffd23f; opacity: 0; }
+.babadge { position: absolute; right: calc(var(--u) * -26); top: calc(var(--u) * -34); padding: calc(var(--u) * 10) calc(var(--u) * 22); border-radius: calc(var(--u) * 40);
+  background: #e63946; color: #fff; font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 44); transform: scale(0); box-shadow: 0 calc(var(--u) * 8) calc(var(--u) * 20) rgba(0,0,0,.45); }""",
+    "donut": """
+.stage { position: absolute; inset: 0; background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px), radial-gradient(circle at 30% 20%, #142238 0%, #09101c 75%);
+  background-size: calc(var(--u) * 72) calc(var(--u) * 72), calc(var(--u) * 72) calc(var(--u) * 72), 100% 100%; }
+.dhdr { position: absolute; left: 6%; right: 6%; top: 7%; }
+.dtitle { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 56); line-height: 1.15; color: #fff; opacity: 0; }
+.dsub { font-size: calc(var(--u) * 28); color: #ffd23f; margin-top: calc(var(--u) * 10); font-weight: 700; opacity: 0; }
+.drule { height: calc(var(--u) * 5); width: calc(var(--u) * 220); background: linear-gradient(90deg, #e63946, #ffd23f); margin-top: calc(var(--u) * 18); transform-origin: 0 50%; }
+.msrc { position: absolute; left: 5%; bottom: 4%; font-size: calc(var(--u) * 21); color: rgba(205,218,236,.7); }
+.dg { display: inline-block; height: 1.12em; line-height: 1.12em; overflow: hidden; vertical-align: bottom; }
+.strip { display: flex; flex-direction: column; }
+.strip span { display: block; height: 1.12em; line-height: 1.12em; text-align: center; }
+.odo { display: inline-flex; align-items: flex-end; white-space: nowrap; line-height: 1.12em; }
+.odo .ch { display: inline-block; height: 1.12em; line-height: 1.12em; }
+.dnwrap { position: absolute; left: 6%; right: 6%; top: 25%; bottom: 10%; display: flex; align-items: center; justify-content: center; gap: 6%; }
+.dnbox { position: relative; height: 100%; aspect-ratio: 1 / 1; opacity: 0; }
+.dnbox svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.seg { fill: none; stroke-width: 6.2; }
+.dnc { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.dnval { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 96); color: #ffd23f; }
+.dnlbl { font-family: VFHead, sans-serif; font-weight: 800; font-size: calc(var(--u) * 32); color: #e8eef7; margin-top: calc(var(--u) * 6); max-width: 70%; text-align: center; }
+.dnleg { display: flex; flex-direction: column; gap: calc(var(--u) * 22); max-width: 42%; }
+.dnrow { display: flex; align-items: center; gap: calc(var(--u) * 16); font-family: VFHead, sans-serif; font-weight: 800; font-size: calc(var(--u) * 38); color: #e8eef7; opacity: 0; }
+.dnrow i { flex: none; width: calc(var(--u) * 30); height: calc(var(--u) * 30); border-radius: calc(var(--u) * 7); }
+.dnrow b { color: #fff; font-weight: 900; margin-left: auto; padding-left: calc(var(--u) * 18); white-space: nowrap; }""",
+    "unit_grid": """
+.stage { position: absolute; inset: 0; background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px), radial-gradient(circle at 30% 20%, #142238 0%, #09101c 75%);
+  background-size: calc(var(--u) * 72) calc(var(--u) * 72), calc(var(--u) * 72) calc(var(--u) * 72), 100% 100%; }
+.dhdr { position: absolute; left: 6%; right: 6%; top: 7%; }
+.dtitle { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 56); line-height: 1.15; color: #fff; opacity: 0; }
+.dsub { font-size: calc(var(--u) * 28); color: #ffd23f; margin-top: calc(var(--u) * 10); font-weight: 700; opacity: 0; }
+.drule { height: calc(var(--u) * 5); width: calc(var(--u) * 220); background: linear-gradient(90deg, #e63946, #ffd23f); margin-top: calc(var(--u) * 18); transform-origin: 0 50%; }
+.msrc { position: absolute; left: 5%; bottom: 4%; font-size: calc(var(--u) * 21); color: rgba(205,218,236,.7); }
+.dg { display: inline-block; height: 1.12em; line-height: 1.12em; overflow: hidden; vertical-align: bottom; }
+.strip { display: flex; flex-direction: column; }
+.strip span { display: block; height: 1.12em; line-height: 1.12em; text-align: center; }
+.odo { display: inline-flex; align-items: flex-end; white-space: nowrap; line-height: 1.12em; }
+.odo .ch { display: inline-block; height: 1.12em; line-height: 1.12em; }
+.ugwrap { position: absolute; left: 6%; right: 6%; top: 27%; bottom: 10%; display: flex; align-items: center; justify-content: center; gap: 6%; }
+.ug { display: grid; grid-template-columns: repeat(5, calc(var(--u) * 118)); gap: calc(var(--u) * 22); }
+.ug i { display: block; width: calc(var(--u) * 118); height: calc(var(--u) * 118); border-radius: calc(var(--u) * 22); background: rgba(255,255,255,.12);
+  border: calc(var(--u) * 3) solid rgba(255,255,255,.18); opacity: 0; position: relative; }
+.ug i::after { content: ""; position: absolute; left: 34%; top: 16%; width: 32%; height: 32%; border-radius: 50%; background: rgba(255,255,255,.22); }
+.ug i::before { content: ""; position: absolute; left: 22%; bottom: 12%; width: 56%; height: 34%; border-radius: 40% 40% 12% 12%; background: rgba(255,255,255,.22); }
+.ugtxt { display: flex; flex-direction: column; align-items: flex-start; max-width: 40%; }
+.ugval { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 150); color: #ffd23f; }
+.uglbl { font-family: VFHead, sans-serif; font-weight: 800; font-size: calc(var(--u) * 40); color: #e8eef7; margin-top: calc(var(--u) * 10); opacity: 0; }""",
+    "line_chart": """
+.stage { position: absolute; inset: 0; background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px), radial-gradient(circle at 30% 20%, #142238 0%, #09101c 75%);
+  background-size: calc(var(--u) * 72) calc(var(--u) * 72), calc(var(--u) * 72) calc(var(--u) * 72), 100% 100%; }
+.dhdr { position: absolute; left: 6%; right: 6%; top: 7%; }
+.dtitle { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 56); line-height: 1.15; color: #fff; opacity: 0; }
+.dsub { font-size: calc(var(--u) * 28); color: #ffd23f; margin-top: calc(var(--u) * 10); font-weight: 700; opacity: 0; }
+.drule { height: calc(var(--u) * 5); width: calc(var(--u) * 220); background: linear-gradient(90deg, #e63946, #ffd23f); margin-top: calc(var(--u) * 18); transform-origin: 0 50%; }
+.msrc { position: absolute; left: 5%; bottom: 4%; font-size: calc(var(--u) * 21); color: rgba(205,218,236,.7); }
+.dg { display: inline-block; height: 1.12em; line-height: 1.12em; overflow: hidden; vertical-align: bottom; }
+.strip { display: flex; flex-direction: column; }
+.strip span { display: block; height: 1.12em; line-height: 1.12em; text-align: center; }
+.odo { display: inline-flex; align-items: flex-end; white-space: nowrap; line-height: 1.12em; }
+.odo .ch { display: inline-block; height: 1.12em; line-height: 1.12em; }
+.lcbox { position: absolute; left: 8%; right: 9%; top: 27%; bottom: 17%; }
+.lcbox svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.lcaxis { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--u) * 3); background: rgba(255,255,255,.3); transform-origin: 0 50%; }
+.lcline { fill: none; stroke: #4fd1c5; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.lcarea { stroke: none; }
+.lcdot { position: absolute; width: calc(var(--u) * 22); height: calc(var(--u) * 22); margin: calc(var(--u) * -11) 0 0 calc(var(--u) * -11); border-radius: 50%;
+  background: #4fd1c5; border: calc(var(--u) * 4) solid #fff; transform: scale(0); }
+.lcdot.hot { background: #e63946; width: calc(var(--u) * 30); height: calc(var(--u) * 30); margin: calc(var(--u) * -15) 0 0 calc(var(--u) * -15); }
+.lcx { position: absolute; bottom: calc(var(--u) * -54); transform: translateX(-50%); font-family: VFHead, sans-serif; font-weight: 800; font-size: calc(var(--u) * 28); color: #cdd9ea; white-space: nowrap; opacity: 0; }
+.lcv { position: absolute; transform: translate(-50%, -100%); margin-top: calc(var(--u) * -22); padding: calc(var(--u) * 6) calc(var(--u) * 16); border-radius: calc(var(--u) * 10);
+  background: rgba(7,12,22,.9); border: calc(var(--u) * 2) solid rgba(255,255,255,.25); font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 36); color: #fff; white-space: nowrap; opacity: 0; }
+.lcv.hot { border-color: #ff4d5a; color: #ffd23f; }""",
     "chapter_wipe": """
 .wr, .wy { position: absolute; inset: 0; }
 .wr { background: #e63946; } .wy { background: #ffd23f; }
@@ -284,6 +406,11 @@ CSS = {
 .cfill.hot { background: linear-gradient(90deg, #e63946, #ffd23f); box-shadow: 0 0 calc(var(--u) * 24) rgba(255,210,63,.45); }
 .cval { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 44); color: #fff; white-space: nowrap; transform-origin: 0 50%; }   /* 最大180万バレル never breaks into バ / レル (#133, 2026-12-20) */
 .cval.hot { color: #ffd23f; }
+.dg { display: inline-block; height: 1.12em; line-height: 1.12em; overflow: hidden; vertical-align: bottom; }
+.strip { display: flex; flex-direction: column; }
+.strip span { display: block; height: 1.12em; line-height: 1.12em; text-align: center; }
+.odo { display: inline-flex; align-items: flex-end; white-space: nowrap; line-height: 1.12em; }
+.odo .ch { display: inline-block; height: 1.12em; line-height: 1.12em; }
 .msrc { position: absolute; left: 5%; bottom: 4%; font-size: calc(var(--u) * 21); color: rgba(205,218,236,.7); }""",
     "flow_chain": """
 .stage { position: absolute; inset: 0; background: radial-gradient(circle at 50% 25%, #16243b 0%, #080f1a 78%); }
@@ -326,7 +453,112 @@ CSS = {
 }
 
 
+def _odo(text: str) -> str:
+    """A number that rolls in like an odometer: each digit a strip 0-9 twice over, moved (by the timeline) to its digit
+    after one full turn; every other character (comma, dot, unit, sign) stands still."""
+    out = []
+    for c in str(text or ""):
+        if c.isdigit():
+            idx = 10 + int(c)
+            out.append('<span class="dg"><span class="strip" data-i="%d">%s</span></span>' % (idx, "".join(f"<span>{n % 10}</span>" for n in range(20))))
+        else:
+            out.append(f'<span class="ch">{_esc(c)}</span>' if c.strip() else '<span class="ch">&nbsp;</span>')
+    return '<span class="odo">' + "".join(out) + "</span>"
+
+
+def _split_num(display: str) -> tuple[str, str, str]:
+    """'約250万円' -> ('約', '250', '万円'): the part that rolls and what stands around it."""
+    m = re.match(r"^(.*?)([+\-−]?\d[\d,.]*)(.*)$", str(display or ""))
+    return (m.group(1), m.group(2), m.group(3)) if m else (str(display or ""), "", "")
+
+
+def _dhdr(v: dict) -> str:
+    return (f'<div class="dhdr"><div class="dtitle">{_esc(v.get("title", ""))}</div>'
+            + (f'<div class="dsub">{_esc(v.get("subtitle", ""))}</div>' if v.get("subtitle") else "") + '<div class="drule"></div></div>')
+
+
+def _dsrc(v: dict) -> str:
+    return f'<div class="msrc">{_esc(v.get("source", ""))}</div>' if v.get("source") else ""
+
+
+DONUT_COLOURS = ("#4fd1c5", "#2b6cb0", "#a0aec0", "#805ad5")
+
+
+def _line_points(items: list[dict]) -> tuple[list[tuple[float, float]], float, float]:
+    """The points of a line chart in a 0-100 box (x across, y down), and the value range drawn. The axis starts at 0
+    unless the values sit far from it (then a little under the lowest), so a change is never drawn bigger than it is."""
+    vals = [float(it.get("value") or 0) for it in items]
+    lo_v, hi_v = min(vals), max(vals)
+    lo = 0.0 if lo_v >= 0 and (hi_v - lo_v) >= 0.35 * hi_v else lo_v - (hi_v - lo_v) * 0.25
+    hi = hi_v + (hi_v - lo) * 0.12 or 1.0
+    n = len(vals)
+    pts = [(4 + 92 * k / max(1, n - 1), 100 - 100 * (val - lo) / ((hi - lo) or 1.0)) for k, val in enumerate(vals)]
+    return pts, lo, hi
+
+
 def _markup(kind: str, k: int, v: dict) -> str:
+    if kind in DATA_KINDS:
+        items = [it for it in (v.get("items") or []) if isinstance(it, dict)]
+        if kind == "stat_big":
+            it = items[0] if items else {"display": "", "label": ""}
+            pre, num, suf = _split_num(it.get("display") or "")
+            big = (f'<span class="odo">' + (f'<span class="aff">{_esc(pre)}</span>' if pre else "") + "</span>"
+                   + (_odo(num) if num else "") + (f'<span class="odo"><span class="aff">{_esc(suf)}</span></span>' if suf else ""))
+            return (f'<div class="stage">{_dhdr(v)}<div class="sbwrap"><div class="sbnum odo">{big}</div><div class="sbline"></div>'
+                    f'<div class="sblabel">{_esc(it.get("label", ""))}</div></div>{_dsrc(v)}</div>')
+        if kind == "before_after":
+            a, b = (items + [{}, {}])[:2]
+            badge = str(v.get("badge") or "")
+            pre, num, suf = _split_num(b.get("display") or "")
+            return (f'<div class="stage">{_dhdr(v)}<div class="bawrap">'
+                    f'<div class="bacard before"><div class="balbl">{_esc(a.get("label", ""))}</div><div class="baval">{_esc(a.get("display", ""))}<div class="strike"></div></div></div>'
+                    f'<div class="baarr">→</div>'
+                    f'<div class="bacard after"><div class="balbl">{_esc(b.get("label", ""))}</div><div class="baval">{_esc(pre)}{_odo(num) if num else ""}{_esc(suf)}</div>'
+                    + (f'<div class="babadge">{_esc(badge)}</div>' if badge else "") + f'</div></div>{_dsrc(v)}</div>')
+        if kind == "donut":
+            total = sum(float(it.get("value") or 0) for it in items)
+            scale = 100.0 / total if total > 100 else 1.0
+            start, segs, rows, k_col = 0.0, [], [], 0
+            key = next((it for it in items if it.get("highlight")), items[0] if items else {})
+            for it in items:
+                share = float(it.get("value") or 0) * scale
+                if it is key:
+                    col = "#e63946"
+                else:
+                    col = DONUT_COLOURS[k_col % len(DONUT_COLOURS)]
+                    k_col += 1
+                segs.append(f'<circle class="seg" cx="21" cy="21" r="15.9155" stroke="{col}" stroke-dasharray="0 100" stroke-dashoffset="{-start:.3f}" data-len="{share:.3f}"></circle>')
+                rows.append(f'<div class="dnrow"><i style="background:{col}"></i>{_esc(it.get("label", ""))}<b>{_esc(it.get("display", ""))}</b></div>')
+                start += share
+            pre, num, suf = _split_num(key.get("display") or "")
+            return (f'<div class="stage">{_dhdr(v)}<div class="dnwrap"><div class="dnbox"><svg viewBox="0 0 42 42">'
+                    f'<circle cx="21" cy="21" r="15.9155" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="6.2"></circle>{"".join(segs)}</svg>'
+                    f'<div class="dnc"><div class="dnval">{_esc(pre)}{_odo(num) if num else ""}{_esc(suf)}</div><div class="dnlbl">{_esc(key.get("label", ""))}</div></div></div>'
+                    f'<div class="dnleg">{"".join(rows)}</div></div>{_dsrc(v)}</div>')
+        if kind == "unit_grid":
+            it = items[0] if items else {}
+            on = int(v.get("on") or 0)
+            pre, num, suf = _split_num(it.get("display") or "")
+            cells = "".join(f'<i class="{"on" if n < on else ""}"></i>' for n in range(10))
+            return (f'<div class="stage">{_dhdr(v)}<div class="ugwrap"><div class="ug">{cells}</div><div class="ugtxt">'
+                    f'<div class="ugval">{_esc(pre)}{_odo(num) if num else ""}{_esc(suf)}</div><div class="uglbl">{_esc(it.get("label", ""))}</div></div></div>{_dsrc(v)}</div>')
+        if kind == "line_chart":
+            pts, _, _ = _line_points(items)
+            path = "M " + " L ".join(f"{x:.2f} {y:.2f}" for x, y in pts)
+            area = path + f" L {pts[-1][0]:.2f} 100 L {pts[0][0]:.2f} 100 Z"
+            parts = []
+            for n, ((x, y), it) in enumerate(zip(pts, items)):
+                hot = " hot" if it.get("highlight") else ""
+                parts.append(f'<div class="lcdot{hot}" style="left:{x:.2f}%; top:{y:.2f}%"></div>'
+                             f'<div class="lcx" style="left:{x:.2f}%">{_esc(it.get("label", ""))}</div>')
+                if hot or n == len(items) - 1:
+                    shown = _odo(str(it.get("display") or "")) if n == len(items) - 1 else _esc(it.get("display", ""))
+                    parts.append(f'<div class="lcv{hot}" style="left:{x:.2f}%; top:{y:.2f}%" data-n="{n}">{shown}</div>')
+            return (f'<div class="stage">{_dhdr(v)}<div class="lcbox"><svg viewBox="0 0 100 100" preserveAspectRatio="none">'
+                    f'<defs><linearGradient id="lcg{k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4fd1c5" stop-opacity=".35"/><stop offset="1" stop-color="#4fd1c5" stop-opacity="0"/></linearGradient>'
+                    f'<clipPath id="lcc{k}"><rect class="lcclip" x="-2" y="-20" width="0" height="140"></rect></clipPath></defs>'
+                    f'<g clip-path="url(#lcc{k})"><path class="lcarea" fill="url(#lcg{k})" d="{area}"></path><path class="lcline" d="{path}"></path></g></svg>'
+                    f'<div class="lcaxis"></div>{"".join(parts)}</div>{_dsrc(v)}</div>')
     if kind == "chapter_wipe":
         return (f'<div class="wr"></div><div class="wy"></div><div class="wtxt"><div class="wnum">{_esc(v.get("num", ""))}</div>'
                 f'<div class="wlabel">{_esc(v.get("label", ""))}</div><div class="wtitle">{_esc(v.get("title", ""))}</div></div>')
@@ -403,9 +635,9 @@ def _markup(kind: str, k: int, v: dict) -> str:
             pct = max(4.0, min(100.0, float(it.get("value") or 0) / mx * 100.0))
             hot = " hot" if it.get("highlight") else ""
             rows.append(
-                f'<div class="crow"><div class="clbl">{_esc(it.get("label", ""))}</div>'
+                f'<div class="crow{hot}"><div class="clbl">{_esc(it.get("label", ""))}</div>'
                 f'<div class="ctrack"><div class="cfill{hot}" style="width:{pct:.1f}%"></div></div>'
-                f'<div class="cval{hot}">{_esc(it.get("display") or it.get("value") or "")}</div></div>'
+                f'<div class="cval{hot}">{_odo(str(it.get("display") or it.get("value") or ""))}</div></div>'
             )
         src = f'<div class="msrc">{_esc(v.get("source", ""))}</div>' if v.get("source") else ""
         return (f'<div class="stage"><div class="chdr"><div class="ctitle">{_esc(v.get("title", ""))}</div>'
@@ -447,6 +679,53 @@ def _markup(kind: str, k: int, v: dict) -> str:
 
 # one card's tweens; `q` and `t` are given by the page's script
 TWEENS = {
+    "stat_big": """
+tl.fromTo(q(".dtitle"), { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, t + 0.1);
+tl.fromTo(q(".dsub"), { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.45, ease: "power2.out" }, t + 0.3);
+tl.fromTo(q(".drule"), { scaleX: 0 }, { scaleX: 1, duration: 0.6, ease: "power3.inOut" }, t + 0.35);
+tl.fromTo(q(".sbnum"), { opacity: 0, scale: 0.82 }, { opacity: 1, scale: 1, duration: 0.6, ease: "back.out(1.6)" }, t + 0.35);
+q(".sbnum .strip").forEach((s, n, all) => tl.fromTo(s, { yPercent: 0 }, { yPercent: -5 * +s.dataset.i, duration: 1.3 + 0.12 * (all.length - n), ease: "power1.out" }, t + 0.45));
+tl.fromTo(q(".sbnum"), { scale: 1.1 }, { scale: 1, duration: 0.5, ease: "back.out(3)", immediateRender: false }, t + 2.05);
+tl.fromTo(q(".sbline"), { scaleX: 0 }, { scaleX: 1, duration: 0.6, ease: "power3.inOut" }, t + 2.1);
+tl.fromTo(q(".sblabel"), { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.5, ease: "power2.out" }, t + 2.3);""",
+    "before_after": """
+tl.fromTo(q(".dtitle"), { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, t + 0.1);
+tl.fromTo(q(".dsub"), { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.45, ease: "power2.out" }, t + 0.3);
+tl.fromTo(q(".drule"), { scaleX: 0 }, { scaleX: 1, duration: 0.6, ease: "power3.inOut" }, t + 0.35);
+tl.fromTo(q(".bacard.before"), { opacity: 0, x: -40 }, { opacity: 1, x: 0, duration: 0.55, ease: "power3.out" }, t + 0.4);
+tl.fromTo(q(".strike"), { scaleX: 0 }, { scaleX: 1, duration: 0.45, ease: "power2.inOut" }, t + 1.2);
+tl.fromTo(q(".baarr"), { opacity: 0, x: -30 }, { opacity: 1, x: 0, duration: 0.45, ease: "power3.out" }, t + 1.5);
+tl.fromTo(q(".bacard.after"), { opacity: 0, x: 40, scale: 0.95 }, { opacity: 1, x: 0, scale: 1, duration: 0.6, ease: "back.out(1.5)" }, t + 1.75);
+q(".bacard.after .strip").forEach((s, n, all) => tl.fromTo(s, { yPercent: 0 }, { yPercent: -5 * +s.dataset.i, duration: 1.3 + 0.12 * (all.length - n), ease: "power1.out" }, t + 1.85));
+tl.fromTo(q(".babadge"), { scale: 0, rotation: -12 }, { scale: 1, rotation: 0, duration: 0.55, ease: "back.out(2.6)" }, t + 3.4);""",
+    "donut": """
+tl.fromTo(q(".dtitle"), { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, t + 0.1);
+tl.fromTo(q(".dsub"), { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.45, ease: "power2.out" }, t + 0.3);
+tl.fromTo(q(".drule"), { scaleX: 0 }, { scaleX: 1, duration: 0.6, ease: "power3.inOut" }, t + 0.35);
+tl.fromTo(q(".dnbox"), { opacity: 0, scale: 0.85 }, { opacity: 1, scale: 1, duration: 0.6, ease: "back.out(1.5)" }, t + 0.35);
+q(".seg").forEach((s, n) => tl.fromTo(s, { attr: { "stroke-dasharray": "0 100" } }, { attr: { "stroke-dasharray": (+s.dataset.len) + " " + (100 - s.dataset.len) }, duration: 0.9, ease: "power2.out" }, t + 0.6 + 0.4 * n));
+q(".dnc .strip").forEach((s, n, all) => tl.fromTo(s, { yPercent: 0 }, { yPercent: -5 * +s.dataset.i, duration: 1.3 + 0.12 * (all.length - n), ease: "power1.out" }, t + 0.7));
+tl.fromTo(q(".dnrow"), { opacity: 0, x: 30 }, { opacity: 1, x: 0, duration: 0.4, ease: "power2.out", stagger: 0.3 }, t + 0.9);""",
+    "unit_grid": """
+tl.fromTo(q(".dtitle"), { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, t + 0.1);
+tl.fromTo(q(".dsub"), { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.45, ease: "power2.out" }, t + 0.3);
+tl.fromTo(q(".drule"), { scaleX: 0 }, { scaleX: 1, duration: 0.6, ease: "power3.inOut" }, t + 0.35);
+tl.fromTo(q(".ug i"), { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 0.35, ease: "back.out(2)", stagger: 0.05 }, t + 0.4);
+tl.to(q(".ug i.on"), { backgroundColor: "#e63946", borderColor: "#ffd23f", duration: 0.3, ease: "power1.out", stagger: 0.16 }, t + 1.2);
+tl.fromTo(q(".ug i.on"), { scale: 1.15 }, { scale: 1, duration: 0.4, ease: "back.out(3)", stagger: 0.16, immediateRender: false }, t + 1.2);
+q(".ugtxt .strip").forEach((s, n, all) => tl.fromTo(s, { yPercent: 0 }, { yPercent: -5 * +s.dataset.i, duration: 1.3 + 0.12 * (all.length - n), ease: "power1.out" }, t + 1.2));
+tl.fromTo(q(".uglbl"), { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.45, ease: "power2.out" }, t + 2.6);""",
+    "line_chart": """
+tl.fromTo(q(".dtitle"), { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, t + 0.1);
+tl.fromTo(q(".dsub"), { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.45, ease: "power2.out" }, t + 0.3);
+tl.fromTo(q(".drule"), { scaleX: 0 }, { scaleX: 1, duration: 0.6, ease: "power3.inOut" }, t + 0.35);
+tl.fromTo(q(".lcaxis"), { scaleX: 0 }, { scaleX: 1, duration: 0.5, ease: "power2.out" }, t + 0.35);
+tl.fromTo(q(".lcclip"), { attr: { width: 0 } }, { attr: { width: 104 }, duration: 2.4 * 104 / 92, ease: "none" }, t + 0.6 - 2.4 * 6 / 92);
+const dots = q(".lcdot"), xs = q(".lcx"), nd = Math.max(1, dots.length - 1);
+dots.forEach((d, n) => tl.to(d, { scale: 1, duration: 0.3, ease: "back.out(2.5)" }, t + 0.6 + 2.4 * n / nd));
+xs.forEach((x, n) => tl.to(x, { opacity: 1, duration: 0.3 }, t + 0.6 + 2.4 * n / nd));
+q(".lcv").forEach((l) => tl.fromTo(l, { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.4, ease: "back.out(2)" }, t + 0.75 + 2.4 * (+l.dataset.n) / nd));
+q(".lcv .strip").forEach((s, n, all) => tl.fromTo(s, { yPercent: 0 }, { yPercent: -5 * +s.dataset.i, duration: 1.3 + 0.12 * (all.length - n), ease: "power1.out" }, t + 2.9));""",
     "hook": """
 tl.fromTo(q("span"), { opacity: 0, y: 40, scale: 1.25 }, { opacity: 1, y: 0, scale: 1, duration: 0.32, ease: "back.out(2.2)", stagger: 0.11 }, t + 0.1);
 tl.to(q("span"), { opacity: 0, y: -24, duration: 0.3, ease: "power2.in", stagger: 0.02 }, t + 2.95);""",
@@ -539,7 +818,9 @@ tl.fromTo(q(".csub"), { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.45,
 tl.fromTo(q(".crule"), { scaleX: 0 }, { scaleX: 1, duration: 0.6, ease: "power3.inOut" }, t + 0.35);
 tl.fromTo(q(".crow"), { opacity: 0, y: 22 }, { opacity: 1, y: 0, duration: 0.5, ease: "back.out(1.8)", stagger: 0.24 }, t + 0.55);
 tl.fromTo(q(".cfill"), { scaleX: 0 }, { scaleX: 1, duration: 1.15, ease: "back.out(1.25)", stagger: 0.24 }, t + 0.7);
-tl.fromTo(q(".cval"), { scale: 0.6 }, { scale: 1, duration: 0.5, ease: "back.out(2.2)", stagger: 0.24 }, t + 1.2);""",
+tl.fromTo(q(".cval"), { scale: 0.6 }, { scale: 1, duration: 0.5, ease: "back.out(2.2)", stagger: 0.24 }, t + 1.2);
+q(".crow").forEach((r, n) => r.querySelectorAll(".strip").forEach((s, m, all) => tl.fromTo(s, { yPercent: 0 }, { yPercent: -5 * +s.dataset.i, duration: 1.1 + 0.1 * (all.length - m), ease: "power1.out" }, t + 0.7 + 0.24 * n)));
+if (q(".cfill.hot").length) tl.to(q(".crow:not(.hot)"), { opacity: 0.42, duration: 0.5, ease: "power1.inOut" }, t + 3.2);""",
     "flow_chain": """
 tl.fromTo(q(".ftitle"), { opacity: 0, y: 22 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, t + 0.1);
 tl.fromTo(q(".fsub"), { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.45, ease: "power2.out" }, t + 0.28);
@@ -765,6 +1046,15 @@ def _prepare_full_spec(spec: dict, width: int, height: int, tile_out: Path | Non
         v["stops"] = [{"name": str(s.get("name") or "")[:32], "x": nx, "y": ny, "hot": bool(s.get("hot"))}
                       for s, (nx, ny) in zip(valid, norm)]
         v["_tile_im"] = tile_img
+    items = [it for it in (v.get("items") or []) if isinstance(it, dict)]
+    if kind == "before_after" and len(items) >= 2 and not v.get("badge"):
+        a, b = float(items[0].get("value") or 0), float(items[1].get("value") or 0)
+        if a > 0 and abs(b - a) / a >= 0.01:   # the change, as a share of the first value
+            pct = (b - a) / a * 100
+            v["badge"] = f"{'+' if pct > 0 else '−'}{abs(pct):.0f}%" if abs(pct) >= 10 else f"{'+' if pct > 0 else '−'}{abs(pct):.1f}%"
+    if kind == "unit_grid" and items:
+        val = float(items[0].get("value") or 0)
+        v["on"] = max(0, min(10, round(val * 10 if val <= 1 else val if val <= 10 else val / 10)))
     return kind, v, tile_path
 
 
@@ -832,8 +1122,8 @@ def render_still_preview(spec: dict, out_png: Path, width: int = 1280, height: i
             if v.get("subtitle"):
                 d.text((x0 + int(24 * u), cy), str(v["subtitle"])[:60], font=f_s, fill=(255, 210, 63, 255))
     else:
-        im = Image.new("RGBA", (width, height), (9, 16, 28, 255))
-        d = ImageDraw.Draw(im)
+        im = Image.new("RGB", (width, height), (9, 16, 28))
+        d = ImageDraw.Draw(im, "RGBA")   # blended (Pillow blends only onto RGB): the faint grid stays faint, not opaque white
         step = max(24, int(72 * u))
         for gx in range(0, width, step):
             d.line([(gx, 0), (gx, height)], fill=(255, 255, 255, 11), width=1)
@@ -911,6 +1201,8 @@ def render_still_preview(spec: dict, out_png: Path, width: int = 1280, height: i
                     d.line([(ax0, ay), (ax0 + gap - int(14 * u), ay)], fill=(255, 210, 63, 255), width=max(3, int(5 * u)))
                     tip = ax0 + gap - int(10 * u)
                     d.polygon([(tip, ay), (tip - int(12 * u), ay - int(8 * u)), (tip - int(12 * u), ay + int(8 * u))], fill=(255, 210, 63, 255))
+        elif kind in DATA_KINDS:
+            _still_data(d, kind, v, width, height, u, lang)
         elif kind == "split_compare":
             t_txt = str(v.get("title") or "")[:55]
             d.text(((width - d.textlength(t_txt, font=f_title)) / 2, int(height * 0.065)), t_txt, font=f_title, fill=(255, 255, 255, 255))
@@ -946,6 +1238,127 @@ def render_still_preview(spec: dict, out_png: Path, width: int = 1280, height: i
         d.text((int(width * 0.04), height - int(height * 0.055)), src_s, font=f_src, fill=(205, 218, 236, 185))
     im.convert("RGB").save(out_png, "PNG")
     return out_png
+
+
+def _still_data(d, kind: str, v: dict, width: int, height: int, u: float, lang: str) -> None:
+    """The last moment of a data card (stat_big, before_after, donut, unit_grid, line_chart), drawn with Pillow: the
+    review page's picture, and the clip when HyperFrames cannot run."""
+    import math
+
+    yel, red, teal, white, soft = (255, 210, 63, 255), (230, 57, 70, 255), (79, 209, 197, 255), (255, 255, 255, 255), (232, 238, 247, 255)
+    f_title, f_sub = _pil_font(lang, 50 * u, True), _pil_font(lang, 26 * u, False)
+    d.text((int(width * 0.06), int(height * 0.07)), str(v.get("title") or "")[:40], font=f_title, fill=white)
+    if v.get("subtitle"):
+        d.text((int(width * 0.06), int(height * 0.145)), str(v["subtitle"])[:60], font=f_sub, fill=yel)
+    d.rectangle((int(width * 0.06), int(height * 0.20), int(width * 0.06 + 200 * u), int(height * 0.20 + 5 * u)), fill=red)
+    items = [it for it in (v.get("items") or []) if isinstance(it, dict)]
+
+    def centred(txt, font, cx, y, fill):
+        d.text((cx - d.textlength(txt, font=font) / 2, y), txt, font=font, fill=fill)
+
+    def fit(txt, px, max_w, heavy=True):
+        f = _pil_font(lang, px, heavy)
+        while d.textlength(txt, font=f) > max_w and px > 20 * u:
+            px -= 4 * u
+            f = _pil_font(lang, px, heavy)
+        return f
+    if kind == "stat_big" and items:
+        it = items[0]
+        txt = str(it.get("display") or "")
+        f = fit(txt, 210 * u, width * 0.86)
+        centred(txt, f, width / 2, height * 0.34, yel)
+        lw = width * 0.23
+        d.rectangle((width / 2 - lw, height * 0.66, width / 2 + lw, height * 0.66 + 8 * u), fill=red)
+        centred(str(it.get("label") or "")[:30], _pil_font(lang, 46 * u, True), width / 2, height * 0.70, soft)
+    elif kind == "before_after" and len(items) >= 2:
+        cw, chh, y0 = width * 0.36, height * 0.36, height * 0.36
+        for n, (it, x0) in enumerate(((items[0], width * 0.06), (items[1], width * 0.58))):
+            after = n == 1
+            d.rounded_rectangle((x0, y0, x0 + cw, y0 + chh), radius=int(24 * u), fill=(46, 16, 24, 255) if after else (16, 28, 46, 255),
+                                outline=(255, 77, 90, 255) if after else (110, 122, 140, 255), width=max(2, int(3 * u)))
+            centred(str(it.get("label") or "")[:16], _pil_font(lang, 36 * u, True), x0 + cw / 2, y0 + chh * 0.16, (205, 217, 234, 255))
+            txt = str(it.get("display") or "")
+            f = fit(txt, 104 * u, cw * 0.86)
+            tw = d.textlength(txt, font=f)
+            ty = y0 + chh * 0.42
+            d.text((x0 + (cw - tw) / 2, ty), txt, font=f, fill=yel if after else white)
+            if not after:
+                d.line([(x0 + (cw - tw) / 2 - 8 * u, ty + 80 * u), (x0 + (cw + tw) / 2 + 8 * u, ty + 40 * u)], fill=red, width=max(4, int(9 * u)))
+        centred("→", _pil_font(lang, 110 * u, True), width / 2, y0 + chh * 0.2, yel)
+        if v.get("badge"):
+            fb = _pil_font(lang, 44 * u, True)
+            bw = d.textlength(str(v["badge"]), font=fb) + 44 * u
+            bx, by = width * 0.58 + cw - bw * 0.6, y0 - 34 * u
+            d.rounded_rectangle((bx, by, bx + bw, by + 68 * u), radius=int(34 * u), fill=red)
+            d.text((bx + 22 * u, by + 6 * u), str(v["badge"]), font=fb, fill=white)
+    elif kind == "donut" and items:
+        total = sum(float(it.get("value") or 0) for it in items)
+        scale = 100.0 / total if total > 100 else 1.0
+        key = next((it for it in items if it.get("highlight")), items[0])
+        r = height * 0.30
+        cx, cy = width * 0.30, height * 0.60
+        box = (cx - r, cy - r, cx + r, cy + r)
+        ring = max(8, int(r * 0.30))
+        d.ellipse(box, outline=(40, 52, 70, 255), width=ring)
+        start, k_col, rows = -90.0, 0, []
+        for it in items:
+            share = float(it.get("value") or 0) * scale
+            if it is key:
+                col = red
+            else:
+                h = DONUT_COLOURS[k_col % len(DONUT_COLOURS)].lstrip("#")
+                col = tuple(int(h[i:i + 2], 16) for i in (0, 2, 4)) + (255,)
+                k_col += 1
+            if share > 0:
+                d.arc(box, start, start + share * 3.6, fill=col, width=ring)
+            rows.append((col, it))
+            start += share * 3.6
+        txt = str(key.get("display") or "")
+        centred(txt, fit(txt, 96 * u, r * 1.2), cx, cy - 78 * u, yel)
+        centred(str(key.get("label") or "")[:14], _pil_font(lang, 32 * u, True), cx, cy + 46 * u, soft)
+        f_l = _pil_font(lang, 38 * u, True)
+        ly = cy - len(rows) * 34 * u
+        for col, it in rows:
+            d.rounded_rectangle((width * 0.58, ly + 8 * u, width * 0.58 + 30 * u, ly + 38 * u), radius=int(7 * u), fill=col)
+            d.text((width * 0.58 + 48 * u, ly), str(it.get("label") or "")[:16], font=f_l, fill=soft)
+            d.text((width * 0.86, ly), str(it.get("display") or "")[:10], font=f_l, fill=white)
+            ly += 68 * u
+    elif kind == "unit_grid" and items:
+        on = int(v.get("on") or 0)
+        sq, gap = 118 * u, 22 * u
+        gx, gy = width * 0.14, height * 0.62 - sq - gap / 2
+        for n in range(10):
+            x, y = gx + (n % 5) * (sq + gap), gy + (n // 5) * (sq + gap)
+            hit = n < on
+            d.rounded_rectangle((x, y, x + sq, y + sq), radius=int(22 * u), fill=red if hit else (44, 54, 70, 255),
+                                outline=yel if hit else (70, 80, 96, 255), width=max(2, int(3 * u)))
+            hd = (255, 255, 255, 110)
+            d.ellipse((x + sq * 0.34, y + sq * 0.16, x + sq * 0.66, y + sq * 0.48), fill=hd)
+            d.rounded_rectangle((x + sq * 0.22, y + sq * 0.54, x + sq * 0.78, y + sq * 0.88), radius=int(sq * 0.18), fill=hd)
+        tx = gx + 5 * (sq + gap) + width * 0.04
+        txt = str(items[0].get("display") or "")
+        d.text((tx, gy - 10 * u), txt, font=fit(txt, 150 * u, width - tx - width * 0.04), fill=yel)
+        d.text((tx, gy + 196 * u), str(items[0].get("label") or "")[:18], font=_pil_font(lang, 40 * u, True), fill=soft)
+    elif kind == "line_chart" and len(items) >= 2:
+        pts, _, _ = _line_points(items)
+        bx0, bx1, by0, by1 = width * 0.08, width * 0.91, height * 0.27, height * 0.83
+        xy = [(bx0 + (bx1 - bx0) * x / 100, by0 + (by1 - by0) * y / 100) for x, y in pts]
+        d.polygon(xy + [(xy[-1][0], by1), (xy[0][0], by1)], fill=(79, 209, 197, 60))
+        d.line([(bx0, by1), (bx1, by1)], fill=(110, 120, 135, 255), width=max(2, int(3 * u)))
+        d.line(xy, fill=teal, width=max(3, int(5 * u)), joint="curve")
+        f_x, f_v = _pil_font(lang, 28 * u, True), _pil_font(lang, 36 * u, True)
+        for n, ((x, y), it) in enumerate(zip(xy, items)):
+            hot = bool(it.get("highlight"))
+            rr = (15 if hot else 11) * u
+            d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=red if hot else teal, outline=white, width=max(2, int(4 * u)))
+            centred(str(it.get("label") or "")[:10], f_x, x, by1 + 14 * u, (205, 217, 234, 255))
+            if hot or n == len(items) - 1:
+                txt = str(it.get("display") or "")[:10]
+                tw = d.textlength(txt, font=f_v)
+                lx = min(width - tw - 40 * u, max(10, x - tw / 2 - 16 * u))
+                d.rounded_rectangle((lx, y - 82 * u, lx + tw + 32 * u, y - 26 * u), radius=int(10 * u), fill=(7, 12, 22, 255),
+                                    outline=(255, 77, 90, 255) if hot else (90, 100, 115, 255), width=2)
+                d.text((lx + 16 * u, y - 78 * u), txt, font=f_v, fill=yel if hot else white)
 
 
 # the puppet host's room (owner, 2026-12-20): the graphic stands on a board, smaller, at the left; he stands at the right
