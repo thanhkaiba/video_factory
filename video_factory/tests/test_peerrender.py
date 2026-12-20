@@ -214,3 +214,16 @@ def test_a_video_already_brought_back_is_not_sent_again(world, monkeypatch):
     (proj / "audio" / "000.wav").write_bytes(b"new voice")   # a changed input: rendered again
     peerrender.render_remote("x", proj, tl, 1280, 720, False, None, {}, log=lambda m: None)
     assert box.submits == 2
+
+
+def test_a_job_given_up_whose_drop_failed_is_never_joined(world, monkeypatch):
+    """#133 (2026-12-20): cancelled while the lender uploaded, the DELETE timed out, the next send followed the old job."""
+    proj, music, box = world
+    monkeypatch.setattr(render, "assemble", lambda project, *a, **k: (Path(project) / "final.mp4").write_bytes(b"V" * 2000) and Path(project) / "final.mp4")
+    monkeypatch.setattr(box, "drop", lambda jid: None)   # the drop never gets through
+    tl = [{"image": str(proj / "images" / "001.png"), "audio": str(proj / "audio" / "000.wav"), "dur": 4.0}]
+    peerrender.render_remote("x", proj, tl, 1280, 720, False, None, {}, log=lambda m: None)
+    (proj / "final.key").unlink()   # (the video is wanted again)
+    said = []
+    peerrender.render_remote("x", proj, tl, 1280, 720, False, None, {}, log=said.append)
+    assert box.submits == 2 and not any("không gửi lại" in m for m in said)

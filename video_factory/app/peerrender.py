@@ -243,6 +243,11 @@ def render_remote(name: str, proj: Path, timeline: list[dict], width: int, heigh
     except Exception:  # noqa: BLE001 - fetched from the lender, as before
         r2_key = ""
     jid = b.by_key(jkey)
+    if jid and jid in _dropped():
+        # a job this machine gave up (cancelled) that the lender still holds: its drop did not get through (2026-12-20:
+        # the 4090's Wi-Fi was full with an upload, the DELETE timed out, and #133 joined the stale job's old video)
+        b.drop(jid)
+        jid = None
     if jid:
         log(f"Máy {name} đã có việc dựng này từ lần gửi trước: theo tiếp việc đó, không gửi lại.")
         lack = set()
@@ -308,7 +313,26 @@ def render_remote(name: str, proj: Path, timeline: list[dict], width: int, heigh
         log(f"Video dựng trên máy {name} đã về máy này ({out.stat().st_size / 2**20:.0f} MB).")
         return out
     finally:
+        _dropped(jid)
         b.drop(jid)
+
+
+def _dropped(jid: str = "") -> set[str]:
+    """The jobs this machine has given up on a lender (done and fetched, or cancelled), kept so that a drop that did not
+    get through is never taken for a job to follow. With `jid`: that one is added."""
+    f = Path(config.DATA) / "peerjobs" / "dropped.json"
+    try:
+        got = list(json.loads(f.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        got = []
+    if jid and jid not in got:
+        got = (got + [jid])[-500:]
+        try:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(got), encoding="utf-8")
+        except OSError:
+            pass
+    return set(got)
 
 
 # ---------------------------------------------------------------- lender: the render itself
