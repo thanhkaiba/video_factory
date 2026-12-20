@@ -2420,6 +2420,7 @@ def _seen_as(sb: dict, sc: dict) -> dict:
     around = {} if at is None else {"before": all_[at - 1].get("narration", "") if at > 0 else "",
                                     "after": all_[at + 1].get("narration", "") if at + 1 < len(all_) else ""}
     sc = {**sc, **around, "visible_cast": _visible_cast(sc), "strict_qa": True, "owner_faults": sb.get("_owner_faults") or [], "channel": sb.get("_channel"),
+          "real_events": bool(sb.get("_real_events")),
           "lessons": learn.lessons(sb["_channel"]) if sb.get("_channel") else [],
           "blocking": sets.blocking_words(sc, sb.get("_looks") or {}),
           "people": people_words(sc, sb.get("_looks") or {}), "faces": faces_seen(sb, sc)}
@@ -4266,6 +4267,7 @@ def _run_pipeline(vid: int) -> None:
     learn.add_owner_faults(ch, [str(n_.get("image") or "") for n_ in owner.values() if n_.get("image") and n_.get("learn")])
     sb["_owner_faults"] = learn.owner_faults(ch)
     sb["_channel"] = ch["id"]   # (where the picture check's lost arguments are kept: learn.lessons)
+    sb["_real_events"] = cfg.get("content_type") not in script.STORY_KINDS   # (a real person's face is a fault: script.py)
     sb["_looks"] = {c["name"]: c.get("look", "") for c in cast.load(ch["id"])}   # for the check of each picture's sides
     sb["_faces"] = {} if figure_style.style(cfg) else face_files(ch["id"])   # ... and of each face against the character's own picture (none kept for silhouettes)
     if owner:

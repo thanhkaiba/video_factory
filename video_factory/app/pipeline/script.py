@@ -4151,6 +4151,13 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
             "can see is a hard fault (anatomy_broken), however small the person.") if scene.get("owner_faults") else "")
         + (f"\nThe owner rejected the earlier picture of THIS scene for: \"{scene['image_fault']}\". The same fault "
            "again is a hard fault." if scene.get("image_fault") else "")
+        + ("\nREAL EVENTS: this video tells real events about real people. A person the narration or the brief makes "
+           "a real person (named, the killer, the victim, the investigator, a witness, an official), or a stand-in for "
+           "one, whose face the viewer can see - from the front, three-quarter, or a profile with the features readable - "
+           "is story_wrong, even when the brief forgot to say it: a made-up face is taken for the real person (RO #139, "
+           "2026-12-20). `problem` then turns them away from the camera, or puts the face in deep shadow, or out of "
+           "the frame. NOT a fault: a back view, a silhouette, a face too small or too dark to read, unnamed people in a "
+           "crowd." if scene.get("real_events") else "")
         + (f"\nAlso for this picture: {scene['live_note']}" if scene.get("live_note") else "")
         + (("\nWhat you learned on this channel about pictures you rejected wrongly (keep to it):"
             + "; ".join(scene["lessons"][:24])) if scene.get("lessons") else "")
