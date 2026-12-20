@@ -55,7 +55,11 @@ def make(cid: int, name: str, face_at: tuple[float, float] = (0.53, 0.42)) -> Pa
 
     # the name on a band across the bottom of the circle
     text = name.upper()
-    font = _font(int(band * 0.55))
+    px = int(band * 0.55)
+    font = _font(px)
+    while px > 12 and d.textlength(text, font=font) > s * 0.98 - band * 0.9:   # a long name shrinks, never cut
+        px = int(px * 0.93)
+        font = _font(px)
     tw = d.textlength(text, font=font)
     bw = int(min(s * 0.98, tw + band * 0.9))
     y0 = s - int(band * 0.85)
