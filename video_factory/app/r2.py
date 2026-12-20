@@ -89,6 +89,33 @@ def _request(method: str, key: str = "", query: dict | None = None, timeout: flo
     return http.request(url, method=method, headers={"Authorization": auth, "x-amz-content-sha256": _EMPTY, "x-amz-date": amz}, timeout=timeout)
 
 
+def presign(method: str, key: str, expires: int = 6 * 3600) -> str:
+    """A URL that lets whoever holds it do `method` (PUT, GET) on r/<key> of the work bucket for `expires` seconds and
+    nothing else: how another of the owner's machines puts a rendered video here without holding a key."""
+    ep, bk, kid, sec = endpoint(), bucket(), _setting("gpu_r2_work_key_id"), _setting("gpu_r2_work_secret")
+    host = urllib.parse.urlparse(ep).netloc
+    path = "/" + bk + "/" + urllib.parse.quote(PREFIX + key, safe="/~")
+    now = _dt.datetime.now(_dt.timezone.utc)
+    amz, day = now.strftime("%Y%m%dT%H%M%SZ"), now.strftime("%Y%m%d")
+    scope = f"{day}/auto/s3/aws4_request"
+    q = {"X-Amz-Algorithm": "AWS4-HMAC-SHA256", "X-Amz-Credential": f"{kid}/{scope}", "X-Amz-Date": amz,
+         "X-Amz-Expires": str(int(min(expires, 7 * 86400))), "X-Amz-SignedHeaders": "host"}
+    qs = "&".join(f"{urllib.parse.quote(k, safe='~')}={urllib.parse.quote(v, safe='~')}" for k, v in sorted(q.items()))
+    canonical = "\n".join([method, path, qs, f"host:{host}\n", "host", "UNSIGNED-PAYLOAD"])
+    to_sign = "\n".join(["AWS4-HMAC-SHA256", amz, scope, hashlib.sha256(canonical.encode("utf-8")).hexdigest()])
+    k = _sign(_sign(_sign(_sign(("AWS4" + sec).encode("utf-8"), day), "auto"), "s3"), "aws4_request")
+    sig = hmac.new(k, to_sign.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{ep.rstrip('/')}{path}?{qs}&X-Amz-Signature={sig}"
+
+
+def remove(key: str) -> None:
+    """r/<key> deleted (the bucket's 7-day rule takes it anyway)."""
+    try:
+        _request("DELETE", PREFIX + key, timeout=60)
+    except http.HttpError:
+        pass
+
+
 def get(key: str) -> bytes | None:
     """r/<key> from the work bucket, None when it is not there (or R2 is not set up, or does not answer)."""
     if not enabled():

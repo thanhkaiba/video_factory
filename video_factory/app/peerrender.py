@@ -129,6 +129,52 @@ def _fetch_big(b, jid: str, name: str, dest: Path, log) -> Path:
     return dest
 
 
+def _get_ranges(url: str, dest: Path, size: int, log, parts: int = 4) -> Path:
+    """A large file fetched in `parts` byte ranges at once (one connection is often capped well below the line)."""
+    if size <= 0:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"Range": "bytes=0-0"}), timeout=60) as r:
+            size = int(str(r.headers.get("Content-Range") or "/0").rsplit("/", 1)[-1])   # (a URL signed for GET only)
+    tmp = dest.with_name(dest.name + ".dl")
+    with open(tmp, "wb") as f:
+        f.truncate(size)
+    step = -(-size // parts)
+    done = [0]
+    last = [time.time()]
+    lock = __import__("threading").Lock()
+
+    def one(i: int) -> None:
+        a, z = i * step, min(size, (i + 1) * step) - 1
+        pos, tries = a, 0
+        while pos <= z:
+            try:
+                req = urllib.request.Request(url, headers={"Range": f"bytes={pos}-{z}"})
+                with urllib.request.urlopen(req, timeout=120) as r, open(tmp, "r+b") as f:
+                    f.seek(pos)
+                    while True:
+                        c = r.read(4 << 20)
+                        if not c:
+                            break
+                        f.write(c)
+                        pos += len(c)
+                        with lock:
+                            done[0] += len(c)
+                            if time.time() - last[0] > 30:
+                                last[0] = time.time()
+                                log(f"Tải video từ R2: {done[0] / 2**20:.0f}/{size / 2**20:.0f} MB")
+            except Exception:  # noqa: BLE001 - resumed where it stopped
+                tries += 1
+                if tries > 10:
+                    raise
+                time.sleep(3 * tries)
+
+    with ThreadPoolExecutor(max_workers=parts) as pool:
+        list(pool.map(one, range(parts)))
+    if tmp.stat().st_size != size:
+        raise RuntimeError("video tải về không đủ dung lượng")
+    tmp.replace(dest)
+    return dest
+
+
 def render_remote(name: str, proj: Path, timeline: list[dict], width: int, height: int, subs: bool, music: Path | None,
                   fx: dict, log=print, tick=lambda f: None, key: str = "") -> Path:
     """render.assemble on the machine `name` around: returns proj/final.mp4, made there and brought back."""
@@ -188,6 +234,17 @@ def render_remote(name: str, proj: Path, timeline: list[dict], width: int, heigh
     spec = {"project": key or f"{_me()}_{proj.name}", "files": refs, "fonts": font_refs, "timeline": tl,
             "music": mus, "fx": fx_s, "width": width, "height": height, "subs": bool(subs),
             "fps": int(config.get("fps") or 30), "crossfade": float(config.get("crossfade") or 0)}
+    r2_key = ""
+    try:
+        from . import r2
+
+        if r2.enabled():
+            import uuid
+
+            r2_key = f"render/{spec['project']}/{uuid.uuid4().hex[:12]}.mp4"
+            spec["upload_url"] = r2.presign("PUT", r2_key, 12 * 3600)
+    except Exception:  # noqa: BLE001 - fetched from the lender, as before
+        r2_key = ""
     jid = b.submit("render", spec)
     seen = [0]
 
@@ -210,7 +267,21 @@ def render_remote(name: str, proj: Path, timeline: list[dict], width: int, heigh
         show(j)
         out = proj / "final.mp4"
         out.with_suffix(".key").unlink(missing_ok=True)
-        _fetch_big(b, jid, "final.mp4", out, log)
+        got = False
+        if r2_key and (j.get("result") or {}).get("r2"):
+            from . import r2
+
+            try:
+                t0 = time.time()
+                _get_ranges(r2.presign("GET", r2_key, 6 * 3600), out, int((j.get("result") or {}).get("bytes") or 0), log)
+                log(f"Tải video từ R2 xong sau {time.time() - t0:.0f} giây.")
+                got = True
+            except Exception as e:  # noqa: BLE001
+                log(f"Tải từ R2 không được ({str(e)[:200]}): tải trực tiếp từ máy {name}.")
+            finally:
+                r2.remove(r2_key)
+        if not got:
+            _fetch_big(b, jid, "final.mp4", out, log)
         log(f"Video dựng trên máy {name} đã về máy này ({out.stat().st_size / 2**20:.0f} MB).")
         return out
     finally:
@@ -294,5 +365,32 @@ def run(spec: dict, work: Path, out: Path, progress) -> dict:
         shutil.copyfile(final, dst)
     from .proc import media_duration
 
+    out_info = {"seconds": round(media_duration(dst), 2), "bytes": dst.stat().st_size}
+    if spec.get("upload_url"):   # straight to the owner's R2 (fast both ways), not back through the tailnet relay
+        try:
+            t0 = time.time()
+            _put(str(spec["upload_url"]), dst)
+            log(f"Đã đưa video lên R2 ({out_info['bytes'] / 2**20:.0f} MB, {time.time() - t0:.0f} giây).")
+            out_info["r2"] = True
+        except Exception as e:  # noqa: BLE001 - the borrower fetches it from here instead
+            log(f"Chưa đưa lên R2 được ({str(e)[:200]}): máy kia tải trực tiếp từ máy này.")
+            out_info["r2"] = False
     log("Xong: video sẵn sàng để máy kia tải về.")
-    return {"seconds": round(media_duration(dst), 2), "bytes": dst.stat().st_size}
+    return out_info
+
+
+def _put(url: str, path: Path, tries: int = 3) -> None:
+    """The file PUT to a presigned URL, streamed (a 2 GB video is never held in memory)."""
+    size = path.stat().st_size
+    for k in range(tries):
+        try:
+            with open(path, "rb") as f:
+                req = urllib.request.Request(url, data=f, method="PUT", headers={"Content-Length": str(size),
+                                                                                  "Content-Type": "video/mp4"})
+                with urllib.request.urlopen(req, timeout=1800) as r:
+                    r.read()
+            return
+        except Exception:  # noqa: BLE001
+            if k == tries - 1:
+                raise
+            time.sleep(5 * (k + 1))
