@@ -153,6 +153,7 @@ def scene_clip(image: Path, out: Path, frames: int, motion: str, width: int, hei
 TENSION_ZOOM = {"calm": 0.75, "rising": 1.0, "peak": 1.5}   # how hard the camera moves, by how tense the scene is
 HOLD_MAX = 300.0   # seconds: a picture held through a passage is one clip at most this long (render.assemble)
 HOLD_ZOOM = 1.0    # its move, as a share of a scene's move: spread over minutes it is already slow
+HOLD_3D_MOVES = ("pan_right", "push_tl", "pan_left", "zoom_in", "push_br")   # a held picture's glide with depth, in turn
 SECOND_SHOT = 4.6   # seconds: a scene at least this long may cut to its second picture
 
 
@@ -395,6 +396,27 @@ def held_runs(scenes: list[dict], layers_of: dict | None = None) -> dict[int, in
     return out
 
 
+def depth_plan(scenes: list[dict], run_end: dict[int, int], elsewhere: set[int], layers_of: dict, fade: float,
+               fps: int) -> tuple[dict[int, int], dict[int, str]]:
+    """The clips drawn with depth (2.5D) when the channel asks for it: ({scene: frames}, {scene: move}). A plain still
+    scene, and - where depth helps most (owner, 2026-12-21: DE/PL/RO hold one picture for minutes) - each held run's
+    one long clip, when no label, card or graphic is laid on it. `elsewhere`: scenes inside a run or a planned shot."""
+    def bare(i: int) -> bool:
+        sc = scenes[i]
+        return not (sc.get("clip") or sc.get("graphic") or sc.get("mark") or layers_of.get(i) or sc.get("cards") or sc.get("image_b"))
+
+    frames = {i: int(round((scenes[i]["dur"] + fade) * fps)) for i in range(len(scenes))
+              if bare(i) and i not in elsewhere and i not in run_end}
+    moves = {i: scenes[i].get("motion", "zoom_in") for i in frames}
+    n = 0
+    for i in sorted(run_end):
+        if all(bare(k) for k in range(i, run_end[i] + 1)):
+            frames[i] = int(round((sum(scenes[k]["dur"] for k in range(i, run_end[i] + 1)) + fade) * fps))
+            moves[i] = HOLD_3D_MOVES[n % len(HOLD_3D_MOVES)]
+            n += 1
+    return frames, moves
+
+
 def shots_of(scenes: list[dict]) -> dict[int, tuple[int, int]]:
     """The shots planned for a calm-paced video (script.plan_shots): {first scene: (last scene, scene whose picture is
     shown)}. A shot stops before any scene that does not say it belongs to it, so a stale plan never swallows a scene."""
@@ -560,16 +582,16 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
     if fx.get("parallax"):
         from . import parallax
 
-        todo = [i for i, sc in enumerate(scenes) if not sc.get("clip") and not sc.get("graphic") and not sc.get("mark") and not (layers_of.get(i) or sc.get("cards")) and not sc.get("image_b")
-                and i not in in_run and i not in shots and i not in in_shot]
+        frames_of, motion_of = depth_plan(scenes, run_end, set(shots) | in_shot | in_run, layers_of, fade, fps)
+        todo = sorted(frames_of)
         for i in todo:
-            keys[i] = clip_key(i, scenes[i], int(round((scenes[i]["dur"] + fade) * fps)), "3d")
+            keys[i] = clip_key(i, {**scenes[i], "motion": motion_of[i]}, frames_of[i], "3d")
         made_3d = {i for i in todo if _kept(clips_dir / f"{i:03d}.mp4", keys[i])}   # made before, still good
         todo = [i for i in todo if i not in made_3d]
         for i in todo:
             (clips_dir / f"{i:03d}.key").unlink(missing_ok=True)
-        items = [{"image": str(scenes[i]["image"]), "out": str(clips_dir / f"{i:03d}.mp4"), "frames": int(round((scenes[i]["dur"] + fade) * fps)),
-                  "motion": scenes[i].get("motion", "zoom_in"), "width": width, "height": height, "fps": fps} for i in todo]
+        items = [{"image": str(scenes[i]["image"]), "out": str(clips_dir / f"{i:03d}.mp4"), "frames": frames_of[i],
+                  "motion": motion_of[i], "width": width, "height": height, "fps": fps} for i in todo]
         got = parallax.make(items, project / "depth", _venc(15), log, lambda n: tick(0.5 * n / max(1, len(scenes))))
         for k in got:
             made_3d.add(todo[k])
@@ -613,7 +635,9 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
                         run_layers.append({"kind": "still", "still": ov, "at": at, "secs": scenes[k]["dur"]})
                 at += scenes[k]["dur"]
             key = clip_key(i, sc, frames, "hold+" + ",".join(f"{ly['kind']}@{ly['at']:.2f}" for ly in run_layers))
-            if _kept(out, key):
+            if i in made_3d:
+                pass   # drawn with depth above
+            elif _kept(out, key):
                 reused += 1
             else:
                 out.with_suffix(".key").unlink(missing_ok=True)

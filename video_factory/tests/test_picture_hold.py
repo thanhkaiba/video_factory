@@ -122,6 +122,20 @@ class Render(unittest.TestCase):
         self.assertTrue(all(sum(long[k]["dur"] for k in range(a, b + 1)) <= render.HOLD_MAX for a, b in runs.items()))
         self.assertEqual(sorted(k for a, b in runs.items() for k in range(a, b + 1)), list(range(6)))   # (the 7th alone)
 
+    def test_a_held_run_is_drawn_with_depth_unless_something_is_laid_on_it(self):
+        # owner, 2026-12-21: 2.5D parallax for the DE/PL/RO channels that hold one picture for minutes
+        sc = [{"dur": 5.0, "hold": 0}, {"dur": 5.0, "hold": 0}, {"dur": 5.0, "hold": 0},
+              {"dur": 4.0, "motion": "pan_left"},
+              {"dur": 5.0, "hold": 3}, {"dur": 5.0, "hold": 3, "mark": {"when": "1990"}},
+              {"dur": 5.0, "graphic": {"kind": "map"}}]
+        runs = render.held_runs(sc)
+        in_run = {k for a, b in runs.items() for k in range(a, b + 1)}
+        frames, moves = render.depth_plan(sc, runs, in_run, {}, 0.5, 30)
+        self.assertEqual(frames, {0: 465, 3: 135})        # the run 0-2 as one 15 s clip; the key moment alone
+        self.assertIn(moves[0], render.HOLD_3D_MOVES)
+        self.assertEqual(moves[3], "pan_left")
+        self.assertNotIn(4, frames)                        # a date label is laid on that run: made plainly
+
 
 if __name__ == "__main__":
     unittest.main()
