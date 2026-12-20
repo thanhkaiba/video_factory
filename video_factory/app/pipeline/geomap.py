@@ -306,7 +306,12 @@ function card(k, d, start, secs, still) {
   });
   const fls = qa(".rflow"); fls.forEach(fl => fl.style.strokeDasharray = (14 * U) + " " + (34 * U));
   // the stops and their names, placed where they do not cover each other, the route's dots or the title
-  const taken = [[W * 0.03, H * 0.03, W * 0.66, H * 0.2]];
+  // the title, and the subtitles' band at the bottom (#133, 2026-12-20: the subtitle hid オマーン湾's label)
+  const taken = [[W * 0.03, H * 0.03, W * 0.66, H * 0.2], [W * 0.08, H * 0.8, W * 0.92, H]];
+  // the camera pushes in to 1.07 about the centre: a label must stay inside the frame at the end of the push too
+  // (ミナ・アル・ファハル ran off the right edge), so it is kept inside the box that grows to the frame's edge
+  const ZM = 1.08, X0 = W / 2 - (W / 2 - 12 * U) / ZM, X1 = W / 2 + (W / 2 - 12 * U) / ZM,
+        Y0 = H / 2 - (H / 2 - 12 * U) / ZM, Y1 = H / 2 + (H / 2 - 12 * U) / ZM;
   const pts = d.stops.map(s => flat([s.lon, s.lat]));
   pts.forEach(([x, y]) => taken.push([x - 16 * U, y - 16 * U, x + 16 * U, y + 16 * U]));
   const hit = (a) => taken.some(b => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]);
@@ -315,16 +320,23 @@ function card(k, d, start, secs, still) {
     const dot = q(".stop.s" + i); dot.style.left = x + "px"; dot.style.top = y + "px";
     const ring = q(".ring.s" + i); if (ring) { ring.style.left = x + "px"; ring.style.top = y + "px"; }
     const lb = q(".lbl.s" + i);
+    // its size measured when the page has laid it out (a card not on screen yet has none), else reckoned from the letters
     const cjk = /[　-鿿가-힯]/.test(s.name);
-    const tw = s.name.length * 28 * U * (cjk ? 1.02 : 0.6) + 32 * U, th = 46 * U;
+    const guess = s.name.length * 28 * U * (cjk ? 1.04 : 0.62) + 34 * U;
+    const tw = Math.max(lb.offsetWidth || 0, guess), th = Math.max(lb.offsetHeight || 0, 46 * U);
     const tries = [[x - tw / 2, y + 22 * U], [x - tw / 2, y - 22 * U - th], [x + 22 * U, y - th / 2], [x - 22 * U - tw, y - th / 2],
                    [x + 18 * U, y + 18 * U], [x - tw - 18 * U, y - th - 18 * U], [x - tw / 2, y + 70 * U], [x - tw / 2, y - 70 * U - th]];
-    let at = tries[0];
-    for (const t of tries) {
-      const a = [Math.max(8, Math.min(W - tw - 8, t[0])), Math.max(8, Math.min(H - th - 8, t[1]))];
-      if (!hit([a[0], a[1], a[0] + tw, a[1] + th])) { at = a; break; }
+    // the first place that covers nothing; when every place covers something, the one that covers least (two stops
+    // side by side: one label no longer hides the other whole)
+    const over = (r) => taken.reduce((n, b) => n + Math.max(0, Math.min(r[2], b[2]) - Math.max(r[0], b[0])) * Math.max(0, Math.min(r[3], b[3]) - Math.max(r[1], b[1])), 0);
+    let at = null, best = 1e18;
+    for (const t of tries.concat([[x - tw / 2, y + 120 * U], [x - tw / 2, y - 120 * U - th], [x + 60 * U, y + 50 * U], [x - tw - 60 * U, y + 50 * U]])) {
+      const a = [Math.max(X0, Math.min(X1 - tw, t[0])), Math.max(Y0, Math.min(Y1 - th, t[1]))];
+      const o = over([a[0], a[1], a[0] + tw, a[1] + th]);
+      if (o === 0) { at = a; break; }
+      if (o < best) { best = o; at = a; }
     }
-    at = [Math.max(8, Math.min(W - tw - 8, at[0])), Math.max(8, Math.min(H - th - 8, at[1]))];
+    at = [Math.max(X0, Math.min(X1 - tw, at[0])), Math.max(Y0, Math.min(Y1 - th, at[1]))];
     taken.push([at[0], at[1], at[0] + tw, at[1] + th]);
     lb.style.left = at[0] + "px"; lb.style.top = at[1] + "px";
   });

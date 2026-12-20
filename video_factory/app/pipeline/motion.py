@@ -192,12 +192,12 @@ CSS = {
 .csub { font-size: calc(var(--u) * 28); color: #ffd23f; margin-top: calc(var(--u) * 10); font-weight: 700; opacity: 0; }
 .crule { height: calc(var(--u) * 5); width: calc(var(--u) * 220); background: linear-gradient(90deg, #e63946, #ffd23f); margin-top: calc(var(--u) * 18); transform-origin: 0 50%; }
 .crows { position: absolute; left: 6%; right: 6%; top: 28%; bottom: 20%; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--u) * 26); }
-.crow { display: grid; grid-template-columns: 28% 54% 18%; align-items: center; gap: calc(var(--u) * 18); opacity: 0; }
+.crow { display: grid; grid-template-columns: minmax(0, 28%) minmax(0, 1fr) max-content; align-items: center; gap: calc(var(--u) * 18); opacity: 0; }
 .clbl { font-family: VFHead, sans-serif; font-weight: 800; font-size: calc(var(--u) * 38); text-align: right; color: #e8eef7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctrack { height: calc(var(--u) * 50); background: rgba(255,255,255,.08); border-radius: calc(var(--u) * 10); overflow: hidden; position: relative; }
 .cfill { height: 100%; border-radius: calc(var(--u) * 10); background: linear-gradient(90deg, #2b6cb0, #4fd1c5); transform-origin: 0 50%; }
 .cfill.hot { background: linear-gradient(90deg, #e63946, #ffd23f); box-shadow: 0 0 calc(var(--u) * 24) rgba(255,210,63,.45); }
-.cval { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 44); color: #fff; }
+.cval { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 44); color: #fff; white-space: nowrap; }   /* 最大180万バレル never breaks into バ / レル (#133, 2026-12-20) */
 .cval.hot { color: #ffd23f; }
 .msrc { position: absolute; left: 5%; bottom: 4%; font-size: calc(var(--u) * 21); color: rgba(205,218,236,.7); }""",
     "flow_chain": """
@@ -742,7 +742,11 @@ def render_still_preview(spec: dict, out_png: Path, width: int = 1280, height: i
                 col = (255, 210, 63, 255) if it.get("highlight") else (79, 209, 197, 255)
                 d.rounded_rectangle((bar_x, ry, bar_x + fw, ry + bh), radius=int(10 * u), fill=col)
                 val_s = str(it.get("display") or it.get("value") or "")[:18]
-                d.text((bar_x + bar_w + int(22 * u), ry + int(4 * u)), val_s, font=f_val, fill=col if it.get("highlight") else (255, 255, 255, 255))
+                room, fv, px = int(width * 0.95) - (bar_x + bar_w + int(22 * u)), f_val, 44 * u
+                while px > 18 * u and d.textlength(val_s, font=fv) > room:   # a long value shrinks, never runs off the frame
+                    px *= 0.92
+                    fv = _pil_font(lang, px, heavy=True)
+                d.text((bar_x + bar_w + int(22 * u), ry + int(4 * u)), val_s, font=fv, fill=col if it.get("highlight") else (255, 255, 255, 255))
         elif kind == "flow_chain":
             t_txt = str(v.get("title") or "")[:55]
             d.text(((width - d.textlength(t_txt, font=f_title)) / 2, int(height * 0.07)), t_txt, font=f_title, fill=(255, 255, 255, 255))
