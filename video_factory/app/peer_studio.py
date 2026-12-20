@@ -977,37 +977,43 @@ def _overlay_cover_typography(img: Image.Image, title: str, tagline: str, lang: 
         return img
     w, h = img.size
     rgba = img.convert("RGBA")
-    # Subtle dark vignette in central safe band so text pops cleanly
-    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    od = ImageDraw.Draw(overlay)
-    band_w, band_h = int(w * 0.56), int(h * 0.34)
-    bx0, by0 = (w - band_w) // 2, (h - band_h) // 2
-    od.rounded_rectangle([bx0, by0, bx0 + band_w, by0 + band_h], radius=max(16, h // 28), fill=(8, 12, 22, 168))
-    overlay = overlay.filter(ImageFilter.GaussianBlur(max(4, h // 90)))
-    rgba = Image.alpha_composite(rgba, overlay)
-
-    draw = ImageDraw.Draw(rgba)
+    # YouTube shows only the middle 1546x423 of a 2560x1440 banner on every screen: the words fill that band, big
+    # enough for a phone, on a soft dark panel cut to the words themselves (2026-12-20: small words on a too-big panel)
+    safe_w, safe_h = int(w * 0.60), int(h * 0.29)
+    probe = ImageDraw.Draw(rgba)
     font_path, _ = fonts.thumbnail_pick(lang, "")
-    title_sz = max(28, int(h * 0.085))
-    while title_sz > 24:
-        tf = ImageFont.truetype(str(font_path), title_sz) if font_path else ImageFont.load_default()
-        if draw.textlength(title, font=tf) <= band_w * 0.88:
-            break
-        title_sz = int(title_sz * 0.92)
-    tf = ImageFont.truetype(str(font_path), title_sz) if font_path else ImageFont.load_default()
-    sub_sz = max(18, int(title_sz * 0.44))
-    sf = ImageFont.truetype(str(font_path), sub_sz) if font_path else ImageFont.load_default()
 
-    tw = draw.textlength(title, font=tf)
-    total_h = title_sz + (int(sub_sz * 1.55) if tagline else 0)
-    ty = (h - total_h) // 2 - int(title_sz * 0.08)
-    tx = (w - tw) / 2
-    draw.text((tx, ty), title, font=tf, fill="#FFFFFF", stroke_width=max(2, title_sz // 22), stroke_fill="#090D16")
+    def font(px: int):
+        return ImageFont.truetype(str(font_path), px) if font_path else ImageFont.load_default()
+
+    title_sz = int(safe_h * (0.46 if tagline else 0.6))
+    while title_sz > 24 and probe.textlength(title, font=font(title_sz)) > safe_w * 0.90:
+        title_sz = int(title_sz * 0.94)
+    tf = font(title_sz)
+    sub_sz = max(18, int(title_sz * 0.40))
+    sf = font(sub_sz)
+    while tagline and sub_sz > 16 and probe.textlength(tagline, font=sf) > safe_w * 0.90:
+        sub_sz = int(sub_sz * 0.94)
+        sf = font(sub_sz)
+    gap = int(title_sz * 0.18)
+    tb = probe.textbbox((0, 0), title, font=tf, anchor="lt")
+    sb = probe.textbbox((0, 0), tagline, font=sf, anchor="lt") if tagline else (0, 0, 0, 0)
+    block_w = max(tb[2] - tb[0], sb[2] - sb[0])
+    block_h = (tb[3] - tb[1]) + ((sb[3] - sb[1]) + gap if tagline else 0)
+    top = (h - block_h) // 2
+    pad_x, pad_y = int(title_sz * 0.55), int(title_sz * 0.32)
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    ImageDraw.Draw(overlay).rounded_rectangle(
+        [(w - block_w) // 2 - pad_x, top - pad_y, (w + block_w) // 2 + pad_x, top + block_h + pad_y],
+        radius=max(16, title_sz // 3), fill=(8, 12, 22, 150))
+    overlay = overlay.filter(ImageFilter.GaussianBlur(max(6, title_sz // 10)))
+    rgba = Image.alpha_composite(rgba, overlay)
+    draw = ImageDraw.Draw(rgba)
+    draw.text((w / 2, top - tb[1]), title, font=tf, anchor="mt", fill="#FFFFFF",
+              stroke_width=max(2, title_sz // 22), stroke_fill="#090D16")
     if tagline:
-        sw = draw.textlength(tagline, font=sf)
-        sx = (w - sw) / 2
-        sy = ty + int(title_sz * 1.18)
-        draw.text((sx, sy), tagline, font=sf, fill=accent or "#FFD23F", stroke_width=max(1, sub_sz // 18), stroke_fill="#090D16")
+        draw.text((w / 2, top + (tb[3] - tb[1]) + gap - sb[1]), tagline, font=sf, anchor="mt", fill=accent or "#FFD23F",
+                  stroke_width=max(1, sub_sz // 18), stroke_fill="#090D16")
     return rgba.convert("RGB")
 
 
