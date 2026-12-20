@@ -7124,8 +7124,10 @@ def _to_writer(v: dict) -> bool:
     vid = v["id"]
     if config.get("write_ahead") is False or config.rented() or _ahead["until"] > time.time():
         return False
-    if load_storyboard(vid) or vid in _writers or vid == _ahead["vid"]:
+    if vid in _writers or vid == _ahead["vid"]:
         return False
+    if load_storyboard(vid) and (v.get("stage") or "") not in ("script", "topic"):
+        return False   # its script is written: what is left needs the machines (a script stopped half way is finished beside)
     if len(_writers) >= max(0, int(config.get("script_parallel") or 2)):
         return False
     ch = db.get_channel(v["channel_id"])

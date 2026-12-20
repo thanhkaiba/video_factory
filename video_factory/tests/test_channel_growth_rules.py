@@ -95,7 +95,8 @@ def test_a_video_with_no_script_is_written_beside_the_line(monkeypatch):
     assert jobs._to_writer({"id": 141, "channel_id": 63, "meta": {}})
     assert started == [(141, True)] and saved["status"] == "running" and 141 in jobs._writers
     monkeypatch.setattr(jobs, "load_storyboard", lambda vid: {"scenes": []})   # machine work: the line takes it
-    assert not jobs._to_writer({"id": 137, "channel_id": 65, "meta": {}})
+    assert not jobs._to_writer({"id": 137, "channel_id": 65, "meta": {}, "stage": "render"})
+    assert jobs._to_writer({"id": 143, "channel_id": 63, "meta": {}, "stage": "script"})   # a script stopped half way: beside
 
 
 def test_a_kept_render_is_stale_when_a_picture_is_newer(monkeypatch, tmp_path):
