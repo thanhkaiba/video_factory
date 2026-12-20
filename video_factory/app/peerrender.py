@@ -1,0 +1,244 @@
+"""The render of a video made on another of the owner's machines (the owner, 2026-12-20: "thêm chức năng dựng hộ" -
+the 1660 took hours on JP #133 and RO #136 while the 4090 sat idle).
+
+The borrower sends what render.assemble reads - the timeline (its file paths turned into references), the pictures,
+voices, music, subtitles, badge and fonts, each file once (a picture held through forty scenes is one upload; what the
+lender already has from an earlier try is not sent again) - and the lender runs the same render.assemble in a project
+folder of its own (kept, so a second try reuses the clips it made), then hands back final.mp4.
+
+Job kind "render" (app/peerjob.py):
+  {"project": name, "files": [{"rel", "blob", "ext"}], "fonts": [{"name", "blob", "ext"}], "timeline": [...],
+   "music": ref | null, "fx": {...}, "width", "height", "subs"}   -> file final.mp4, result {"seconds", "bytes"}
+A path in the timeline, fx or music is {"@f": rel}: the file `rel` of the project (ext/... for one from elsewhere).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import time
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from . import config
+
+REF = "@f"
+
+
+# ---------------------------------------------------------------- borrower: what is sent
+def _refs(obj, proj: Path, files: dict[str, Path]):
+    """`obj` with every path of an existing file replaced by {"@f": rel}; `files` collects rel -> path."""
+    if isinstance(obj, (str, Path)):
+        s = str(obj)
+        if len(s) < 400 and (":" in s or "/" in s or "\\" in s):
+            p = Path(s)
+            try:
+                if p.is_file():
+                    try:
+                        rel = p.resolve().relative_to(proj.resolve()).as_posix()
+                    except ValueError:
+                        rel = f"ext/{hashlib.sha1(str(p.resolve()).encode()).hexdigest()[:10]}_{p.name}"
+                    files[rel] = p
+                    return {REF: rel}
+            except OSError:
+                pass
+        return obj
+    if isinstance(obj, dict):
+        return {k: _refs(v, proj, files) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_refs(v, proj, files) for v in obj]
+    return obj
+
+
+def _me() -> str:
+    from . import peers
+
+    return "".join(c if c.isalnum() or c in "-_" else "_" for c in peers.card_name())[:60] or "peer"
+
+
+def _fetch_big(b, jid: str, name: str, dest: Path, log) -> Path:
+    """A large file of the job, streamed and resumed where a broken connection stopped (a final video is 1-2 GB)."""
+    url = f"{b.base}/jobs/{jid}/files/{name}"
+    tmp = dest.with_name(dest.name + ".dl")
+    tries, last = 0, 0.0
+    while True:
+        have = tmp.stat().st_size if tmp.exists() else 0
+        req = urllib.request.Request(url, headers={**b.headers, **({"Range": f"bytes={have}-"} if have else {})})
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                if have and r.status != 206:
+                    have = 0   # the lender sent the whole file: start again
+                total = have + int(r.headers.get("Content-Length") or 0)
+                with open(tmp, "ab" if have else "wb") as f:
+                    while True:
+                        chunk = r.read(4 << 20)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        have += len(chunk)
+                        if time.time() - last > 30:
+                            last = time.time()
+                            log(f"Tải video về: {have / 2**20:.0f}/{total / 2**20:.0f} MB")
+            break
+        except Exception as e:  # noqa: BLE001 - resumed
+            tries += 1
+            if tries > 20:
+                raise RuntimeError(f"không tải về được {name}: {e}") from e
+            time.sleep(min(30, 3 * tries))
+    tmp.replace(dest)
+    return dest
+
+
+def render_remote(name: str, proj: Path, timeline: list[dict], width: int, height: int, subs: bool, music: Path | None,
+                  fx: dict, log=print, tick=lambda f: None, key: str = "") -> Path:
+    """render.assemble on the machine `name` around: returns proj/final.mp4, made there and brought back."""
+    from . import peerjob
+
+    proj = Path(proj)
+    files: dict[str, Path] = {}
+    tl = _refs(timeline, proj, files)
+    fx_s = _refs({k: v for k, v in (fx or {}).items() if k in (
+        "transition", "look", "motion_strength", "voice_master", "parallax", "language", "motion_graphics", "music_db",
+        "watermark", "watermark_pos")}, proj, files)
+    mus = _refs(str(music), proj, files) if music else None
+    if subs and (proj / "subs.ass").is_file():
+        files["subs.ass"] = proj / "subs.ass"
+    fonts = [p for p in (Path(config.DATA) / "fonts").glob("*") if p.suffix.lower() in (".ttf", ".otf", ".ttc")]
+    p = peerjob.find(name, "render")
+    if "motion" not in (p.get("can") or {}):   # (a card from before the render job has none of these)
+        raise peerjob.PeerError(f"Máy {name} chạy bản cũ, chưa dựng hộ được: cập nhật máy đó trước.")
+    mine, theirs = peerjob.render_parts(), p.get("can") or {}
+    lack = [k for k, v in mine.items() if v and not theirs.get(k)]
+    if lack:   # its pictures would not be this machine's: the maps flat, the charts still, no depth
+        names = {"motion": "đồ hoạ chuyển động", "maps": "bản đồ", "relief": "nền địa hình bản đồ", "sea": "đường biển",
+                 "depth": "chiều sâu 2.5D"}
+        raise peerjob.PeerError(f"Máy {name} chưa có: {', '.join(names[k] for k in lack)} (video sẽ khác video dựng ở đây).")
+    b = peerjob.box(name, "render")
+    log(f"Dựng hộ trên máy {name}: gửi {len(files)} tệp và {len(fonts)} phông chữ (tệp trùng và tệp máy đó đã có thì không gửi lại)...")
+    t0, done = time.time(), [0]
+
+    def up(item):
+        rel, p = item
+        ref = b.blob(p)
+        done[0] += 1
+        if done[0] % 50 == 0:
+            log(f"Đã gửi {done[0]}/{len(files)} tệp ({time.time() - t0:.0f} giây).")
+        return {"rel": rel, **ref}
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        refs = list(pool.map(up, sorted(files.items())))
+        font_refs = list(pool.map(lambda p: {"name": p.name, **b.blob(p)}, fonts))
+    log(f"Đã gửi đủ tệp sau {time.time() - t0:.0f} giây; máy {name} bắt đầu dựng.")
+    spec = {"project": key or f"{_me()}_{proj.name}", "files": refs, "fonts": font_refs, "timeline": tl,
+            "music": mus, "fx": fx_s, "width": width, "height": height, "subs": bool(subs),
+            "fps": int(config.get("fps") or 30), "crossfade": float(config.get("crossfade") or 0)}
+    jid = b.submit("render", spec)
+    seen = [0]
+
+    def show(j: dict) -> None:
+        tick(min(0.97, float(j.get("done") or 0) / 100.0))
+        if "log.txt" not in (j.get("files") or []):
+            return
+        try:
+            tmp = proj / f".peer_render_{jid}.txt"
+            lines = b.fetch(jid, "log.txt", tmp).read_text(encoding="utf-8", errors="replace").splitlines()
+            tmp.unlink(missing_ok=True)
+        except Exception:  # noqa: BLE001
+            return
+        for line in lines[seen[0]:]:
+            log(f"[{name}] {line}")
+        seen[0] = len(lines)
+
+    try:
+        j = b.wait(jid, show, timeout=8 * 3600)
+        show(j)
+        out = proj / "final.mp4"
+        out.with_suffix(".key").unlink(missing_ok=True)
+        _fetch_big(b, jid, "final.mp4", out, log)
+        log(f"Video dựng trên máy {name} đã về máy này ({out.stat().st_size / 2**20:.0f} MB).")
+        return out
+    finally:
+        b.drop(jid)
+
+
+# ---------------------------------------------------------------- lender: the render itself
+def _back(obj, proj: Path):
+    if isinstance(obj, dict):
+        if set(obj) == {REF}:
+            return str(proj / obj[REF])
+        return {k: _back(v, proj) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_back(v, proj) for v in obj]
+    return obj
+
+
+def plan(spec: dict) -> int:
+    from . import peerjob
+
+    if not peerjob.NAME_RE.match(str(spec.get("project") or "")):
+        raise peerjob.JobError("bad project name")
+    if not isinstance(spec.get("timeline"), list) or not spec["timeline"]:
+        raise peerjob.JobError("render needs a timeline")
+    for f in spec.get("files") or []:
+        peerjob._rel(f.get("rel"))
+    for f in spec.get("fonts") or []:
+        peerjob._name(f.get("name"))
+    peerjob._need(list(spec.get("files") or []) + list(spec.get("fonts") or []))
+    return 100
+
+
+def run(spec: dict, work: Path, out: Path, progress) -> dict:
+    from . import peerjob
+    from .pipeline import render
+
+    proj = config.PROJECTS / f"peer_{spec['project']}"
+    proj.mkdir(parents=True, exist_ok=True)
+    logf = out / "log.txt"
+
+    def log(m: str) -> None:
+        with open(logf, "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%H:%M:%S')} {m}\n")
+
+    # the files, where the borrower has them in its project (a file already there with the same content is kept)
+    have = {}
+    try:
+        have = json.loads((proj / ".peer_files.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    for f in spec.get("files") or []:
+        rel = peerjob._rel(f["rel"])
+        dst = proj / rel
+        if have.get(rel) == f["blob"] and dst.is_file():
+            continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dst.with_name(dst.name + ".part")
+        shutil.copyfile(peerjob._blob_path(f["blob"]), tmp)
+        tmp.replace(dst)
+        have[rel] = f["blob"]
+    (proj / ".peer_files.json").write_text(json.dumps(have), encoding="utf-8")
+    fonts = Path(config.DATA) / "fonts"
+    fonts.mkdir(parents=True, exist_ok=True)
+    for f in spec.get("fonts") or []:
+        dst = fonts / peerjob._name(f["name"])
+        if not dst.exists():
+            shutil.copyfile(peerjob._blob_path(f["blob"]), dst)
+    timeline = _back(spec["timeline"], proj)
+    fx = _back(spec.get("fx") or {}, proj)
+    music = _back(spec.get("music"), proj) if spec.get("music") else None
+    for k in ("fps", "crossfade"):   # the borrower's, so the video is the one it would have made
+        if spec.get(k) is not None and config.get(k) != spec[k]:
+            log(f"{k}: {spec[k]} (máy này đặt {config.get(k)})")
+    log(f"Dựng {len(timeline)} cảnh cho máy khác...")
+    final = render.assemble(proj, timeline, int(spec["width"]), int(spec["height"]), bool(spec.get("subs")),
+                            Path(music) if music else None, log, lambda f: progress(int(f * 100)), fx=fx)
+    dst = out / "final.mp4"
+    try:
+        os.link(final, dst)   # the same disk: no second copy of a 2 GB file
+    except OSError:
+        shutil.copyfile(final, dst)
+    from .proc import media_duration
+
+    log("Xong: video sẵn sàng để máy kia tải về.")
+    return {"seconds": round(media_duration(dst), 2), "bytes": dst.stat().st_size}

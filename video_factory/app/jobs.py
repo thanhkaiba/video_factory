@@ -109,6 +109,18 @@ def gpu_done(vid: int) -> None:
 _stopping: dict[int, dict] = {}  # video id -> {"since", "wait"} while a cancel is taking effect
 
 
+def _render_peer(machine: str, vmeta: dict, cfg: dict) -> str:
+    """The machine that renders the video when it is another of the owner's: the render step's machine ("peer:<name>"),
+    else the video's or the channel's render_peer (the owner, 2026-12-20: "đẩy sang 4090 dựng"); "" = this one."""
+    from . import steps
+
+    if steps.kind_of(machine) == "peer":
+        name = machine.partition(":")[2]
+    else:
+        name = str((vmeta or {}).get("render_peer") or (cfg or {}).get("render_peer") or "")
+    return "" if name in ("", "*", "local") else name
+
+
 def project_dir(vid: int) -> Path:
     p = config.PROJECTS / str(vid)
     p.mkdir(parents=True, exist_ok=True)
@@ -5119,12 +5131,27 @@ def _run_pipeline(vid: int) -> None:
             log(f"Chờ bạn duyệt nhạc (mức nhạc {rcfg['music_db']:+g} dB): nghe đoạn thử rồi bấm Duyệt, To hơn, Nhỏ hơn hoặc Nhạc khác.")
             db.notify(vid, "review", f"Chờ duyệt nhạc: {sb['title']}")
             return None
-        steps.before(vid, "render", cfg, log)
+        mach = steps.before(vid, "render", cfg, log) or ""
         gpu_done(vid)   # pictures, voice and music are made: the next video may start while this one renders
         stage("render", 0.74)
+        subs_on = bool(cfg.get("subtitle_enabled", True))
+        render_tick = lambda f: (_check(vid), db.update_video(vid, progress=0.74 + 0.25 * f, step=f"Dựng video: {round(100 * f)}%"))
+        on_peer = _render_peer(mach, vmeta, cfg)
+        if on_peer:   # another of the owner's machines renders it (app/peerrender.py); this one's render lock is not held
+            from . import peerrender
+
+            try:
+                peerrender.render_remote(on_peer, proj, timeline, w, h, subs_on, track, rcfg, log, render_tick)
+            except (Cancelled, KeyboardInterrupt):
+                raise
+            except Exception as e:  # noqa: BLE001 - the video is still made, here
+                log(f"Dựng hộ trên máy {on_peer} không được ({str(e)[:300]}): dựng trên máy này.")
+                (proj / "final.mp4").unlink(missing_ok=True)
+                on_peer = ""
         with _render_lock:
             _check(vid)
-            render.assemble(proj, timeline, w, h, bool(cfg.get("subtitle_enabled", True)), track, log, lambda f: (_check(vid), db.update_video(vid, progress=0.74 + 0.25 * f, step=f"Dựng video: {round(100 * f)}%")), fx=rcfg)
+            if not on_peer:
+                render.assemble(proj, timeline, w, h, subs_on, track, log, render_tick, fx=rcfg)
             problems = _final_check(vid, proj / "final.mp4", t, cfg, log, film=timeline)
             if not problems:   # the file is sound: now what is in it, screened before it goes out
                 seen = _screening(vid, proj / "final.mp4", sb, timeline, cfg, log)

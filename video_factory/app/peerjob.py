@@ -26,6 +26,7 @@ Kinds (spec as gpu_remote sends it to the rented GPU, plus two of the peers' own
           takes commands ("Nhận lệnh từ máy khác"): installing and trying a model no job above knows (the owner,
           2026-12-19, after the 4090's own AI could not sign in). Its output goes to out/log.txt as it runs (fetch it
           while it runs); `fetch` (paths in the folder) are copied to out/ at the end -> result {"code", "tail"}
+  render  a video's render.assemble (app/peerrender.py)                      -> file final.mp4, out/log.txt as it runs
 """
 from __future__ import annotations
 
@@ -42,7 +43,7 @@ from pathlib import Path
 from . import config
 
 VERSION = 1          # what peers.card() says ("jobs"): an older app has no job API at all
-KINDS = ("tts", "sfx", "listen", "music", "talk", "cmd")
+KINDS = ("tts", "sfx", "listen", "music", "talk", "cmd", "render")
 SHELLS = ("powershell", "python", "cmd")
 CMD_MAX_S = 6 * 3600
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -181,6 +182,10 @@ def plan(kind: str, spec: dict) -> int:
             _rel(f)
         _need(spec.get("files") or [])
         return 1
+    if kind == "render":
+        from . import peerrender
+
+        return peerrender.plan(spec)
     raise KeyError(kind)
 
 
@@ -366,7 +371,14 @@ def _run_talk(spec: dict, work: Path, out: Path, progress) -> dict:
     return {"files": made}
 
 
-RUNNERS = {"tts": _run_tts, "sfx": _run_sfx, "listen": _run_listen, "music": _run_music, "talk": _run_talk, "cmd": _run_cmd}
+def _run_render(spec: dict, work: Path, out: Path, progress) -> dict:
+    from . import peerrender
+
+    return peerrender.run(spec, work, out, progress)
+
+
+RUNNERS = {"tts": _run_tts, "sfx": _run_sfx, "listen": _run_listen, "music": _run_music, "talk": _run_talk, "cmd": _run_cmd,
+           "render": _run_render}
 
 
 class Store:
@@ -533,6 +545,25 @@ def can() -> dict:
         from .setup import comfy
 
         out["comfy"] = bool(comfy.installed())
+    except Exception:  # noqa: BLE001
+        pass
+    out.update(render_parts())
+    return out
+
+
+def render_parts() -> dict:
+    """What a render here draws with (a video rendered on a machine without them looks different: app/peerrender.py)."""
+    out = {"motion": False, "maps": False, "relief": False, "sea": False, "depth": False}
+    try:
+        import importlib.util
+
+        from .pipeline import geomap, motion, parallax
+
+        out["motion"] = motion.ready()
+        out["maps"] = geomap.ready()
+        out["relief"] = (geomap.geo_dir() / geomap.RELIEF_TIF).exists() or (geomap.geo_dir() / "tiles10m" / "done").exists()
+        out["sea"] = importlib.util.find_spec("searoute") is not None
+        out["depth"] = parallax.ready()
     except Exception:  # noqa: BLE001
         pass
     return out
