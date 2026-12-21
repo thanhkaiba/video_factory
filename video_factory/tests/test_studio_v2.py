@@ -456,7 +456,11 @@ class TestStudioV2HTTP(unittest.TestCase):
         pass
 
     def test_http_routes(self):
-        r_new = self.client.get("/")
+        # the home page is the unified studio (2026-12-21); the v2 page is kept at /v2
+        r_home = self.client.get("/")
+        self.assertEqual(r_home.status_code, 200)
+        self.assertIn("/static/legacy_plus.js", r_home.text)
+        r_new = self.client.get("/v2")
         self.assertEqual(r_new.status_code, 200)
         self.assertIn("/static/v2/studio.css", r_new.text)
 
