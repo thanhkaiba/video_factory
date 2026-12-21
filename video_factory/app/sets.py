@@ -4323,8 +4323,14 @@ def described(cid: int, sb: dict, prompt: str) -> list[str]:
 
 
 def key(sb: dict) -> str:
-    """Changes when the episode's planned sets change (a stored plan made for other scenes is made again)."""
-    return hashlib.sha1(json.dumps([sc.get("narration", "")[:80] for sc in sb.get("scenes") or []]).encode()).hexdigest()[:12]
+    """Changes when the episode's planned sets change (a stored plan made for other scenes is made again). A narrator's
+    "Swantje sagt:" put before a line (narrator_intro: one voice reads everyone) is not a new scene: #141, 2026-12-21,
+    adding them sent all 238 scenes back to staging."""
+    def line(sc: dict) -> str:
+        t, intro = sc.get("narration", ""), sc.get("narrator_intro") or ""
+        return (t[len(intro):].lstrip() if intro and t.startswith(intro) else t)[:80]
+
+    return hashlib.sha1(json.dumps([line(sc) for sc in sb.get("scenes") or []]).encode()).hexdigest()[:12]
 
 
 def cast_in(sb: dict) -> list[str]:

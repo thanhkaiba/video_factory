@@ -55,3 +55,14 @@ def test_a_channel_keeps_its_flow_drawing_settings():
     from app import db
 
     assert {"flow_auto_playwright", "flow_make"} <= set(db.CHANNEL_DEFAULTS)
+
+
+def test_a_narrator_s_intro_is_no_new_scene_for_the_staging():
+    from app import sets
+
+    sb = {"scenes": [{"narration": "„Leer.“"}, {"narration": "Dezember auf der Hallig."}]}
+    k = sets.key(sb)
+    sb["scenes"][0].update(narration="Swantje sagt: „Leer.“", narrator_intro="Swantje sagt:")
+    assert sets.key(sb) == k
+    sb["scenes"][1]["narration"] = "Januar auf der Hallig."
+    assert sets.key(sb) != k
