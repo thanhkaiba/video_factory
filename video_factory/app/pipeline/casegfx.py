@@ -148,8 +148,8 @@ BOARD_CSS = """
 .ring { position: absolute; inset: -5%; border: calc(var(--u) * 5) solid #ffd23f; border-radius: calc(var(--u) * 6); opacity: 0;
   box-shadow: 0 0 calc(var(--u) * 30) rgba(255,210,63,.75); }
 .xx { position: absolute; inset: 2%; width: 96%; height: 96%; overflow: visible; z-index: 4; }
-.xx path { fill: none; stroke: #d00000; stroke-width: 9; stroke-linecap: round; stroke-dasharray: 100; opacity: .92; vector-effect: non-scaling-stroke; }
-.xx path { stroke-width: calc(var(--u) * 14); }
+.xx path { fill: none; stroke: #d00000; stroke-width: 7; stroke-linecap: round; stroke-dasharray: 100; opacity: .92; }
+.xx path.now { stroke-dashoffset: 100; }   /* drawn by the tween; a scaling-free stroke broke the dash and showed it at once */
 .crossed .paper { filter: grayscale(.6) brightness(.86); }
 .stamp { position: absolute; left: 4%; right: 4%; top: 38%; text-align: center; transform: rotate(-14deg); z-index: 4;
   font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 30); letter-spacing: .08em; text-transform: uppercase; color: #c1121f;
