@@ -47,10 +47,18 @@ def rev(name: str) -> str:
     return h.hexdigest()[:10]
 
 
-def pose_for(text: str, idx: int, first: bool) -> str:
+REACT = {"stat_big": "surprise", "before_after": "surprise", "unit_grid": "surprise", "split_compare": "think",
+         "case_testimony": "think", "case_doc": "point_l", "case_timeline": "point_l", "map_route_full": "point_l"}
+
+
+def pose_for(text: str, idx: int, first: bool, graphic: dict | None = None) -> str:
     """His gesture for a line: a question makes him think, an exclamation surprises him, a run of graphics begins with him
-    pointing at it; otherwise he points or just talks, in turns."""
+    pointing at it - or reacting to what it shows (owner, 2026-12-21: livelier JP explainers): a striking number surprises
+    him, two sides that disagree make him think; otherwise he points or just talks, in turns."""
     t = (text or "").strip()
+    react = REACT.get(str((graphic or {}).get("kind") or ""))
+    if first and react:
+        return react
     if t.endswith(("?", "？", "か。", "か")) or "？" in t[-6:]:
         return "think"
     if t.endswith(("!", "！")):
@@ -229,7 +237,8 @@ def dress(clip: Path, sc: dict, idx: int, first: bool, parts: dict[str, str], wi
     try:
         rig = Rig(parts, round(height * HEIGHT))
         env = envelope_of(span, fps, n) if span else envelope(Path(sc["audio"]) if sc.get("audio") else None, fps, n, float(sc.get("voice_start") or 0))
-        pose = pose_for((span[0] if span else sc).get("narration") or "", idx, first)
+        lead = span[0] if span else sc
+        pose = pose_for(lead.get("narration") or "", idx, first, lead.get("graphic") or sc.get("graphic"))
         if side == "l":   # at the left he points the other way, into the picture
             pose = {"point_l": "point_r", "point_r": "point_l"}.get(pose, pose)
         cw, ch = frames(rig, pose, env, fps, first, idx, work)

@@ -65,3 +65,8 @@ def test_no_vignette_darkens_the_host():
     from app.pipeline import render
     src = inspect.getsource(render)
     assert 'not f.startswith("vignette")' in src and "vignette" in render.LOOKS["cinematic"]
+
+
+def test_he_reacts_to_what_the_graphic_shows():
+    assert puppet.pose_for("輸入総量は1,159万キロリットル。", 3, True, {"kind": "stat_big"}) == "surprise"
+    assert puppet.pose_for("二つの出典。", 3, True, {"kind": "split_compare"}) == "think"

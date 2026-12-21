@@ -941,7 +941,7 @@ CALM_SCENES = (
     "a chart (a route, a share, a price, a comparison) is ONE scene that carries everything said about it (10-20 "
     "seconds), never split sentence by sentence. Start a new scene when the subject changes, not at every sentence. ")
 
-# how long a shot stays on screen (seconds): (at least, at most). A map's animation (geomap.py: the globe turns 2.5 s,
+# how long a shot stays on screen (seconds): (at least, at most). A map's animation (geomap.py: the globe turns 1.4 s,
 # the route draws, the stops pop up, the flow starts at 4.8 s) needs ~7 s before it can be read; a chart builds in ~2 s.
 SHOT_HOLD = {"photo": (6.0, 16.0), "map_route_full": (12.0, 24.0), "chart_bar": (9.0, 22.0), "split_compare": (10.0, 22.0),
              "flow_chain": (10.0, 22.0), "stat_big": (6.0, 16.0), "before_after": (8.0, 20.0), "donut": (9.0, 22.0),
@@ -4657,10 +4657,16 @@ def _clean_case(g: dict) -> dict | None:
 
 
 @llm.acting("director")
-def crime_pass(ch: dict, sb: dict, log=print) -> int:
+def crime_pass(ch: dict, sb: dict, log=print, kinds: tuple | None = None) -> int:
     """The case's own graphics for a true-crime channel (owner, 2026-12-21): the investigation board at every chapter,
-    documents, the night's timeline, phones, statements that clash, a striking number. Grounded in the script only."""
+    documents, the night's timeline, phones, statements that clash, a striking number. Grounded in the script only.
+    `kinds` (an explainer channel, owner the same day: "video trình bày bên Nhật cũng nên cải tiến để sinh động"):
+    only those, among the maps and charts already placed - a report quoted, the dates walked through, two sources
+    that disagree."""
     from . import casegfx
+
+    explainer = kinds is not None
+    kinds = tuple(k for k in (kinds or CASE_KINDS) if k in CASE_KINDS)
 
     scenes = sb.get("scenes") or []
     n = len(scenes)
@@ -4669,32 +4675,51 @@ def crime_pass(ch: dict, sb: dict, log=print) -> int:
     cfg = ch.get("config") or {}
     lang_name = languages.get(cfg.get("language") or "en")["name"]
     chapters = len({sc.get("chapter") for sc in scenes if sc.get("chapter")})
-    target = max(4, min(int(n * 0.16), 30))
-    listing = "\n".join(f"[{i}]{' (chapter start: ' + str(sc['chapter']) + ')' if i == 0 or sc.get('chapter') != scenes[i - 1].get('chapter') else ''} "
+    target = max(3, min(int(n * 0.06), 14)) if explainer else max(4, min(int(n * 0.16), 30))
+    listing = "\n".join(f"[{i}]{' (chapter start: ' + str(sc['chapter']) + ')' if i == 0 or sc.get('chapter') != scenes[i - 1].get('chapter') else ''}"
+                        f"{' [graphic]' if (sc.get('graphic') or {}).get('kind') and not sc['graphic'].get('_case') else ''} "
                         f"{(sc.get('narration') or '')[:260]}" for i, sc in enumerate(scenes))
     real = bool(sb.get("real_events") or cfg.get("real_events"))
-    out = _ask(
-        f"You are the graphics director of a {lang_name} true-crime YouTube channel. Choose about {target} scenes whose "
-        "picture becomes a FULL-SCREEN case graphic. Kinds:\n"
-        "- `case_board`: the investigation board - cards pinned on cork with red strings. Put ONE board in EVERY chapter "
+    help_ = {
+        "case_board": "- `case_board`: the investigation board - cards pinned on cork with red strings. Put ONE board in EVERY chapter "
         f"(there are {chapters}), on the scene where the narration sums up who is involved or a new person or lead enters, "
         "and one near the end when the case is settled. `people` (2-8): everyone the case has met SO FAR, by the name the "
         "narration uses ('the neighbour' when unnamed); `role` victim/suspect/witness/police/other; `tag`: 1-3 words of who "
         "they are ('her husband', 'saw the car'); `crossed`=true for a lead or suspect the story has RULED OUT by then; "
         "`stamp`: one word only once the story reached it (convicted, acquitted, missing, found), else ''. `links`: who is "
         "tied to whom, `label` 1-3 words ('married', 'last call', 'alibi'). `focus`: the person this scene is about. "
-        "`label`: the chapter's number as the channel says it; `title`: the chapter's question in 2-5 words.\n"
-        "- `case_doc`: where the narration quotes or describes a document - a newspaper article (`doc_type` newspaper, "
+        "`label`: the chapter's number as the channel says it; `title`: the chapter's question in 2-5 words.\n",
+        "case_doc": "- `case_doc`: where the narration quotes or describes a document - a newspaper article (`doc_type` newspaper, "
         "`head` = the paper's name as the narration gives it, else a plain local paper name), a police report, a verdict, a "
         "letter. `lines`: 2-5 short lines of what it says (as the narration says it), `highlight`: the index of the key "
-        "line, `redact`: names to black out (minors, people the story keeps private), `stamp`: one word or ''.\n"
-        "- `case_timeline`: where the narration walks through times or dates (a night hour by hour, the years of a case): "
+        "line, `redact`: names to black out (minors, people the story keeps private), `stamp`: one word or ''.\n",
+        "case_timeline": "- `case_timeline`: where the narration walks through times or dates (a night hour by hour, the years of a case): "
         "`events` 3-6 {date, label}, `now` the one this scene is at; `counter_display`/`counter_label` for a striking count "
-        "the narration gives (6540 / 'days behind bars'), else ''.\n"
-        "- `case_phone`: messages or calls the narration mentions. `mode` sms (`items`: side in/out, text, time) or calls "
-        "(`items`: who, time, dur, missed). `owner`: whose phone. `label`: 2-5 words, `title`: the question it raises.\n"
-        "- `case_testimony`: two statements that do not agree: `left`/`right` {who, quote}, `clash` 1-3 words.\n"
-        "- `stat_big`: one striking number the narration says (`stat_display` '25 years', `stat_label` what it counts).\n"
+        "the narration gives (6540 / 'days behind bars'), else ''.\n",
+        "case_phone": "- `case_phone`: messages or calls the narration mentions. `mode` sms (`items`: side in/out, text, time) or calls "
+        "(`items`: who, time, dur, missed). `owner`: whose phone. `label`: 2-5 words, `title`: the question it raises.\n",
+        "case_testimony": "- `case_testimony`: two statements that do not agree: `left`/`right` {who, quote}, `clash` 1-3 words.\n",
+        "stat_big": "- `stat_big`: one striking number the narration says (`stat_display` '25 years', `stat_label` what it counts).\n",
+    }
+    if explainer:   # the same kinds, read as an explainer's: a report or an announcement, a company's dates, two sources
+        help_["case_doc"] = ("- `case_doc`: where the narration quotes a report, an article, a company's results or statement, a "
+                             "law or an announcement: `doc_type` newspaper (an article; `head` = the outlet as the narration names "
+                             "it) or report (a company's or a government's paper; `head` = whose), `date`, `lines` 2-5 short lines "
+                             "of what it says as the narration says it, `highlight` the key line, `redact` [], `stamp` ''.\n")
+        help_["case_timeline"] = ("- `case_timeline`: where the narration walks through dates or years (a plant built, prices over "
+                                  "the years, a deadline): `events` 3-6 {date, label}, `now` the one this scene is at; "
+                                  "`counter_display`/`counter_label` for a striking number the narration gives, else ''.\n")
+        help_["case_testimony"] = ("- `case_testimony`: two sources or sides whose words or figures disagree (two reports, a "
+                                   "company and its customer): `left`/`right` {who, quote} as the narration gives them, `clash` "
+                                   "1-3 words.\n")
+    intro = (f"You are the graphics director of a {lang_name} explainer YouTube channel. The maps and charts are already "
+             f"placed (scenes marked [graphic]). Choose about {target} MORE scenes - none marked, none next to a marked one - "
+             "whose picture becomes one of these FULL-SCREEN graphics, where it makes the passage clearer and livelier than a "
+             "photo. Kinds:\n") if explainer else (
+             f"You are the graphics director of a {lang_name} true-crime YouTube channel. Choose about {target} scenes whose "
+             "picture becomes a FULL-SCREEN case graphic. Kinds:\n")
+    out = _ask(
+        intro + "".join(help_[k] for k in kinds) +
         "Rules: ONLY facts, names, dates, numbers and quotes the narration itself gives - never invent one. "
         + ("These are REAL people: never call anyone guilty the narration does not call guilty; an acquitted or cleared "
            "person is crossed or stamped as the story says, never shown as the culprit. " if real else "")
@@ -4703,8 +4728,8 @@ def crime_pass(ch: dict, sb: dict, log=print) -> int:
         f"TITLE: {sb.get('title', '')}\n\nSCENES:\n{listing}",
         CRIME_SCHEMA, max_tokens=24000,
     )
-    for sc in scenes:
-        if str((sc.get("graphic") or {}).get("kind") or "") in CASE_KINDS:
+    for sc in scenes:   # (a pass again: its own graphics give way; the maps and charts stay)
+        if (sc.get("graphic") or {}).get("_case") or (not explainer and str((sc.get("graphic") or {}).get("kind") or "") in CASE_KINDS):
             sc.pop("graphic", None)
     placed, used = 0, set()
     for g in sorted((x for x in out.get("graphics") or [] if isinstance(x, dict)), key=lambda x: int(x.get("i") or 0)):
@@ -4713,17 +4738,18 @@ def crime_pass(ch: dict, sb: dict, log=print) -> int:
         except (TypeError, ValueError):
             continue
         if i <= 0 or i >= n or i in used or i - 1 in used or scenes[i].get("graphic") \
-                or scenes[i].get("chapter") != scenes[i - 1].get("chapter"):
+                or scenes[i].get("chapter") != scenes[i - 1].get("chapter") or g.get("kind") not in kinds \
+                or (explainer and any((scenes[j].get("graphic") or {}).get("kind") for j in (i - 1, i + 1) if 0 <= j < n)):
             continue
         clean = _clean_case(g)
         if not clean:
             continue
-        scenes[i]["graphic"] = clean
+        scenes[i]["graphic"] = {**clean, "_case": True}
         used.add(i)
         placed += 1
     casegfx.continue_boards(scenes)
     kinds = {}
     for i in used:
         kinds[scenes[i]["graphic"]["kind"]] = kinds.get(scenes[i]["graphic"]["kind"], 0) + 1
-    log(f"Đồ hoạ vụ án: {placed}/{n} cảnh (" + ", ".join(f"{k} {v}" for k, v in sorted(kinds.items())) + ").")
+    log(f"{'Đồ hoạ tài liệu & mốc thời gian' if explainer else 'Đồ hoạ vụ án'}: {placed}/{n} cảnh (" + ", ".join(f"{k} {v}" for k, v in sorted(kinds.items())) + ").")
     return placed

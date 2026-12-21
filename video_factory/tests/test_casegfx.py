@@ -76,3 +76,25 @@ def test_the_director_places_graphics_off_chapter_starts_and_keeps_the_board(mon
     placed = [i for i, sc in enumerate(scenes) if sc.get("graphic")]
     assert placed == [2, 8] and n == 2   # not scene 0, not right after another, not a chapter's first scene
     assert [p["is_new"] for p in scenes[8]["graphic"]["people"]] == [False, False, True]
+
+
+def test_an_explainer_gets_documents_and_dates_beside_its_maps_never_next_to_them(monkeypatch):
+    scenes = [{"narration": f"s{i}", "chapter": "1. A"} for i in range(14)]
+    scenes[5]["graphic"] = {"kind": "map_route_full", "title": "m"}
+    doc = {"kind": "case_doc", "doc_type": "report", "head": "HORIBA", "date": "2026", "lines": ["a", "b"], "highlight": 0, "redact": [], "stamp": ""}
+    board = {"kind": "case_board", "people": [{"name": "A", "role": "other"}, {"name": "B", "role": "other"}], "links": []}
+    seen = {}
+
+    def ask(system, content, *a, **k):
+        seen["sys"], seen["content"] = system, content
+        return {"graphics": [{**doc, "i": 4}, {**doc, "i": 9}, {**board, "i": 12}]}
+    monkeypatch.setattr(script, "_ask", ask)
+    n = script.crime_pass({"config": {"language": "ja"}}, {"scenes": scenes}, log=lambda *_: None, kinds=jobs.STORY_KINDS)
+    assert n == 1 and scenes[9]["graphic"]["kind"] == "case_doc" and scenes[5]["graphic"]["kind"] == "map_route_full"
+    assert "case_board" not in seen["sys"] and "[5] [graphic]" in seen["content"]
+    assert not scenes[12].get("graphic")   # a kind the channel did not ask for
+    # run again: its own graphics give way, the map stays
+    monkeypatch.setattr(script, "_ask", lambda *a, **k: {"graphics": []})
+    script.crime_pass({"config": {"language": "ja"}}, {"scenes": scenes}, log=lambda *_: None, kinds=jobs.STORY_KINDS)
+    assert not scenes[9].get("graphic") and scenes[5]["graphic"]["kind"] == "map_route_full"
+    assert jobs._story_gfx({"explainer_graphics": True, "story_graphics": True, "format": "long"})

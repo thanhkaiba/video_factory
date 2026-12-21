@@ -331,10 +331,10 @@ TIMELINE_CSS = """
 .dot { position: absolute; width: calc(var(--u) * 30); height: calc(var(--u) * 30); left: calc(var(--u) * -15); top: calc(var(--u) * -15); border-radius: 50%;
   background: #1a0d10; border: calc(var(--u) * 6) solid #ffd23f; box-sizing: border-box; transform: scale(0); }
 .ev.now .dot { background: #e63946; border-color: #fff; box-shadow: 0 0 calc(var(--u) * 30) #e63946; }
-.lbl { position: absolute; left: calc(var(--u) * -170); width: calc(var(--u) * 340); text-align: center; opacity: 0; }
+.lbl { position: absolute; left: calc(var(--u) * -190); width: calc(var(--u) * 380); text-align: center; opacity: 0; }
 .up .lbl { bottom: calc(var(--u) * 34); } .dn .lbl { top: calc(var(--u) * 34); }
-.dt { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 36); color: #ffd23f; }
-.tt { font-size: calc(var(--u) * 28); line-height: 1.25; color: #e8e3e4; margin-top: calc(var(--u) * 6); }
+.dt { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 44); color: #ffd23f; }
+.tt { font-size: calc(var(--u) * 36); line-height: 1.25; color: #e8e3e4; margin-top: calc(var(--u) * 6); }
 .ev.now .dt { color: #ff5a67; } .ev.now .tt { color: #fff; font-weight: 700; }
 .cnt { position: absolute; left: 0; right: 0; bottom: 8%; text-align: center; opacity: 0; }
 .cnum { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 120); color: #fff; justify-content: center; }

@@ -725,12 +725,20 @@ FINISH_SAY = {"fit": "cắt gọn độ dài", "facts": "kiểm chứng với t�
               "direct": "đạo diễn chọn hình ảnh", "reframe": "khuôn lại hình", "period": "chỉnh hình theo thời đại",
               "visref": "tra cứu hình ảnh thời đó", "shots": "duyệt kế hoạch góc máy", "market": "viết tiêu đề và ảnh bìa",
               "hook": "kiểm câu mở đầu", "marks": "đánh dấu thời gian, địa điểm", "rhythm": "lên nhịp dựng",
-              "explainer": "dựng bản đồ & biểu đồ dữ liệu", "crime": "dựng bảng điều tra & đồ hoạ vụ án", "recheck": "soát lại ảnh cũ", "sets": "đạo diễn chọn bộ ảnh mẫu"}
+              "explainer": "dựng bản đồ & biểu đồ dữ liệu", "crime": "dựng bảng điều tra & đồ hoạ vụ án", "storygfx": "dựng tài liệu, mốc thời gian", "recheck": "soát lại ảnh cũ", "sets": "đạo diễn chọn bộ ảnh mẫu"}
 
 
 def graphics_on(cfg: dict) -> bool:
     """The channel draws full-screen graphics by code (motion.py): maps and charts, or the true-crime case graphics."""
     return bool(cfg.get("explainer_graphics") or cfg.get("crime_graphics"))
+
+
+STORY_KINDS = ("case_doc", "case_timeline", "case_testimony")
+
+
+def _story_gfx(cfg: dict) -> bool:
+    """An explainer channel's documents, dates and two-source cards (casegfx.py), after its maps and charts."""
+    return bool(cfg.get("explainer_graphics") and cfg.get("story_graphics") and cfg.get("format") != "short")
 
 
 def _owed_new_steps(cfg: dict, sb: dict) -> list[str]:
@@ -743,6 +751,8 @@ def _owed_new_steps(cfg: dict, sb: dict) -> list[str]:
         owed.append("explainer")
     if cfg.get("crime_graphics") and cfg.get("format") != "short" and not sb.get("crime_planned") and len(sb.get("scenes") or []) >= 6:
         owed.append("crime")
+    if _story_gfx(cfg) and not sb.get("storygfx_planned") and len(sb.get("scenes") or []) >= 6:
+        owed.append("storygfx")
     # the date and place on screen, turned on after the script was written (owner, 2026-12-19: RO/PL true crime)
     if cfg.get("history_marks") and not sb.get("marks_planned") and not any(sc.get("mark") for sc in sb.get("scenes") or []) \
             and len(sb.get("scenes") or []) >= 4:
@@ -869,6 +879,10 @@ def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: st
         script.crime_pass(ch, sb, log)
         sb["crime_planned"] = True
     step("crime", bool(cfg.get("crime_graphics")) and cfg.get("format") != "short", crime, "Bỏ qua bước dựng bảng điều tra")
+    def storygfx():
+        script.crime_pass(ch, sb, log, kinds=STORY_KINDS)
+        sb["storygfx_planned"] = True
+    step("storygfx", _story_gfx(cfg), storygfx, "Bỏ qua bước dựng tài liệu và mốc thời gian")
     step("recheck", True, lambda: _recheck_pictures(vid, sb, log), "Bỏ qua bước soát lại ảnh cũ")   # a history channel: when and where, on screen
     # the owner's review stops (gates.py): the director's looks, places, objects and shot choices are made here with the
     # script, never on a rented machine waiting for them (the owner, 2026-12-06)
@@ -4060,7 +4074,7 @@ def _run_pipeline(vid: int) -> None:
         ch, cfg = _with_length(ch, sb)
         if len(sb.get("parts") or []) > 1:
             ch = _start_serial(ch, vid, v, sb, research_text, log)
-        sb["_todo"] = ["fit", "review", "facts", "distinct", "direct", "visref", "shots", "market", "hook", "marks", "rhythm", "explainer", "crime", "sets"]  # steps still owed to this draft; each is ticked off when done
+        sb["_todo"] = ["fit", "review", "facts", "distinct", "direct", "visref", "shots", "market", "hook", "marks", "rhythm", "explainer", "crime", "storygfx", "sets"]  # steps still owed to this draft; each is ticked off when done
         save_storyboard(vid, sb)  # keep the draft whatever happens next
         _finish_script(ch, sb, vid, v, log, research_text)
         log(f"Kịch bản xong: {len(sb['scenes'])} cảnh.")
@@ -4084,7 +4098,7 @@ def _run_pipeline(vid: int) -> None:
             log(f"Viết lại theo góp ý thất bại: {e}")
             db.notify(vid, "error", f"AI chưa viết lại được: {sb['title']}")
             return
-        sb["_todo"] = ["review", "fit", "facts", "distinct", "direct", "visref", "shots", "market", "hook", "marks", "rhythm", "explainer", "crime"]
+        sb["_todo"] = ["review", "fit", "facts", "distinct", "direct", "visref", "shots", "market", "hook", "marks", "rhythm", "explainer", "crime", "storygfx"]
         save_storyboard(vid, sb)
         meta = {k: val for k, val in db.get_video(vid)["meta"].items() if k not in ("feedback", "description", "tags")}
         meta["feedback_log"] = [*meta.get("feedback_log", []), fb][-10:]

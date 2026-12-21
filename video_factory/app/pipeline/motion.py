@@ -18,6 +18,7 @@ drawn leaves those scenes as they were (the plain map card, the subtitle hook, n
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -455,7 +456,24 @@ CSS = {
 .spts { display: flex; flex-direction: column; gap: calc(var(--u) * 18); }
 .spt { font-size: calc(var(--u) * 38); line-height: 1.3; color: #e2ebf7; padding-left: calc(var(--u) * 22); border-left: calc(var(--u) * 5) solid #4fd1c5; opacity: 0; }
 .scard.warn .spt { border-left-color: #ff4d5a; }
-.msrc { position: absolute; left: 5%; bottom: 4%; font-size: calc(var(--u) * 21); color: rgba(205,218,236,.7); }""",
+.msrc { position: absolute; left: 5%; bottom: 4%; font-size: calc(var(--u) * 21); color: rgba(205,218,236,.7); }
+.sbg { display: none; }
+/* face to face: the frame split on a slant, each side its own colour, a VS slammed between */
+.sv1 .sbg { display: block; position: absolute; inset: 0; }
+.sv1 .sbg.l { background: linear-gradient(135deg, #0e2a3a, #0a1622); clip-path: polygon(0 0, 58% 0, 42% 100%, 0 100%); }
+.sv1 .sbg.r { background: linear-gradient(135deg, #3a0e18, #1c0a10); clip-path: polygon(58% 0, 100% 0, 100% 100%, 42% 100%); }
+.sv1 .scard { background: transparent; border: none; }
+.sv1 .scols { grid-template-columns: 1fr calc(var(--u) * 190) 1fr; gap: calc(var(--u) * 20); }
+.sv1 .sdiv { opacity: 0; }
+.sv1 .svs { position: absolute; left: 50%; top: 52%; width: calc(var(--u) * 150); height: calc(var(--u) * 150); margin: calc(var(--u) * -75) 0 0 calc(var(--u) * -75);
+  border-radius: 50%; background: #ffd23f; color: #111; display: flex; align-items: center; justify-content: center; font-family: VFHead, sans-serif;
+  font-weight: 900; font-size: calc(var(--u) * 64); box-shadow: 0 0 calc(var(--u) * 50) rgba(255,210,63,.6); opacity: 0; z-index: 3; }
+/* one over the other: two wide bands, the figure big on the left of each */
+.sv2 .scols { grid-template-columns: 1fr; grid-template-rows: 1fr calc(var(--u) * 6) 1fr; gap: calc(var(--u) * 22); top: 19%; bottom: 9%; }
+.sv2 .sdiv { background: linear-gradient(90deg, transparent, #ffd23f, transparent); transform-origin: 0 50%; }
+.sv2 .scard { display: grid; grid-template-columns: 42% 1fr; grid-template-rows: auto 1fr; column-gap: calc(var(--u) * 36); align-content: center; padding: calc(var(--u) * 26) calc(var(--u) * 44); }
+.sv2 .shead { grid-column: 1; grid-row: 1; } .sv2 .smet { grid-column: 1; grid-row: 2; margin: calc(var(--u) * 8) 0 0; }
+.sv2 .spts { grid-column: 2; grid-row: 1 / span 2; justify-content: center; }""",
 }
 
 
@@ -675,8 +693,12 @@ def _markup(kind: str, k: int, v: dict) -> str:
                     f'<div class="smet">{_esc(side.get("metric", ""))}</div><div class="spts">{pts}</div></div>')
         left, right = v.get("left") or {}, v.get("right") or {}
         src = f'<div class="msrc">{_esc(v.get("source", ""))}</div>' if v.get("source") else ""
-        return (f'<div class="stage"><div class="shdr"><div class="stitle">{_esc(v.get("title", ""))}</div></div>'
-                f'<div class="scols">{col(left, str(left.get("tone")) == "warn")}<div class="sdiv"></div>{col(right, str(right.get("tone") or "warn") == "warn")}</div>{src}</div>')
+        # three looks taken by the title (owner, 2026-12-21: JP #138 had 14 comparisons in one look): side by side,
+        # face to face (a diagonal split and a VS), one over the other
+        look = int(hashlib.sha1(str(v.get("title") or "").encode("utf-8")).hexdigest()[:4], 16) % 3
+        vs = '<div class="svs">VS</div>' if look == 1 else ""
+        return (f'<div class="stage sv{look}"><div class="sbg l"></div><div class="sbg r"></div><div class="shdr"><div class="stitle">{_esc(v.get("title", ""))}</div></div>'
+                f'<div class="scols">{col(left, str(left.get("tone")) == "warn")}<div class="sdiv"></div>{col(right, str(right.get("tone") or "warn") == "warn")}</div>{vs}{src}</div>')
     when, where = v.get("when") or "", v.get("where") or ""
     label = (f'<div class="label"><div class="lbar"></div><div class="lbox">{f"<div class=when>{_esc(when)}</div>" if when else ""}'
              f'{f"<div class=where>{_esc(where)}</div>" if where else ""}</div></div>') if (when or where) else ""
@@ -836,9 +858,24 @@ tl.fromTo(q(".fnode"), { opacity: 0, y: 36, scale: 0.94 }, { opacity: 1, y: 0, s
 tl.fromTo(q(".farr"), { opacity: 0, x: -16 }, { opacity: 1, x: 0, duration: 0.35, ease: "power2.out", stagger: 0.45 }, t + 0.85);""",
     "split_compare": """
 tl.fromTo(q(".stitle"), { opacity: 0, y: 22 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, t + 0.1);
-tl.fromTo(q(".sdiv"), { scaleY: 0 }, { scaleY: 1, duration: 0.65, ease: "power3.inOut" }, t + 0.3);
-tl.fromTo(q(".scard"), { opacity: 0, y: 34, scale: 0.95 }, { opacity: 1, y: 0, scale: 1, duration: 0.6, ease: "back.out(1.6)", stagger: 0.35 }, t + 0.45);
-tl.fromTo(q(".spt"), { opacity: 0, x: -20 }, { opacity: 1, x: 0, duration: 0.4, ease: "power2.out", stagger: 0.18 }, t + 1.0);""",
+const sv = q(".stage")[0].classList, cards = q(".scard");
+if (sv.contains("sv1")) {
+  tl.fromTo(q(".sbg.l"), { xPercent: -100 }, { xPercent: 0, duration: 0.55, ease: "power3.out" }, t);
+  tl.fromTo(q(".sbg.r"), { xPercent: 100 }, { xPercent: 0, duration: 0.55, ease: "power3.out" }, t);
+  tl.fromTo(cards[0], { opacity: 0, x: -120 }, { opacity: 1, x: 0, duration: 0.6, ease: "power3.out" }, t + 0.45);
+  tl.fromTo(cards[1], { opacity: 0, x: 120 }, { opacity: 1, x: 0, duration: 0.6, ease: "power3.out" }, t + 1.25);
+  tl.fromTo(q(".svs"), { opacity: 0, scale: 3, rotation: -30 }, { opacity: 1, scale: 1, rotation: 0, duration: 0.35, ease: "power4.in" }, t + 1.0);
+  tl.to(q(".svs"), { scale: 1.12, duration: 0.5, yoyo: true, repeat: 5, ease: "sine.inOut" }, t + 1.5);
+} else if (sv.contains("sv2")) {
+  tl.fromTo(q(".sdiv"), { scaleX: 0 }, { scaleX: 1, duration: 0.65, ease: "power3.inOut" }, t + 0.3);
+  tl.fromTo(cards[0], { opacity: 0, x: 160 }, { opacity: 1, x: 0, duration: 0.6, ease: "power3.out" }, t + 0.4);
+  tl.fromTo(cards[1], { opacity: 0, x: -160 }, { opacity: 1, x: 0, duration: 0.6, ease: "power3.out" }, t + 0.9);
+} else {
+  tl.fromTo(q(".sdiv"), { scaleY: 0 }, { scaleY: 1, duration: 0.65, ease: "power3.inOut" }, t + 0.3);
+  tl.fromTo(cards, { opacity: 0, y: 34, scale: 0.95 }, { opacity: 1, y: 0, scale: 1, duration: 0.6, ease: "back.out(1.6)", stagger: 0.35 }, t + 0.45);
+}
+tl.fromTo(q(".smet"), { scale: 1.25 }, { scale: 1, duration: 0.5, ease: "back.out(2)", stagger: 0.4, transformOrigin: "0 50%" }, t + 0.7);
+tl.fromTo(q(".spt"), { opacity: 0, x: -20 }, { opacity: 1, x: 0, duration: 0.4, ease: "power2.out", stagger: 0.18 }, t + 1.3);""",
 }
 
 

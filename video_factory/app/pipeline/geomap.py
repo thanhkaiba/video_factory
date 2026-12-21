@@ -2,10 +2,10 @@
 opensource", then "triển hết cho đẹp": D3-geo on Natural Earth's vectors (world-atlas, 10 m coastlines and borders),
 the real sea lanes (searoute), the 10 m shaded relief underneath, drawn by HyperFrames (HTML + GSAP) frame by frame:
 
-    0.0-2.4 s  a globe turns from afar and closes in on the region
-    2.1-2.8 s  the globe gives way to the flat map of the region (relief, coastlines, borders)
-    2.6-5.0 s  the route is drawn along the real sea lane, stop by stop, each named
-    4.6-9.0 s  oil flows along it and small ships sail it; the chokepoint pulses; the camera pushes in slowly
+    0.0-1.4 s  a globe turns from afar and closes in on the region
+    1.0-1.7 s  the globe gives way to the flat map of the region (relief, coastlines, borders)
+    1.5-3.9 s  the route is drawn along the real sea lane, stop by stop, each named
+    3.5-9.0 s  oil flows along it and small ships sail it; the chokepoint pulses; the camera pushes in slowly
 
 The scene's still (the picture on the review page) is the last moment of the same drawing (stills: many in one render).
 Nothing here may stop a video: motion.py falls back to its own map when this cannot draw.
@@ -458,42 +458,45 @@ function card(k, d, start, secs, still) {
     ga.setAttribute("d", gp({type: "Sphere"})); ga.style.strokeWidth = Math.max(2, 22 * U * (1 - e));
   }
   globe();
-  tl.to(proxy, {g: 1, duration: 2.5, ease: "power2.inOut", onUpdate: globe}, start);
-  tl.to(gs, {opacity: 0, duration: 0.7, ease: "power1.in"}, start + 2.1);
-  tl.to(q(".cam"), {opacity: 1, duration: 0.7, ease: "power1.out"}, start + 2.1);
-  tl.fromTo(q(".cam"), {scale: 1}, {scale: PUSH, duration: secs - 2.2, ease: "power1.inOut"}, start + 2.2);
+  // (owner, 2026-12-21: livelier explainers) the globe lands in 1.4 s, not 2.5: a dark sea with nothing on it was 2-3 s
+  // of every map in JP #138. All that follows starts EARLY seconds sooner.
+  const EARLY = 1.1;
+  tl.to(proxy, {g: 1, duration: 2.5 - EARLY, ease: "power2.inOut", onUpdate: globe}, start);
+  tl.to(gs, {opacity: 0, duration: 0.7, ease: "power1.in"}, start + 2.1 - EARLY);
+  tl.to(q(".cam"), {opacity: 1, duration: 0.7, ease: "power1.out"}, start + 2.1 - EARLY);
+  tl.fromTo(q(".cam"), {scale: 1}, {scale: PUSH, duration: secs - 2.2 + EARLY, ease: "power1.inOut"}, start + 2.2 - EARLY);
   // the countries the story is about light up as the globe lands, and pulse once
-  tl.to(q(".hotland"), {opacity: 1, duration: 0.6, ease: "power1.out"}, start + 2.5);
-  tl.to(q(".hotland"), {opacity: 0.55, duration: 0.5, ease: "sine.inOut", yoyo: true, repeat: 3}, start + 3.1);
+  tl.to(q(".hotland"), {opacity: 1, duration: 0.6, ease: "power1.out"}, start + 2.5 - EARLY);
+  tl.to(q(".hotland"), {opacity: 0.55, duration: 0.5, ease: "sine.inOut", yoyo: true, repeat: 3}, start + 3.1 - EARLY);
   tl.to(q(".hdr"), {opacity: 1, duration: 0.5}, start + 0.35);
   // the lanes drawn in the order they come (a branch with its siblings), each stop when its lane reaches it
   const order = d.lane_at, span = 2.4, steps = Math.max(1, Math.max(...order) + 1), each = span / steps;
   const shown = {};
   d.legs.forEach((leg, j) => {
-    const t0 = start + 2.6 + order[j] * each;
+    const t0 = start + 2.6 - EARLY + order[j] * each;
     qa(".rglow.l" + j + ", .rline.l" + j).forEach(p => tl.to(p, {strokeDashoffset: 0, duration: each, ease: "power1.inOut"}, t0));
     const [a, b] = d.leg_stops[j];
     if (!(a in shown)) shown[a] = t0;
     shown[b] = Math.min(shown[b] ?? 1e9, t0 + each);
   });
   d.stops.forEach((s, i) => {
-    const at = shown[i] ?? (start + 2.6);
+    const at = shown[i] ?? (start + 2.6 - EARLY);
     tl.to(q(".stop.s" + i), {scale: 1, duration: 0.35, ease: "back.out(2)"}, at);
     tl.to(qa(".lbl.s" + i + ", .lead.s" + i), {opacity: 1, duration: 0.35}, at + 0.1);
     const ring = q(".ring.s" + i);
     if (ring) tl.fromTo(ring, {scale: 0.6, opacity: 0.9}, {scale: 3, opacity: 0, duration: 1.1, repeat: Math.ceil((secs - (at - start)) / 1.1), ease: "power1.out"}, at);
   });
   if (nt) {
-    const t1 = start + 2.6 + span + 0.15;
+    const t1 = start + 2.6 - EARLY + span + 0.15;
     tl.to(nt, {scale: 1, duration: 0.5, ease: "back.out(2.4)"}, t1);
     nt.querySelectorAll(".strip").forEach((s, n, all) => tl.fromTo(s, {yPercent: 0}, {yPercent: -5 * +s.dataset.i, duration: 1.2 + 0.1 * (all.length - n), ease: "power1.out"}, t1 + 0.1));
   }
   fls.forEach(fl => {
-    tl.to(fl, {opacity: 0.9, duration: 0.4}, start + 4.8);
-    tl.fromTo(fl, {strokeDashoffset: 0}, {strokeDashoffset: -48 * U * 6, duration: secs - 4.8, ease: "none"}, start + 4.8);
+    tl.to(fl, {opacity: 0.9, duration: 0.4}, start + 4.8 - EARLY);
+    tl.fromTo(fl, {strokeDashoffset: 0}, {strokeDashoffset: -48 * U * 6, duration: secs - 4.8 + EARLY, ease: "none"}, start + 4.8 - EARLY);
   });
   const sp = {t: 0};
-  tl.to(sp, {t: secs - 4.6, duration: secs - 4.6, ease: "none", onUpdate: () => sail(sp.t)}, start + 4.6);
+  tl.to(sp, {t: secs - 4.6 + EARLY, duration: secs - 4.6 + EARLY, ease: "none", onUpdate: () => sail(sp.t)}, start + 4.6 - EARLY);
 }
 """
 
