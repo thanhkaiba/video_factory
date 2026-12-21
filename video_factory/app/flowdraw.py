@@ -86,12 +86,12 @@ def words_for(prompt: str, from_style: bool) -> str:
 def draw(cid: int, cfg: dict, prompt: str, w: int, h: int, out: Path, refs: list[Path] | None = None,
          person: bool = False, log=lambda m: None) -> None:
     """One picture into `out` (any size Flow gives, then fitted to w x h). Raises FlowDrawError."""
-    from PIL import Image, ImageOps
-
     url = str(cfg.get("flow_url") or "").strip()
     if not url:
         raise FlowDrawError("Kênh chưa đặt flow_url (dự án Flow để vẽ ảnh).")
     refs = [Path(r) for r in refs or [] if r and Path(r).exists()]
+    if make(cfg):
+        return _make(cfg, url, prompt, w, h, out, refs, person, log)
     from_style = not refs
     base = refs[0] if refs else style_base(cid, cfg, person)
     if base is None:
@@ -108,17 +108,60 @@ def draw(cid: int, cfg: dict, prompt: str, w: int, h: int, out: Path, refs: list
     work = out.parent / "_flow"
     work.mkdir(parents=True, exist_ok=True)
     tag = out.stem.replace(".tmp", "")[:40]
-    args = [str(tool_python()), str(tool_dir() / "edit_image.py"), url, str(_named(base, work, tag)),
-            words, "--out", str(got := work / f"{tag}_out.png")]
+    args = [str(_named(base, work, tag)), words, "--out", str(got := work / f"{tag}_out.png")]
     for k, r in enumerate(refs[1:], 1):
         args += ["--ref", str(_named(r, work, f"{tag}_r{k}"))]
+    _run_tool(cfg, "edit_image.py", url, args, got)
+    _finish(got, w, h, out, person, log)
+
+
+def make(cfg: dict) -> bool:
+    """`flow_make` (a channel's setting): each picture made NEW by Flow's agent from the words and the references
+    (make_image.py), not an Edit of a style picture - the free Edit stops after ~10-15 a day, new pictures go on to ~100
+    (owner, 2026-12-21: #141's 62 pictures on Flow while the 4090 was down)."""
+    return on(cfg) and bool(cfg.get("flow_make"))
+
+
+def _make(cfg: dict, url: str, prompt: str, w: int, h: int, out: Path, refs: list[Path], person: bool, log) -> None:
+    work = out.parent / "_flow"
+    work.mkdir(parents=True, exist_ok=True)
+    tag = out.stem.replace(".tmp", "")[:40]
+    ratio = "9:16" if h > w * 1.1 else ("1:1" if abs(w - h) <= w * 0.1 else "16:9")
+    args = [" ".join(str(prompt).replace("@", " ").split()), "--out", str(got := work / f"{tag}_out.png"), "--ratio", ratio]
+    for k, r in enumerate(refs[:6]):   # each by a name of its own (a redrawn sheet is a new upload, never the old one)
+        args += ["--ref", str(_named(r, work, f"{r.stem[:30]}"))]
+    for k in range(3):   # a page that did not answer once (a slow upload, the agent's odd reply) is asked again
+        try:
+            _run_tool(cfg, "make_image.py", url, args, got)
+            break
+        except FlowLimit:
+            raise
+        except FlowDrawError as e:
+            if k == 2:
+                raise
+            log(f"{out.name}: {str(e)[:160]} - vẽ lại trên Flow.")
+    _finish(got, w, h, out, person, log)
+
+
+class FlowLimit(FlowDrawError):
+    """Flow's daily cap for new pictures is reached: nothing more is drawn there today."""
+
+
+def _run_tool(cfg: dict, tool: str, url: str, args: list[str], got: Path) -> None:
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "FLOW_TAB": str(cfg.get("flow_tab") or "0")}
     with _one:
-        p = subprocess.run(args, cwd=str(tool_dir()), capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           timeout=TIMEOUT, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0)
+        p = subprocess.run([str(tool_python()), str(tool_dir() / tool), url, *args], cwd=str(tool_dir()), capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT, env=env,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0)
     said = (p.stdout or "")[-600:] + (p.stderr or "")[-300:]
+    if p.returncode == 3:
+        raise FlowLimit(f"Flow đã hết lượt vẽ trong ngày: {' '.join(said.split())[-200:]}")
     if p.returncode != 0 or not got.exists():
         raise FlowDrawError(f"Flow chưa vẽ được: {' '.join(said.split())[-300:]}")
+
+
+def _finish(got: Path, w: int, h: int, out: Path, person: bool, log) -> None:
+    from PIL import Image, ImageOps
     # Flow's sparkle mark rubbed out here, where every Flow picture comes in (Tập 6's banyan, 2026-12-17: all three
     # angles kept it and the checker sent two back for a redraw that brought the mark again)
     from . import picfix
@@ -194,8 +237,11 @@ def renumber(prompt: str, order: list[int]) -> str:
 
 
 def draw_scene(cid: int, cfg: dict, prompt: str, w: int, h: int, out: Path, refs: list[Path], log=lambda m: None) -> None:
-    """One scene's picture of a picture film, drawn over its place (see scene_order)."""
+    """One scene's picture of a picture film, drawn over its place (see scene_order); made new from the words and
+    the references in their own order with `flow_make`."""
     refs = [Path(r) for r in refs or [] if r and Path(r).exists()]
+    if make(cfg):
+        return draw(cid, cfg, prompt, w, h, out, refs=refs, log=log)
     order = scene_order(refs, w / max(1, h))
     files = [style_base(cid, cfg, False) if k < 0 else refs[k] for k in order]
     if files and files[0] is None:
