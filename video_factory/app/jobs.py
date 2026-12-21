@@ -3150,6 +3150,12 @@ def _join_segments(ff: str, segs: list[dict], wav, acts: bool, rubber: bool) -> 
         g["wav"].unlink(missing_ok=True)
 
 
+def voiced_with(cfg: dict) -> str:
+    """The voice a channel's lines are read with now: its engine and narrator voice (and whether its characters have
+    their own). A scene keeps the one it was read with (scene["voiced_with"])."""
+    return f"{tts.engine_for(cfg)}:{cfg.get('tts_voice') or ''}" + (":cast" if cfg.get("character_voices") else "")
+
+
 def _voice_scenes(ch: dict, scenes: list[dict], todo: list[tuple[str, Path]], tick, sb: dict | None = None) -> None:
     """Read the scenes. With character voices on, every quoted line is read by its speaker's own voice (cast
     once per channel, see cast_voices) and with the feeling the director gave that line; a character without
@@ -4163,6 +4169,17 @@ def _run_pipeline(vid: int) -> None:
                 from .flow_pack import SILENT_S
                 run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-t",
                      f"{float(sc.get('silent_s') or SILENT_S):.2f}", "-c:a", "pcm_s16le", str(scene_files(vid, i)[0])])
+        # a line read with another voice than the channel's now is read again: #137 (PL) kept its first 12 lines in
+        # ElevenLabs' default woman's voice, read before the channel moved to Piotr on VoxCPM (owner, 2026-12-21)
+        now_voice = voiced_with(cfg)
+        other = [i for i, sc in enumerate(scenes) if sc.get("voiced_with") not in (None, now_voice) and not sc.get("silent")
+                 and scene_files(vid, i)[0].exists()]
+        if other:
+            log(f"Đọc lại {len(other)} cảnh đã đọc bằng giọng khác ({scenes[other[0]].get('voiced_with')}) cho đúng giọng {now_voice}.")
+            for i in other:   # (kept in audio/old/, not thrown away)
+                f = scene_files(vid, i)[0]
+                (f.parent / "old").mkdir(exist_ok=True)
+                f.replace(f.parent / "old" / f"{f.stem}_giong-cu{f.suffix}")
         todo = [(tts.directed(sc.get("spoken") or sc["narration"], sc.get("delivery", "") if directing else "", cfg), scene_files(vid, i)[0]) for i, sc in enumerate(scenes) if not scene_files(vid, i)[0].exists()]
         if todo:
             log(f"Đọc {len(todo)} cảnh bằng engine '{tts.engine_for(cfg)}'...")
@@ -4180,11 +4197,15 @@ def _run_pipeline(vid: int) -> None:
             sb["_video"] = vid
             cast_voices(ch, sb, scenes, log)
             save_storyboard(vid, sb)  # the voices of this video, before the first line is read
+            asked = {str(f) for _, f in todo}
             try:
                 _voice_scenes(ch, scenes, todo, tick, sb)
             finally:
                 if tts.engine_for(cfg) == "fish":
                     tts.fish_release()  # the model leaves the card before the pictures are made
+                for i, sc in enumerate(scenes):   # which voice read each line (read again when the channel's changes)
+                    if str(scene_files(vid, i)[0]) in asked and scene_files(vid, i)[0].exists():
+                        sc["voiced_with"] = now_voice
             save_storyboard(vid, sb)  # which scenes already carry their feelings line by line
         # No shaping after the read (owner, 2026-12-19: "không cần chỉnh giọng gì hết"): the voice stays as the engine
         # read it. The tempo/volume/pitch pass of 2026-11-29 was never shown to help, warped the sound, and ran again
