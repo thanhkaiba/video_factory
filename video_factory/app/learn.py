@@ -358,11 +358,21 @@ def avoids(sb: dict | None, text: str = "") -> list[str]:
     return [r["avoid"] for r in (sb or {}).get("learned") or [] if not named(r, text)]
 
 
+def hard_avoids(sb: dict | None, text: str = "") -> list[str]:
+    """The learned faults a picture is rejected for: only those wrong for the story's time and place (a pendulum clock
+    in a 1980s village). A rule that is not about the period (wall clocks, framed pictures, a window's view) only
+    steers the drawing words (`instead`). #141 (2026-12-21): told "reject a picture that shows one" for every learned
+    rule, the check rejected the ordinary furnishing of every room; each rejection added to the rule's hits, the rule
+    grew stronger, and 27 of 62 pictures were kept with a "fault" no viewer sees. A real fault of any story (garbled
+    letters, a broken body) the check finds by itself."""
+    return [r["avoid"] for r in (sb or {}).get("learned") or [] if r.get("period") and not named(r, text)]
+
+
 def check_note(sb: dict | None, text: str = "") -> str:
-    """For the picture check: what this image model keeps adding here - except what the scene (`text`: its prompt and
-    its place's look) asks for. Video #81's script hangs a wall clock in the granary yard to show the hour of the
-    deadline; the check, told clocks were a fault, rejected every scene there and had the clock painted out."""
-    a = avoids(sb, text)
+    """For the picture check: what this image model keeps adding here that is wrong for the story's period - except
+    what the scene (`text`: its prompt and its place's look) asks for. Video #81's script hangs a wall clock in the
+    granary yard to show the hour of the deadline; the check, told clocks were a fault, rejected every scene there."""
+    a = hard_avoids(sb, text)
     return f"The image model keeps adding these, wrong here (reject a picture that shows one): {', '.join(a)}\n" if a else ""
 
 

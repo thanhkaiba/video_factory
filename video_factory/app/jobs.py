@@ -2443,7 +2443,7 @@ def _sheet_brief(what: str, intended: str, sb: dict) -> dict:
     """What a reference picture is checked against. The faults the channel's model keeps adding are named as part of
     what it must show: a wall clock is small in a wide view of a yard and was let through as a small flaw (video #81's
     granary yard), and every scene drawn from that picture then had it and was rejected for it."""
-    bad = learn.avoids(sb, intended)   # (less what the place itself is described with)
+    bad = learn.hard_avoids(sb, intended)   # (less what the place itself is described with; period faults only)
     must = f" Every scene will copy this picture, so NOTHING of these may be anywhere in it, however small: {', '.join(bad)}." if bad else ""
     return {"image_prompt": intended.rstrip(". ") + "." + must, "narration": f"Reference sheet: {what}",
             "real_events": bool(sb.get("_real_events")) and "thumbnail" in what}   # (a cast sheet shows its face)
