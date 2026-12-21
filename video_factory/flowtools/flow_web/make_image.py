@@ -23,7 +23,10 @@ import browser as B
 import gen
 from edit_image import _shot, _up
 
-MODEL = os.environ.get("FLOW_IMAGE_MODEL", "Nano Banana 3")
+# the model: FLOW_IMAGE_MODEL (flowdraw passes a channel's flow_image_model), else the project's own Image default is kept
+# - each model has its own daily cap (Nano Banana 3 on the free plan: ~20 a day, 2026-12-21), so a channel moves on to
+# "Nano Banana 2.1" when it is spent
+MODEL = os.environ.get("FLOW_IMAGE_MODEL", "").strip()
 # the chat column's pictures (the panel starts at x ~1130 in the 1500-wide window; the grid's tiles end before it)
 CHAT_IMGS = ("() => [...document.querySelectorAll('img')].filter(i => { const r = i.getBoundingClientRect(); "
              "return r.x > 1100 && r.width > 120 && i.naturalWidth > 200; }).map(i => i.currentSrc)")
@@ -54,8 +57,10 @@ def _defaults(page, ratio: str) -> None:
     page.wait_for_timeout(1500)
     page.get_by_role("button").filter(has_text="Image defaults").first.click()
     page.wait_for_timeout(1500)
-    model = page.locator("label").filter(has_text=re.compile(rf"(^|\s){re.escape(MODEL)}\s*$"))   # "radio_button_unchecked 🍌 Nano Banana 3"
-    if model.count():
+    model = page.locator("label").filter(has_text=re.compile(rf"(^|\s){re.escape(MODEL)}\s*$")) if MODEL else None   # "radio_button_unchecked 🍌 Nano Banana 3"
+    if model is None:
+        pass
+    elif model.count():
         model.first.click()
         page.wait_for_timeout(600)
     else:
