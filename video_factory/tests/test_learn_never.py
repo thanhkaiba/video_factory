@@ -88,7 +88,11 @@ def test_a_rule_s_own_words_never_bring_the_thing_it_avoids_into_a_scene():
            "instead": "low grey overcast winter sky with cold mist"}
     arms = {"avoid": "tanker berth without loading arms", "where": ["berth"], "hits": 30, "videos": 2,
             "instead": "tall steel loading arms standing on the pier"}
-    sb = {"learned": [clock, phone, sky, arms]}
+    dial = {"avoid": "jumbled clock dial numerals", "where": ["clock", "dial", "hands"], "hits": 30, "videos": 2,
+            "instead": "clock dial with plain black hour marks and two hands"}
+    sb = {"learned": [clock, phone, sky, arms, dial]}
+    assert learn.fixes(sb, "Hilde folds her hands on the desk") == ""
+    assert learn.fixes(sb, "the kitchen wall clock above the stove") .endswith("clock dial with plain black hour marks and two hands")
     assert learn.fixes(sb, "Hilde at the chalkboard in the school room") == "plain brick or whitewashed panelled walls, bare plank doors"
     assert "one tower clock" in learn.fixes(sb, "the church tower above the dike, inside its clock room")
     assert "telephone handset" in learn.fixes(sb, "a beige wall telephone in the corridor")

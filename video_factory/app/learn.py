@@ -336,8 +336,8 @@ def _for_scene(rule: dict, prompt: str) -> str:
     bad, have = _words(avoid) - _ALWAYS, _words(prompt)
     keep = []
     for part in [p.strip() for p in instead.split(",") if p.strip()]:
-        own = _words(part) - _ALWAYS
-        if own & bad and not own & have:
+        named_bad = (_words(part) - _ALWAYS) & bad
+        if named_bad and not named_bad & have:   # ("two hands" of a clock dial is no reason: the scene must have the clock)
             continue
         keep.append(part)
     return ", ".join(keep)
