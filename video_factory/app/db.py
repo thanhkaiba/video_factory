@@ -151,6 +151,8 @@ CHANNEL_DEFAULTS = {
     "image_provider": "",  # "" | comfyui | placeholder | flow | <image provider id from providers.json>
     "flow_url": "",  # image_provider "flow": the Google Flow project the pictures are drawn in (app/flowdraw.py)
     "flow_tab": "",  # and the name of the tool window's tab it draws in, when not the default
+    "flow_auto_playwright": False,  # image_provider "flow": the tools draw by themselves (else the owner, through the Chrome extension)
+    "flow_make": False,  # ... each picture made new by Flow's agent from words + references (flowdraw.make), not by its capped Edit
     "flow_style_person": "",  # the channel's own style picture Flow draws a new person from (else an approved sheet)
     "flow_style_place": "",  # and a new place from (else an approved place picture)
     "asr_model": "",  # content_type "audiostory": the Whisper model that hears the story ("" = medium)

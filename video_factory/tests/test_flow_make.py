@@ -49,3 +49,9 @@ def test_flow_s_daily_limit_stops_at_once(tmp_path, monkeypatch):
 def test_without_flow_make_the_edit_way_is_kept():
     assert not flowdraw.make({"image_provider": "flow"})
     assert not flowdraw.make({"flow_make": True})
+
+
+def test_a_channel_keeps_its_flow_drawing_settings():
+    from app import db
+
+    assert {"flow_auto_playwright", "flow_make"} <= set(db.CHANNEL_DEFAULTS)
