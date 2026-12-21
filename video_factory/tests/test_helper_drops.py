@@ -25,7 +25,7 @@ class HelperDrops(unittest.TestCase):
 
     def run_draw(self, paint):
         @contextmanager
-        def lease(prefer_helper=False, cancel=None, who=None):
+        def lease(prefer_helper=False, cancel=None, who=None, space_ok=False):
             on = next(self.turns)
             images._tls.base = on
             try:

@@ -3832,7 +3832,7 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
         aside for a while and the picture is drawn again on another machine; only this machine's own failure stops."""
         for _ in range(4):
             check_cancel()
-            with images.drawing_on(cancel=check_cancel, who=who) as on:
+            with images.drawing_on(cancel=check_cancel, who=who, space_ok=True) as on:
                 try:
                     return draw_on(i, f, fault)
                 except (Cancelled, llm.QuotaError):
@@ -3845,6 +3845,9 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
                     # request benched the only lent 4090 for 5 minutes, three videos and a paid card waiting)
                     from . import http as _http
 
+                    if on == images.SPACE:   # (it set its own rest: the day's quota, or ten minutes)
+                        log(f"Cảnh {i + 1}: Hugging Face Space không vẽ được ({str(e)[:120]}), vẽ trên máy khác.")
+                        continue
                     back = HELPER_BLIP if _http.alive(on + "/system_stats") else HELPER_REST
                     images._helper_bad[on] = time.time() + back
                     log(f"Cảnh {i + 1}: máy {images.helper_name(on)} không vẽ được ({str(e)[:120]}), vẽ lại"
@@ -3853,7 +3856,7 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
 
     def draw_on(i: int, f: Path, fault: str) -> None:
         mended = False
-        if fault:
+        if fault and not images.on_space():   # (the Space draws whole pictures only: a repair needs a ComfyUI)
             try:
                 mended = bool(repair(i, img_of(i).with_suffix(".best.png"), fault, f)) and f.exists()
             except (Cancelled, llm.QuotaError):
@@ -4855,7 +4858,7 @@ def _run_pipeline(vid: int) -> None:
         # (waited for, up to 8 hours), and checked here like one made here. A helper on this network (comfy_helpers) is
         # asked first, directly by its address (the picture goes to its ComfyUI, the clip comes back: no hub, no
         # Storage); the owner's other machines through the hub after it
-        lan = bool(config.get("helpers_on")) and bool(config.get("help_clips")) and any(not u.startswith("hub:") for u in images.helpers())
+        lan = bool(config.get("helpers_on")) and bool(config.get("help_clips")) and any(not u.startswith(("hub:", "hfspace:")) for u in images.helpers())
         remote = (helper.wanted("clips") or lan) and not images.clips_here() and not rig3d
 
         def make_clip(i: int, out: Path) -> None:

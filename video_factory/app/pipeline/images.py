@@ -184,10 +184,48 @@ def helpers() -> list[str]:
         out += [f"hub:{w}" for w in helper.machines("images")]
     except Exception:  # noqa: BLE001 - the hub is out of reach: this machine draws
         pass
+    if config.get("help_hf_space") and config.get("hf_token"):   # the free Klein Space, with the owner's HF token
+        out.append(SPACE)
     return out
 
 
+# The owner, 2026-12-21: "Máy có token HF đấy, dùng token HF vẽ song song cho nhanh". FLUX 3 Klein on Black Forest
+# Labs' public Space (app/trialspace.py) draws scene pictures beside the ComfyUIs: same words, same reference pictures,
+# same check. Only plain scene pictures (no regions, no repairs); its daily quota spent, it rests until the next day.
+SPACE = "hfspace:klein"
+
+
+def on_space() -> bool:
+    return getattr(_tls, "base", None) == SPACE
+
+
+def _space_generate(prompt: str, width: int, height: int, out: Path, seed: int, refs: list[Path] | None) -> None:
+    from io import BytesIO
+
+    from PIL import Image
+
+    from .. import trialspace
+
+    try:
+        raw = trialspace.generate(prompt, width, height, refs=list(refs or [])[:6], seed=seed)
+    except trialspace.Spent as e:
+        _helper_bad[SPACE] = time.time() + 20 * 3600
+        if _log_hook:
+            _log_hook("Hugging Face: hết lượt vẽ miễn phí hôm nay, các ảnh còn lại vẽ trên máy kia.")
+        raise ImageError(f"Hugging Face Space: {e}") from e
+    except Exception as e:  # noqa: BLE001 - the Space busy or down: rests ten minutes
+        _helper_bad[SPACE] = time.time() + 600
+        raise ImageError(f"Hugging Face Space: {str(e)[:200]}") from e
+    im = Image.open(BytesIO(raw)).convert("RGB")
+    if im.size != (width, height):
+        im = im.resize((width, height), Image.LANCZOS)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    im.save(out, "PNG")
+
+
 def helper_name(url: str) -> str:
+    if url == SPACE:
+        return "Hugging Face Space"
     if url.startswith("hub:"):
         from .. import helper
 
@@ -265,6 +303,8 @@ def _helper_free(url: str) -> bool:
     """Up, and its ComfyUI has nothing queued that this machine did not send (asked at most every 15 s)."""
     if _helper_bad.get(url, 0) > time.time():
         return False
+    if url == SPACE:   # (its quota or an error benches it in _helper_bad)
+        return True
     if url.startswith("hub:"):   # the hub's list says which machines are free (helper.machines)
         from .. import helper
 
@@ -306,7 +346,7 @@ def _its_turn(who) -> bool:
 
 
 @contextmanager
-def drawing_on(prefer_helper: bool = False, cancel=None, who=None):
+def drawing_on(prefer_helper: bool = False, cancel=None, who=None, space_ok: bool = False):
     """Lease a ComfyUI for one picture: this machine's, or a free helper's (first, with prefer_helper). Waits while
     every one is drawing. Inside, every ComfyUI call of this thread goes to the leased one. A channel whose pictures
     are drawn on Google Flow (config flow_images) leases none. `who` (the video): videos waiting together take turns."""
@@ -319,7 +359,7 @@ def drawing_on(prefer_helper: bool = False, cancel=None, who=None):
         _waiting_by[who] = _waiting_by.get(who, 0) + 1
         try:
             while True:
-                lent = helpers()
+                lent = [u for u in helpers() if space_ok or u != SPACE]   # (the Space draws plain scene pictures only)
                 free = [u for u in lent if u not in _leased and _helper_free(u)]
                 order = free if peer_only else (free + [own]) if prefer_helper else ([own] + free)
                 if free or any(u in _leased for u in lent):
@@ -934,7 +974,7 @@ def lan_clip_helpers() -> list[str]:
     every model file of the clip workflow. Reached directly by address: no hub, no Storage."""
     out = []
     for u in helpers():
-        if u.startswith("hub:") or u in _leased or not _helper_free(u):
+        if u.startswith("hub:") or u == SPACE or u in _leased or not _helper_free(u):
             continue
         try:
             if _missing_models(u, _clip_workflow("x.png", "x", "long", 1)):
@@ -1065,6 +1105,12 @@ def generate(prompt: str, negative: str, width: int, height: int, out: Path, see
         _placeholder(prompt, width, height, out, seed)
         return
     if backend == "comfyui":
+        if on_space():
+            _space_generate(prompt, width, height, out, seed, refs)
+            n = _drawn_by[SPACE] = _drawn_by.get(SPACE, 0) + 1
+            if n == 1 and _log_hook:
+                _log_hook("Hugging Face Space (FLUX 3 Klein) vẽ ảnh song song.")
+            return
         if on_helper():
             try:
                 _comfy_generate(prompt, negative, width, height, out, seed, refs, regions)

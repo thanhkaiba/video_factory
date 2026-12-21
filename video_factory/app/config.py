@@ -97,6 +97,7 @@ DEFAULTS: dict = {
     # (app/helper.py); help_* says which work they may take (only the pictures and thumbnails so far)
     "helpers_on": False,
     "help_images": True,
+    "help_hf_space": False,   # scene pictures also drawn on the free FLUX 3 Klein Space with hf_token (images.SPACE)
     "help_audio": False,
     "help_clips": False,
     "help_script": False,
