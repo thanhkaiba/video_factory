@@ -73,3 +73,25 @@ class PeriodFollowsTheStory(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_a_rule_s_own_words_never_bring_the_thing_it_avoids_into_a_scene():
+    """#141 (2026-12-21): the rule against 'extra small wall clocks' said '..., one tower clock' (learned at #129's
+    church) - every school room and kitchen was told to draw a clock, and the check rejected the clock."""
+    from app import learn
+
+    clock = {"avoid": "extra small wall clocks", "where": ["room", "school", "tower"], "hits": 67, "videos": 2,
+             "instead": "plain brick or whitewashed panelled walls, bare plank doors, one tower clock"}
+    phone = {"avoid": "duplicate telephone handsets", "where": ["phone", "telephone", "call"], "hits": 30, "videos": 2,
+             "instead": "exactly one telephone handset joined to its base by one coiled cord"}
+    sky = {"avoid": "sunny blue sky", "where": ["field"], "hits": 30, "videos": 2,
+           "instead": "low grey overcast winter sky with cold mist"}
+    arms = {"avoid": "tanker berth without loading arms", "where": ["berth"], "hits": 30, "videos": 2,
+            "instead": "tall steel loading arms standing on the pier"}
+    sb = {"learned": [clock, phone, sky, arms]}
+    assert learn.fixes(sb, "Hilde at the chalkboard in the school room") == "plain brick or whitewashed panelled walls, bare plank doors"
+    assert "one tower clock" in learn.fixes(sb, "the church tower above the dike, inside its clock room")
+    assert "telephone handset" in learn.fixes(sb, "a beige wall telephone in the corridor")
+    assert learn.fixes(sb, "she calls out to her son") == ""
+    assert learn.fixes(sb, "a rice field at noon") == "low grey overcast winter sky with cold mist"
+    assert learn.fixes(sb, "a tanker at the berth") == "tall steel loading arms standing on the pier"

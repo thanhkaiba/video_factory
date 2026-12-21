@@ -311,11 +311,44 @@ BUILTIN = [
 ]
 
 
+# Things every picture of a place has anyway: a rule may say how they look ("overcast sky", "whitewashed walls")
+# without bringing anything new into the scene.
+_ALWAYS = {"sky", "wall", "floor", "ground", "foreground", "background", "light", "water", "sea", "ceiling", "road",
+           "street", "grass", "field", "room", "place"}
+_PLAIN = {"one", "the", "and", "with", "only", "single", "exactly", "extra", "second", "duplicate", "small", "large",
+          "big", "each", "every", "more", "than", "two", "its", "their", "all", "any", "described", "plain", "bare"}
+
+
+def _words(text: str) -> set[str]:
+    return {w.rstrip("s") for w in re.findall(r"[a-z][a-z-]+", (text or "").lower()) if len(w) > 2} - _PLAIN
+
+
+def _for_scene(rule: dict, prompt: str) -> str:
+    """A rule's `instead` words for this scene: a part that names the very kind of thing the rule avoids ("one tower
+    clock" in the rule against "extra small wall clocks") is said only in a scene that has such a thing already (a
+    tower, a telephone): said anywhere else it puts that thing in. #141 (2026-12-21): a rule learned at #129's church
+    gave every school room and kitchen of the next video a clock, and the check rejected each one. A rule against a
+    missing thing ("a berth without loading arms") names what should be there, and keeps it."""
+    avoid = str(rule.get("avoid") or "")
+    instead = str(rule.get("instead") or "")
+    if re.search(r"\b(without|missing|lacking|no)\b", avoid, re.I):
+        return instead
+    bad, have = _words(avoid) - _ALWAYS, _words(prompt)
+    keep = []
+    for part in [p.strip() for p in instead.split(",") if p.strip()]:
+        own = _words(part) - _ALWAYS
+        if own & bad and not own & have:
+            continue
+        keep.append(part)
+    return ", ".join(keep)
+
+
 def fixes(sb: dict | None, prompt: str, also: str = "") -> str:
     """The positive words of the rules this scene's prompt calls for, for its prompt. Only a rule tied to places
     (`where`): words added to every picture would put baskets and walls into a close shot of a hand. Not a rule whose
     thing the scene itself names ('bare walls' would fight the wall clock it asks for)."""
-    out = [r["instead"] for r in (sb or {}).get("learned") or [] if r.get("instead") and _calls_for(r, prompt) and not named(r, f"{prompt} {also}")]
+    out = [_for_scene(r, prompt) for r in (sb or {}).get("learned") or [] if r.get("instead") and _calls_for(r, prompt) and not named(r, f"{prompt} {also}")]
+    out = [o for o in out if o]
     out += [r["instead"] for r in BUILTIN if _calls_for(r, prompt)]
     return ", ".join(dict.fromkeys(out))
 
