@@ -2613,7 +2613,8 @@ def push_thumbnail(vid: int):
     try:
         youtube.set_thumbnail(v["channel_id"], v["youtube_id"], thumb)
     except Exception as e:
-        _fail(ValueError(f"YouTube chưa nhận ảnh bìa: {youtube._reason(e)}. (Kênh cần xác minh số điện thoại mới đặt được ảnh bìa tuỳ chỉnh.)"))
+        _fail(ValueError(f"YouTube chưa nhận ảnh bìa: {youtube._reason(e)}. " + ("(YouTube tạm hết hạn mức: thử lại sau, hạn mức mới có lúc 15:00 giờ Việt Nam.)" if youtube.quota_hit(e)
+                                                                              else "(Kênh chưa xác minh số điện thoại thì không đặt được ảnh bìa tuỳ chỉnh.)")))
     return {"ok": True}
 
 

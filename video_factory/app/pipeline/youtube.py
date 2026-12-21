@@ -308,9 +308,15 @@ def upload(channel_id: int, video: Path, title: str, description: str, tags: lis
             yt.thumbnails().set(videoId=vid, media_body=MediaFileUpload(str(thumbnail))).execute()
             log("Đã đặt ảnh bìa (banner) cho video.")
         except HttpError as e:
-            warn = f"Không đặt được ảnh bìa cho video. YouTube chỉ cho đặt ảnh bìa tuỳ chỉnh khi kênh ĐÃ XÁC MINH SỐ ĐIỆN THOẠI (youtube.com/verify). Hãy xác minh rồi vào YouTube Studio đặt ảnh bìa thủ công — ảnh đã có sẵn, tải ở nút 'Tải ảnh bìa'. Chi tiết: {_reason(e)}"
-            log(warn)
-            on_warn(warn)
+            if quota_hit(e):   # the day's quota or the thumbnail limit (#142, 2026-12-21: it was told "verify the
+                # channel's phone" and the video kept YouTube's own frame, while the same channel had set #137's)
+                log(f"YouTube tạm hết hạn mức ({_reason(e)[:120]}): ảnh bìa được đặt lại tự động, 30 phút một lần.")
+                retry_thumbnail(channel_id, vid, thumbnail, log)
+            else:
+                warn = (f"Không đặt được ảnh bìa cho video ({_reason(e)}). Nếu kênh chưa xác minh số điện thoại (youtube.com/verify), "
+                        "YouTube không cho đặt ảnh bìa tuỳ chỉnh: xác minh rồi bấm gửi lại ảnh bìa ở trang video.")
+                log(warn)
+                on_warn(warn)
         except Exception as e:  # the video itself is already up: never report the upload as failed from here on
             log(f"Không đặt được thumbnail: {e}")
             on_warn(f"Không đặt được ảnh bìa cho video: {e}. Ảnh đã có sẵn, có thể đặt thủ công trên YouTube Studio.")
@@ -527,6 +533,33 @@ def _epoch(stamp: str) -> float:
         return dt.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
     except ValueError:
         return 0.0
+
+
+def quota_hit(e) -> bool:
+    """YouTube refused for its limits (the day's API quota, too many thumbnails), not for the request itself."""
+    t = f"{_reason(e)} {e}".lower()
+    return "quota" in t or "429" in t or "too many" in t or "ratelimit" in t or "rate limit" in t
+
+
+def retry_thumbnail(channel_id: int, video_id: str, thumbnail: Path, log=print, tries: int = 52, wait: float = 1800) -> None:
+    """Set the thumbnail again every half hour (in the background) until YouTube's limit lets it: the quota comes
+    back at midnight Pacific time, within a day."""
+    import threading
+    import time
+
+    def go():
+        for _ in range(tries):
+            time.sleep(wait)
+            try:
+                set_thumbnail(channel_id, video_id, thumbnail)
+                log("Đã đặt ảnh bìa cho video (lần thử lại).")
+                return
+            except Exception as e:  # noqa: BLE001
+                if not quota_hit(e):
+                    log(f"Không đặt được ảnh bìa cho video: {_reason(e)}")
+                    return
+
+    threading.Thread(target=go, daemon=True).start()
 
 
 def _reason(e) -> str:

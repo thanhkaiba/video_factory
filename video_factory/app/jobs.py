@@ -6500,7 +6500,8 @@ def set_short_cover(vid: int, cid: int, sid: str, t0: float, length: float, head
                 if st.get("uploadStatus") in ("failed", "rejected", "deleted"):
                     return
             except Exception as e:  # noqa: BLE001
-                if "429" in str(e) or "too many thumbnails" in str(e).lower():
+                if "429" in str(e) or "too many thumbnails" in str(e).lower() or "quota" in str(e).lower():
+                    # (and the day's quota: #142's Shorts kept YouTube's frame, 403 quotaExceeded, 2026-12-21)
                     db.log(vid, f"YouTube tạm giới hạn đặt ảnh bìa: Short {sid} thử lại sau 30 phút.")
                     time.sleep(1800)
                     continue
