@@ -271,6 +271,109 @@ class MultiPlatformBrandingTest(unittest.TestCase):
             if added_stub:
                 sys.modules.pop("fastapi", None)
 
+    def test_hf_token_providers_and_multi_source_draw_and_apply(self) -> None:
+        import base64
+        from app import cast, providers
+
+        img_ids = [p["id"] for p in providers.catalog("image")]
+        self.assertIn("hf_flux_klein", img_ids)
+        self.assertIn("hf_flux_schnell", img_ids)
+        self.assertIn("hf_flux_dev", img_ids)
+
+        # Without hf_token, ready() reports False
+        config.save_settings({"hf_token": "", "hf_trial_tokens": "", "provider_keys": {}})
+        ok0, _ = providers.ready("hf_flux_schnell")
+        self.assertFalse(ok0)
+
+        # With hf_token set in top-level settings, ready() is True immediately
+        config.save_settings({"hf_token": "hf_test_token_123"})
+        ok1, _ = providers.ready("hf_flux_schnell")
+        ok2, _ = providers.ready("hf_flux_klein")
+        self.assertTrue(ok1)
+        self.assertTrue(ok2)
+
+        # Create a sample PNG in memory for mocked HF response & Flow Ctrl+V paste test
+        buf = io.BytesIO()
+        Image.new("RGB", (640, 360), (65, 105, 225)).save(buf, "PNG")
+        sample_png = buf.getvalue()
+        sample_data_url = "data:image/png;base64," + base64.b64encode(sample_png).decode()
+
+        # Multi-source start_peer_draw via api:hf_flux_schnell
+        def fake_gen(pid, prompt, neg, w, h, out, refs=None):
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(sample_png)
+
+        with mock.patch.object(providers, "generate_image", side_effect=fake_gen):
+            started = peer_studio.start_peer_draw({
+                "source": "api:hf_flux_schnell",
+                "prompt": "sunlit Vietnamese rice field at golden hour",
+                "aspect": "16:9",
+                "count": 1,
+                "cid": self.cid,
+            })
+            self.assertTrue(started["ok"])
+            did = started["ids"][0]
+            for _ in range(30):
+                p = peer_studio.draw_image_path(did)
+                if p and p.exists():
+                    break
+                time.sleep(0.05)
+            self.assertIsNotNone(peer_studio.draw_image_path(did))
+
+        # Apply pasted Flow image (save_only, brand cover, portrait, video thumbnail)
+        saved_only = peer_studio.apply_studio_image({
+            "target": "save_only",
+            "data_url": sample_data_url,
+            "prompt": "Manual Google Flow paste",
+        })
+        self.assertTrue(saved_only["ok"])
+        self.assertIsNotNone(peer_studio.draw_image_path(saved_only["draw_id"]))
+
+        brand_applied = peer_studio.apply_studio_image({
+            "target": "brand",
+            "cid": self.cid,
+            "pid": "youtube",
+            "kind": "cover",
+            "data_url": sample_data_url,
+            "apply_all": True,
+        })
+        self.assertTrue(brand_applied["ok"])
+        self.assertIn("tiktok", brand_applied["urls"])
+
+        cast.save(self.cid, [{"name": "Bà Tư", "look": "65-year-old Vietnamese grandmother"}])
+        port_applied = peer_studio.apply_studio_image({
+            "target": "portrait",
+            "cid": self.cid,
+            "slug": cast.slug("Bà Tư"),
+            "data_url": sample_data_url,
+        })
+        self.assertTrue(port_applied["ok"])
+        self.assertTrue(cast.portrait(self.cid, "Bà Tư").exists())
+
+        vid = db.create_video(self.cid, "Tập thử nghiệm")
+        thumb_applied = peer_studio.apply_studio_image({
+            "target": "thumbnail",
+            "vid": vid,
+            "draw_id": saved_only["draw_id"],
+        })
+        self.assertTrue(thumb_applied["ok"])
+
+    def test_legacy_default_route_and_zero_stutter_guards(self) -> None:
+        root = Path(__file__).resolve().parent.parent
+        main_src = (root / "app" / "main.py").read_text(encoding="utf-8")
+        self.assertIn('@app.get("/")\ndef index():\n    p = STATIC / "index_legacy.html"', main_src)
+        self.assertIn('@app.get("/v2")\ndef index_v2():', main_src)
+
+        legacy_html = (root / "app" / "static" / "index_legacy.html").read_text(encoding="utf-8")
+        self.assertIn('/static/legacy_pro.css', legacy_html)
+        self.assertIn('/static/legacy_plus.js', legacy_html)
+        self.assertIn('id="peer-studio-dock"', legacy_html)
+
+        app_js = (root / "app" / "static" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("stepsShown = stepWaitKey(v);", app_js)
+        self.assertIn("updateHomeLive()", app_js)
+        self.assertIn("updateChannelOverviewLive(", app_js)
+
 
 if __name__ == "__main__":
     unittest.main()

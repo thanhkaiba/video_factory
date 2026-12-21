@@ -607,21 +607,57 @@ def _save_draw_history(items: list[dict]) -> None:
 
 
 def start_peer_draw(body: dict) -> dict:
-    """Queue 1..4 images to be rendered on the borrowed peer machine and saved locally."""
+    """Queue 1..4 images to be rendered on a borrowed peer machine, HF Token, Rented GPU, Local ComfyUI, API, or Flow."""
+    source = str(body.get("source") or "").strip()
     peer_key = str(body.get("peer_url") or body.get("peer") or "").strip()
-    if not peer_key:
-        raise ValueError("Hãy chọn máy đang mượn để gửi vẽ.")
-    leases = list_leases()
-    lease = next(
-        (x for x in leases if x["url"].rstrip("/") == peer_key.rstrip("/") or x["name"] == peer_key),
-        None,
-    )
-    target = lease   # only a machine borrowed now: never one making its own video (no experiments on busy workers)
-    if not target:
-        raise ValueError("Máy này chưa được mượn (hoặc đã hết giờ mượn): hãy mượn máy trước khi vẽ.")
-    comfy_url = str(target.get("comfy_url") or "").strip()
-    if not comfy_url:
-        raise ValueError("Máy mượn chưa có địa chỉ ComfyUI.")
+    if source.startswith("peer:"):
+        peer_key = source.split("peer:", 1)[1].strip()
+    elif peer_key and not source:
+        source = f"peer:{peer_key}"
+
+    lease = None
+    target: dict = {}
+    comfy_url = ""
+    source_label = ""
+    model_label_override = ""
+
+    if not source or source.startswith("peer:"):
+        if not peer_key:
+            raise ValueError("Hãy chọn máy đang mượn hoặc nguồn vẽ ảnh để gửi vẽ.")
+        leases = list_leases()
+        lease = next(
+            (x for x in leases if x["url"].rstrip("/") == peer_key.rstrip("/") or x["name"] == peer_key),
+            None,
+        )
+        target = lease or {}   # only a machine borrowed now: never one making its own video (no experiments on busy workers)
+        if not target:
+            raise ValueError("Máy này chưa được mượn (hoặc đã hết giờ mượn): hãy mượn máy trước khi vẽ.")
+        comfy_url = str(target.get("comfy_url") or "").strip()
+        if not comfy_url:
+            raise ValueError("Máy mượn chưa có địa chỉ ComfyUI.")
+        source = f"peer:{target.get('url') or peer_key}"
+        source_label = str(target.get("name") or peer_key)
+    elif source == "local":
+        comfy_url = str(config.get("comfy_url") or "http://127.0.0.1:8188").strip()
+        source_label = "ComfyUI (Máy này)"
+    elif source == "rent":
+        source_label = "GPU thuê (Vast.ai / RunPod)"
+        model_label_override = "FLUX Klein · GPU thuê"
+    elif source.startswith("api:"):
+        prov_id = source.split("api:", 1)[1].strip()
+        prov = providers.get(prov_id)
+        if not prov:
+            raise ValueError(f"Không tìm thấy nguồn ảnh API '{prov_id}'.")
+        ok_ready, why_ready = providers.ready(prov_id)
+        if not ok_ready:
+            raise ValueError(why_ready)
+        source_label = prov.get("label") or prov_id
+        model_label_override = prov.get("label") or prov_id
+    elif source in ("flow", "flow_auto"):
+        source_label = "Google Flow (0 credit)"
+        model_label_override = "Nano Banana · Google Flow"
+    else:
+        raise ValueError(f"Nguồn vẽ ảnh không hợp lệ: {source}")
 
     raw_prompt = " ".join(str(body.get("prompt") or "").split())[:2000]
     if not raw_prompt:
@@ -630,21 +666,22 @@ def start_peer_draw(body: dict) -> dict:
     style_id = str(body.get("style") or "raw")
     style_obj = next((s for s in PROMPT_STYLES if s["id"] == style_id), PROMPT_STYLES[0])
     ch_id = int(body.get("cid") or 0)
+    ch_obj = db.get_channel(ch_id) if ch_id else None
     extra_style = ""
-    if style_id == "channel" and ch_id:
-        ch = db.get_channel(ch_id)
-        extra_style = str((ch or {}).get("config", {}).get("style_prompt") or "").strip()
+    if style_id == "channel" and ch_obj:
+        extra_style = str((ch_obj.get("config") or {}).get("style_prompt") or "").strip()
     elif style_obj["suffix"]:
         extra_style = style_obj["suffix"]
 
     final_prompt = f"{raw_prompt}, {extra_style}" if extra_style else raw_prompt
     negative = str(body.get("negative_prompt") or "").strip()[:1000]
     workflow = str(body.get("workflow") or config.get("image_workflow") or "z_image_turbo_fp8.json").strip()
-    if not (config.WORKFLOWS / workflow).exists():
-        avail = images.list_workflows("image")
-        if not avail:
-            raise ValueError("Không tìm thấy workflow ảnh nào trong thư mục workflows/.")
-        workflow = avail[0]
+    if source.startswith("peer:") or source == "local":
+        if not (config.WORKFLOWS / workflow).exists():
+            avail = images.list_workflows("image")
+            if not avail:
+                raise ValueError("Không tìm thấy workflow ảnh nào trong thư mục workflows/.")
+            workflow = avail[0]
 
     aspect_id = str(body.get("aspect") or "")
     preset = next((a for a in ASPECT_PRESETS if a["id"] == aspect_id), None)
@@ -664,11 +701,12 @@ def start_peer_draw(body: dict) -> dict:
         rec = {
             "id": did,
             "status": "running",
-            "peer_name": target.get("name") or peer_key,
-            "peer_url": target.get("url") or peer_key,
+            "source": source,
+            "peer_name": source_label,
+            "peer_url": target.get("url") or peer_key or source,
             "comfy_url": comfy_url,
             "workflow": workflow,
-            "model_label": wf_meta["label"] if wf_meta else workflow.replace(".json", ""),
+            "model_label": model_label_override or (wf_meta["label"] if wf_meta else workflow.replace(".json", "")),
             "style": style_id,
             "prompt": raw_prompt,
             "final_prompt": final_prompt,
@@ -687,31 +725,102 @@ def start_peer_draw(body: dict) -> dict:
         created_ids.append(did)
 
         def worker(job: dict, rbytes: bytes | None = ref_bytes) -> None:
+            ref_tmp: Path | None = None
+            out_path = _draws_dir() / f"{job['id']}.png"
             try:
-                # Refresh lease right before drawing if needed
-                if lease:
-                    _renew_one(dict(lease))
-                # Wait up to 35s if ComfyUI on the freshly borrowed peer is still booting up
-                for wait_i in range(8):
-                    if http.alive(job["comfy_url"].rstrip("/") + "/system_stats"):
-                        break
-                    if wait_i == 7:
-                        raise RuntimeError(f"ComfyUI trên máy {job['peer_name']} chưa bật xong hoặc chưa mở cổng Tailscale. Đợi 15 giây rồi gửi lại.")
-                    time.sleep(4.5)
-                png = _draw_on_comfy_endpoint(
-                    comfy_url=job["comfy_url"],
-                    workflow_name=job["workflow"],
-                    prompt=job["final_prompt"],
-                    negative=job["negative_prompt"],
-                    width=job["width"],
-                    height=job["height"],
-                    seed=job["seed"],
-                    steps=job["steps"],
-                    ref_bytes=rbytes,
-                    label=f"Prompt Studio: {job['prompt'][:32]}",
-                )
-                out_path = _draws_dir() / f"{job['id']}.png"
-                out_path.write_bytes(png)
+                j_src = str(job.get("source") or "")
+                if j_src.startswith("peer:"):
+                    if lease:
+                        _renew_one(dict(lease))
+                    for wait_i in range(8):
+                        if http.alive(job["comfy_url"].rstrip("/") + "/system_stats"):
+                            break
+                        if wait_i == 7:
+                            raise RuntimeError(f"ComfyUI trên máy {job['peer_name']} chưa bật xong hoặc chưa mở cổng Tailscale. Đợi 15 giây rồi gửi lại.")
+                        time.sleep(4.5)
+                    png = _draw_on_comfy_endpoint(
+                        comfy_url=job["comfy_url"],
+                        workflow_name=job["workflow"],
+                        prompt=job["final_prompt"],
+                        negative=job["negative_prompt"],
+                        width=job["width"],
+                        height=job["height"],
+                        seed=job["seed"],
+                        steps=job["steps"],
+                        ref_bytes=rbytes,
+                        label=f"Prompt Studio: {job['prompt'][:32]}",
+                    )
+                    out_path.write_bytes(png)
+                elif j_src == "local":
+                    from .setup import comfy
+
+                    comfy.ensure_running(lambda *_: None)
+                    png = _draw_on_comfy_endpoint(
+                        comfy_url=job["comfy_url"],
+                        workflow_name=job["workflow"],
+                        prompt=job["final_prompt"],
+                        negative=job["negative_prompt"],
+                        width=job["width"],
+                        height=job["height"],
+                        seed=job["seed"],
+                        steps=job["steps"],
+                        ref_bytes=rbytes,
+                        label=f"Prompt Studio: {job['prompt'][:32]}",
+                    )
+                    out_path.write_bytes(png)
+                elif j_src == "rent":
+                    from . import rent
+
+                    rent.ensure(lambda *_: None, {"images"})
+                    if rbytes:
+                        ref_tmp = _draws_dir() / f"_ref_{job['id']}.png"
+                        Image.open(io.BytesIO(rbytes)).convert("RGB").save(ref_tmp, "PNG")
+                    prev = getattr(config._run, "vals", None)
+                    config._run.vals = {**(config.channel_overrides(ch_obj["config"]) if ch_obj else {}), "gpu_rent": True}
+                    try:
+                        images.generate(
+                            job["final_prompt"],
+                            job["negative_prompt"],
+                            job["width"],
+                            job["height"],
+                            out_path,
+                            seed=job["seed"],
+                            backend="comfyui",
+                            refs=[ref_tmp] if ref_tmp else None,
+                        )
+                    finally:
+                        config._run.vals = prev
+                elif j_src.startswith("api:"):
+                    prov_id = j_src.split("api:", 1)[1].strip()
+                    if rbytes:
+                        ref_tmp = _draws_dir() / f"_ref_{job['id']}.png"
+                        Image.open(io.BytesIO(rbytes)).convert("RGB").save(ref_tmp, "PNG")
+                    providers.generate_image(
+                        prov_id,
+                        job["final_prompt"],
+                        job["negative_prompt"],
+                        job["width"],
+                        job["height"],
+                        out_path,
+                        refs=[ref_tmp] if ref_tmp else None,
+                    )
+                elif j_src in ("flow", "flow_auto"):
+                    from . import flowdraw
+
+                    if not ch_obj:
+                        raise RuntimeError("Chọn một kênh có cấu hình Google Flow (flow_url) để chạy Flow tự động, hoặc dùng chế độ Prompt thủ công Flow để copy/dán ảnh.")
+                    if rbytes:
+                        ref_tmp = _draws_dir() / f"_ref_{job['id']}.png"
+                        Image.open(io.BytesIO(rbytes)).convert("RGB").save(ref_tmp, "PNG")
+                    flowdraw.draw(
+                        ch_id,
+                        ch_obj.get("config") or {},
+                        job["final_prompt"],
+                        job["width"],
+                        job["height"],
+                        out_path,
+                        refs=[ref_tmp] if ref_tmp else None,
+                    )
                 job["status"] = "done"
                 job["ended_at"] = time.time()
                 job["image_url"] = f"/api/studio/peers/draws/{job['id']}/image"
@@ -720,6 +829,8 @@ def start_peer_draw(body: dict) -> dict:
                 job["ended_at"] = time.time()
                 job["error"] = str(e)[:450]
             finally:
+                if ref_tmp:
+                    ref_tmp.unlink(missing_ok=True)
                 with _lock:
                     hist = [x for x in _load_draw_history() if x.get("id") != job["id"]]
                     hist.insert(0, dict(job))
@@ -1207,6 +1318,24 @@ def start_platform_art(cid: int, pid: str, body: dict) -> dict:
                         config._run.vals = prev
                 finally:
                     tmp.unlink(missing_ok=True)
+            elif source in ("flow", "flow_auto"):
+                from . import art as _art
+
+                tmp = _draws_dir() / f"_brand_{tid}.png"
+                try:
+                    _art._flow(
+                        {
+                            "cid": cid,
+                            "cfg": cfg,
+                            "kind": "banner" if kind == "cover" else "avatar",
+                            "idea": prompt,
+                            "tagline": overlay_tagline,
+                        },
+                        tmp,
+                    )
+                    raw_bytes = tmp.read_bytes()
+                finally:
+                    tmp.unlink(missing_ok=True)
             else:
                 from .setup import comfy
 
@@ -1296,3 +1425,150 @@ def sync_platform_art(cid: int, pid: str, url: str = "") -> dict:
         return {"ok": True, "art": platform_art_info(cid, "facebook", url=url)}
 
     raise ValueError("Đồng bộ tự động hiện hỗ trợ YouTube và Facebook Page; các nền tảng khác hãy bấm Gen hoặc Tải ảnh lên.")
+
+
+def apply_studio_image(body: dict) -> dict:
+    """Save a pasted/uploaded image (e.g. from manual Google Flow) or apply a Prompt Studio draw to a channel/video target."""
+    from PIL import ImageOps
+    from . import cast, jobs
+
+    target = str(body.get("target") or "save_only").strip()
+    draw_id = str(body.get("draw_id") or "").strip()
+    data_url = str(body.get("data_url") or "").strip()
+    raw_bytes = b""
+
+    if draw_id:
+        p = draw_image_path(draw_id)
+        if not p:
+            raise ValueError("Không tìm thấy ảnh đã vẽ này.")
+        raw_bytes = p.read_bytes()
+    elif data_url:
+        raw_bytes = _decode_data_url(data_url)
+    else:
+        raise ValueError("Chưa có dữ liệu ảnh (hãy chọn ảnh vừa vẽ hoặc dán ảnh Ctrl+V).")
+
+    try:
+        im = ImageOps.exif_transpose(Image.open(io.BytesIO(raw_bytes))).convert("RGB")
+    except Exception as e:  # noqa: BLE001
+        raise ValueError("File gửi lên không phải định dạng ảnh hợp lệ.") from e
+
+    saved_did = draw_id
+    if not saved_did and (target == "save_only" or body.get("save_to_gallery", True)):
+        saved_did = uuid.uuid4().hex[:12]
+        png_buf = io.BytesIO()
+        im.save(png_buf, "PNG")
+        (_draws_dir() / f"{saved_did}.png").write_bytes(png_buf.getvalue())
+        now = time.time()
+        rec = {
+            "id": saved_did,
+            "status": "done",
+            "source": "flow_manual",
+            "peer_name": str(body.get("source_label") or "Google Flow / Tải lên")[:60],
+            "peer_url": "flow_manual",
+            "comfy_url": "",
+            "workflow": "manual",
+            "model_label": str(body.get("model_label") or "Prompt thủ công · Flow")[:60],
+            "style": "raw",
+            "prompt": " ".join(str(body.get("prompt") or "Ảnh dán từ Google Flow / máy tính").split())[:500],
+            "final_prompt": " ".join(str(body.get("prompt") or "").split())[:500],
+            "negative_prompt": "",
+            "width": im.width,
+            "height": im.height,
+            "steps": 0,
+            "seed": 0,
+            "started_at": now,
+            "ended_at": now,
+            "error": "",
+            "image_url": f"/api/studio/peers/draws/{saved_did}/image",
+        }
+        with _lock:
+            hist = [x for x in _load_draw_history() if x.get("id") != saved_did]
+            hist.insert(0, rec)
+            _save_draw_history(hist)
+
+    if target == "save_only":
+        return {
+            "ok": True,
+            "target": "save_only",
+            "draw_id": saved_did,
+            "image_url": f"/api/studio/peers/draws/{saved_did}/image",
+            "draws": list_peer_draws(limit=24),
+        }
+
+    if target == "brand":
+        cid = int(body.get("cid") or 0)
+        pid = str(body.get("pid") or "youtube").strip()
+        kind = str(body.get("kind") or "cover").strip()
+        overlay_on = bool(body.get("overlay_text"))
+        ch = db.get_channel(cid)
+        if not ch:
+            raise ValueError("Không tìm thấy kênh.")
+        res = save_platform_art_bytes(
+            cid=cid,
+            pid=pid,
+            kind=kind,
+            raw_bytes=raw_bytes,
+            apply_all=bool(body.get("apply_all")),
+            push_youtube=bool(body.get("push_youtube")),
+            overlay_title=str(body.get("overlay_title") or ch["name"]).strip() if overlay_on else "",
+            overlay_tagline=str(body.get("overlay_tagline") or "").strip() if overlay_on else "",
+        )
+        return {**res, "target": "brand", "draw_id": saved_did}
+
+    if target == "scene":
+        vid = int(body.get("vid") or 0)
+        idx = int(body.get("idx") if body.get("idx") is not None else -1)
+        v = db.get_video(vid)
+        if not v:
+            raise ValueError("Không tìm thấy video.")
+        if v.get("status") in ("running", "uploading"):
+            raise ValueError("Video đang chạy hoặc đang upload. Tạm dừng / chờ xong rồi áp ảnh cảnh.")
+        sb = jobs.load_storyboard(vid)
+        if not sb or not (0 <= idx < len(sb.get("scenes") or [])):
+            raise ValueError("Không tìm thấy cảnh này trong kịch bản.")
+        ch = db.get_channel(v["channel_id"])
+        fmt = (ch or {}).get("config", {}).get("format") or "long"
+        sz = images.size_for(fmt)
+        scene_img = jobs.scene_files(vid, idx)[1]
+        scene_img.parent.mkdir(parents=True, exist_ok=True)
+        if scene_img.exists():
+            jobs.keep_version(scene_img, "studio-draw")
+        ImageOps.fit(im, sz, Image.LANCZOS).save(scene_img, "PNG")
+        jobs.clip_file(vid, idx).unlink(missing_ok=True)
+        db.update_video(vid)
+        return {"ok": True, "target": "scene", "vid": vid, "idx": idx, "draw_id": saved_did}
+
+    if target == "thumbnail":
+        vid = int(body.get("vid") or 0)
+        v = db.get_video(vid)
+        if not v:
+            raise ValueError("Không tìm thấy video.")
+        if v.get("status") == "uploading":
+            raise ValueError("Video đang upload. Chờ xong rồi đổi thumbnail.")
+        ch = db.get_channel(v["channel_id"])
+        short = ((ch or {}).get("config", {}).get("format") == "short")
+        sz = (720, 1280) if short else (1280, 720)
+        proj = jobs.project_dir(vid)
+        proj.mkdir(parents=True, exist_ok=True)
+        fitted = ImageOps.fit(im, sz, Image.LANCZOS)
+        thumb_jpg = proj / "thumbnail.jpg"
+        thumb_bg = proj / "thumb_bg.png"
+        if thumb_jpg.exists():
+            jobs.keep_version(thumb_jpg, "studio-draw")
+        fitted.save(thumb_bg, "PNG")
+        fitted.save(thumb_jpg, "JPEG", quality=92, optimize=True)
+        db.update_video(vid)
+        return {"ok": True, "target": "thumbnail", "vid": vid, "draw_id": saved_did}
+
+    if target == "portrait":
+        cid = int(body.get("cid") or 0)
+        slug_key = str(body.get("slug") or "").strip()
+        who = next((c for c in cast.load(cid) if cast.slug(c["name"]) == slug_key or c["name"] == slug_key), None)
+        if not who:
+            raise ValueError("Không tìm thấy nhân vật này trong kênh.")
+        dst = cast.portrait(cid, who["name"])
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        ImageOps.fit(im, (1024, 1024), Image.LANCZOS).save(dst, "JPEG", quality=92, optimize=True)
+        return {"ok": True, "target": "portrait", "cid": cid, "slug": cast.slug(who["name"]), "draw_id": saved_did}
+
+    raise ValueError(f"Mục tiêu áp ảnh không hợp lệ: {target}")
