@@ -240,14 +240,15 @@ CHANNEL_DEFAULTS = {
     "watermark": False,  # the channel's round badge (brand.py: from its profile picture) in the video's top-left corner
     "transition": "cut",  # mix | fade | slide | zoom | cut - hard cuts, as animated films cut (owner, 2026-12-10)
     "look": "none",  # none | cinematic | warm | cool | vintage | bw
-    "history_marks": False,
-    "parallax": False,
-    "motion_graphics": False,
-    "crime_graphics": False,
-    "story_graphics": False,  # an explainer's documents, dates and two-source cards among its maps and charts (casegfx.py)  # true crime: the investigation board each chapter, documents, timelines, phones, statements (casegfx.py)
+    "history_marks": False,  # a history channel: the date and the place on screen, with a small map, where the story moves
+    "parallax": False,  # 2.5D: the camera's glide over a still moves the near parts more than the far ones (CPU, its own engine)
+    "motion_graphics": False,  # HyperFrames: the opening line, chapter cards, names, animated date / map cards
+    "chapter_styles": None,  # the chapter cards' looks, taken in turn (motion.CHAPTER_KINDS keys: rule, wipe, shutter, agenda, file)
+    "crime_graphics": False,  # true crime: the investigation board each chapter, documents, timelines, phones, statements (casegfx.py)
+    "story_graphics": False,  # an explainer's documents, dates and two-source cards among its maps and charts (casegfx.py)
     "explainer_graphics": False,  # full-frame map routes, bar charts, supply-chain flows and split comparisons (motion.py; zero Flow credits)
     "edit_rhythm": True,  # long videos: the edit planned from the story (camera by tension, a second angle at the peaks, facts and journeys on screen)
-    "ai_note_comment": False,  # once a video is public, the channel posts one comment saying how it was made (AI pictures from historical sources)  # HyperFrames: the opening line, chapter cards, names, animated date / map cards  # 2.5D: the camera's glide over a still moves the near parts more than the far ones (CPU, its own engine)  # a history channel: the date and the place on screen, with a small map, where the story moves
+    "ai_note_comment": False,  # once a video is public, the channel posts one comment saying how it was made (AI pictures from historical sources)
     "motion_strength": "normal",  # subtle | normal | strong
     "tts_engine": "",  # empty = default for language
     "tts_voice": "",
