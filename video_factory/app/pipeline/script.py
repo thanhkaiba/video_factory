@@ -1745,8 +1745,9 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "`place_sound`: when the story moves to a different place or time of day whose air sounds different, "
         "describe the new background there, in English, on the FIRST scene of that stretch (\"summer night in the "
         "countryside, crickets and distant frogs\", \"busy morning market, distant chatter\", \"heavy rain on a "
-        "tin roof\"); it stays until the next one. An empty string on every other scene; at most three in a "
-        "video.\n\n"
+        "tin roof\"); it is heard while the story stays at that `place` and the video's main background comes back "
+        "when it leaves. An empty string on every other scene; at most six in a video, for the places the story "
+        "spends longest at (the others keep the main background).\n\n"
         + (DIALOGUE_SOUND if cfg.get("dialogue_drama") else "")
         + f"Series memory, written in {languages.get(cfg['language'])['name']}: for each cast member also give `voice` - how this person "
         "talks, in one line a writer can follow in later episodes (short or long sentences, a pet phrase, what they "

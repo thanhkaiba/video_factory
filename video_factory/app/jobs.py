@@ -3311,6 +3311,31 @@ def _breath(text: str, new_chapter: bool, pace: str) -> float:
     return round(gap + (0.55 if new_chapter else 0), 2)
 
 
+AMBIENCE_MARKS = 6   # places with an air of their own in one video (each is a bed made or found once; a place past these keeps the main bed)
+
+
+def ambience_spans(scenes: list[dict]) -> list[tuple[int, int, int]]:
+    """Which background bed plays under which scenes: [(bed, first scene, the scene after the last)], bed 0 the story's
+    main one, bed k the k-th scene with a `place_sound`. A place's air lasts while the story stays at that place
+    (the scene's `place`) and the main bed comes back when it leaves: DE #141's writer gave 13 places their air, the
+    first three were taken and the third ("gulls crying, water lapping" for a flood outdoors at 1:39) ran on to the end
+    of the 19-minute video, through classrooms and kitchens (the owner, 2026-12-21: birds screeching at minute 4)."""
+    marks = [i for i, sc in enumerate(scenes) if i and sc.get("place_sound")][:AMBIENCE_MARKS]
+    spans: list[list[int]] = []
+    cur, here = 0, None
+    for i, sc in enumerate(scenes):
+        place = str(sc.get("place") or "").strip().lower()
+        if i in marks:
+            cur, here = marks.index(i) + 1, place
+        elif cur and place != here:
+            cur = 0
+        if spans and spans[-1][0] == cur and i not in marks:
+            spans[-1][2] = i + 1
+        else:
+            spans.append([cur, i, i + 1])
+    return [tuple(x) for x in spans]
+
+
 def _ambience(proj: Path, text: str, name: str, log, api_ok: bool = False) -> Path | None:
     """A quiet background bed for one place (room tone, night crickets), from data/sfx or generated once."""
     from . import providers
@@ -5262,13 +5287,12 @@ def _run_pipeline(vid: int) -> None:
                     tl["sfx_at"], tl["sfx_vol"] = (tl["start"] + 0.1, 0.7) if beat else (max(0.0, tl["start"] - 0.15), 0.5)
                 else:  # runs under the narration: kept low so it never fights the voice
                     tl["sfx_at"], tl["sfx_vol"] = tl["start"] + tl["voice_start"] + at * tl["audio_dur"], 0.28
-            # the air of each place: the story's main bed, replaced wherever the director moved to another place or time
-            marks = [(0, sb.get("ambience") or "")] + [(i, sc["place_sound"]) for i, sc in enumerate(scenes) if i and sc.get("place_sound")][:3]
-            beds = []
-            for k, (i, text) in enumerate(marks):
-                path = _ambience(proj, text, f"ambience{k or ''}", log, bool(cfg.get("sfx_api")))
-                if path:
-                    beds.append((path, timeline[i]["start"], timeline[marks[k + 1][0]]["start"] if k + 1 < len(marks) else t))
+            # the air of each place: the story's main bed, replaced where the director gave a place its own air, for as
+            # long as the story stays at that place (ambience_spans)
+            texts = [sb.get("ambience") or ""] + [sc["place_sound"] for i, sc in enumerate(scenes) if i and sc.get("place_sound")][:AMBIENCE_MARKS]
+            paths = {k: _ambience(proj, text, f"ambience{k or ''}", log, bool(cfg.get("sfx_api"))) for k, text in enumerate(texts)}
+            beds = [(paths[k], timeline[a]["start"], timeline[b]["start"] if b < len(timeline) else t)
+                    for k, a, b in ambience_spans(scenes) if paths.get(k)]
             if beds:
                 timeline[0]["ambience"] = beds
         # the music's level: the channel's, or what the owner chose for this video when hearing it (music_db, in dB)
