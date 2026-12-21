@@ -698,3 +698,19 @@ class ChannelSetting(unittest.TestCase):
         cfg = db.get_channel(cid)["config"]
         self.assertTrue(cfg["scene_specs"])
         self.assertFalse(cfg["layout_boxes"])
+
+
+def test_a_picture_held_through_a_passage_is_written_for_the_passage():
+    """#141 (2026-12-21): picture 201 was written for its first line (Inken alone) and held through 15 lines of her
+    quarrel with her father - 20 of 24 held pictures left out people who talk in their passage."""
+    from app import scenespec
+
+    scenes = [{"narration": "Inken stands at the board.", "place": "classroom", "speakers": ["Inken"], "cast": ["Inken"]},
+              {"narration": "Mats will nach Föhr.", "place": "classroom", "speakers": ["Inken"],
+               "reuse": {"from": 0, "view": "wide", "focus": "center", "hold": True}},
+              {"narration": "Das hat er nie gesagt.", "place": "classroom", "speakers": ["Thees"],
+               "reuse": {"from": 0, "view": "wide", "focus": "center", "hold": True}},
+              {"narration": "Elsewhere.", "place": "jetty", "speakers": ["Jonas"]}]
+    row = scenespec._row({"scenes": scenes}, 0, "")
+    assert "STAYS ON SCREEN through 3 sentences" in row and "Inken, Thees" in row and "Das hat er nie gesagt." in row
+    assert "STAYS ON SCREEN" not in scenespec._row({"scenes": scenes}, 3, "")

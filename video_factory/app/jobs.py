@@ -2419,6 +2419,11 @@ def _seen_as(sb: dict, sc: dict) -> dict:
     at = next((k for k, x in enumerate(all_) if x is sc), None)
     around = {} if at is None else {"before": all_[at - 1].get("narration", "") if at > 0 else "",
                                     "after": all_[at + 1].get("narration", "") if at + 1 < len(all_) else ""}
+    # a picture held through a passage (reuse.plan_chapters) is written for the passage (scenespec._row): judged by its
+    # first line alone, everyone else of the passage would be "extra people"
+    if at is not None and any((x.get("reuse") or {}).get("hold") and (x.get("reuse") or {}).get("from") == at for x in all_):
+        around["narration"] = (f"{sc.get('narration', '')} (This picture stays on screen through the passage that follows: "
+                               "it shows the place and the people of the whole passage in lasting poses, not only this line.)")
     sc = {**sc, **around, "visible_cast": _visible_cast(sc), "strict_qa": True, "owner_faults": sb.get("_owner_faults") or [], "channel": sb.get("_channel"),
           "real_events": bool(sb.get("_real_events")),
           "lessons": learn.lessons(sb["_channel"]) if sb.get("_channel") else [],

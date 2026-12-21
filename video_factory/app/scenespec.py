@@ -782,6 +782,19 @@ def _row(sb: dict, i: int, note: str, refused: dict | None = None) -> str:
     was = refused or sc.get("spec")
     old = json.dumps({k: v for k, v in was.items() if k not in ("words", "scene")}, ensure_ascii=False) if was else sets.words(sc)
     cam = (sc.get("setup") or "|").split("|", 1)[1]
+    # a picture held through a passage (reuse.plan_chapters): it is on screen for all of the passage's sentences, so it
+    # is written for the passage - #141 (2026-12-21): written for its first line, 20 of 24 such pictures left out people
+    # who talk in their passage (picture 201: Inken alone, held through 15 lines of her quarrel with her father)
+    held = [k for k, x in enumerate(scenes) if (x.get("reuse") or {}).get("hold") and (x.get("reuse") or {}).get("from") == i]
+    passage = ""
+    if held:
+        who = list(dict.fromkeys([*(sc.get("speakers") or []), *(sc.get("cast") or []),
+                                  *(p for k in held for p in [*(scenes[k].get("speakers") or []), *(scenes[k].get("cast") or [])])]))
+        lines = " | ".join(str(scenes[k].get("narration") or "")[:90] for k in held[:12])
+        passage = (f"  THIS PICTURE STAYS ON SCREEN through {len(held) + 1} sentences (THE LINE and: {lines}). Write the "
+                   f"passage, not THE LINE: a view of the place wide enough for everyone there in these sentences "
+                   f"({', '.join(who) or 'nobody named'}), each in a pose that lasts (sitting, standing, listening), "
+                   "no gesture or object that belongs to one sentence only.\n")
     return (f"SCENE {i}\n  place: {place_of(sc) or '?'}; time: {st.get('time') or ''}; the staging's camera: {cam or '-'}\n"
             f"  before: {near(i - 2)} {near(i - 1)}\n  THE LINE: {sc.get('narration', '')}\n  after: {near(i + 1)}\n"
             f"  speakers: {', '.join(sc.get('speakers') or []) or '-'}"
@@ -789,6 +802,7 @@ def _row(sb: dict, i: int, note: str, refused: dict | None = None) -> str:
             + f"; in the room by the staging: {there or '-'}\n"
             + (f"  SIDES SO FAR in this place: {sides}\n" if sides else "")
             + (f"  your last spec of this scene: {old}\n" if was else f"  the old picture idea: {old}\n")
+            + passage
             + (f"  OWNER NOTE: {note}\n" if note else ""))
 
 
