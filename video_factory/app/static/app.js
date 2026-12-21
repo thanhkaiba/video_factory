@@ -617,13 +617,13 @@ function drawSide() {
     html += `<div class="chan"><span class="avatar" aria-hidden="true">${ch ? `<img src="/api/channels/${ch.id}/yt/avatar.jpg" alt="" width="44" height="44" onerror="this.remove()">` : ""}${esc((ch?.name || "+").slice(0, 1).toUpperCase())}</span><div><b class="chan-name">${ch && window.VFLegacyPlus ? VFLegacyPlus.chanTitleHtml(ch) : esc(ch?.name || "Kênh mới")}${ch && !isAdmin() ? `<button type="button" class="chan-edit" aria-label="Đổi tên kênh" title="Đổi tên kênh">${icon("pencil")}</button>` : ""}</b><span class="muted">${ch ? esc(langLabel(ch.config.language)) : "Chưa lưu"}</span></div></div>`;
     if (ch) {
       const n = count(vidsOf(ch.id), "review", "script_review", "refs", "music", "gate");
-      html += Object.entries(SUBS).filter(([k]) => k !== "sources" || hasSources(ch)).map(([k, label]) => item(label, SUB_ICONS[k], hashOf("channel", ch.id, k), route.sub === k, k === "videos" && n ? `<span class="badge warn">${n} chờ duyệt</span>` : "")).join("");
+      html += Object.entries(SUBS).filter(([k]) => k !== "sources" || hasSources(ch)).map(([k, label]) => item(label, SUB_ICONS[k], hashOf("channel", ch.id, k), route.sub === k, k === "videos" && n ? `<span class="badge warn" title="${n} video chờ bạn duyệt">${n}</span>` : "")).join("");
     }
   } else {
     if (isWorker()) html += item(WORKER_PAGES.home, "grid", "#/home", route.page === "home") + item(WORKER_PAGES.system, "cpu", "#/system", route.page === "system");
     else {
     html += item(homeLabel(), "grid", "#/home", route.page === "home", `<span class="badge">${myChannels().length}</span>`);
-    html += item(PAGES.queue, "list", "#/queue", route.page === "queue", need ? `<span class="badge warn">${need} chờ duyệt</span>` : busy ? `<span class="badge run">${busy} đang chạy</span>` : "");
+    html += item(PAGES.queue, "list", "#/queue", route.page === "queue", need ? `<span class="badge warn" title="${need} video chờ bạn duyệt">${need}</span>` : busy ? `<span class="badge run" title="${busy} video đang chạy">${busy}</span>` : "");
     if (S.settings.machine_mode === "rent" || isAdmin()) html += '<div class="sec">Chung</div>' + item(PAGES.usage, "chart", "#/usage", route.page === "usage") + item(PAGES.cleanup, "broom", "#/cleanup", route.page === "cleanup") + item(PAGES.settings, "gear", "#/settings", route.page === "settings");
     else html += '<div class="sec">Máy này</div>' + (S.channels.length ? "" : item(PAGES.setup, "down", "#/setup", route.page === "setup", S.settings.setup_done ? "" : '<span class="badge run">chưa xong</span>')) + item(PAGES.system, "cpu", "#/system", route.page === "system") + item(PAGES.settings, "gear", "#/settings", route.page === "settings") + item(PAGES.selfheal, "heal", "#/selfheal", route.page === "selfheal");
     if (myChannels().length) html += sideChannels();
@@ -4297,7 +4297,7 @@ function renderAccounts() {
   const el = $("#tab-accounts"); if (!el) return;
   const chip = (id) => { const p = FLOW_PROVIDERS[id], on = p.on();
     return `<span class="fl-chipwrap"><button type="button" class="fl-chip${on ? " on" : ""}" data-open="${id}" aria-label="${esc(p.name)}: ${on ? "đã nối, bấm để sửa" : "chưa nối, bấm để nối"}">${flLogo(p)}<span>${esc(p.name)}</span><small>${on ? "đã nối" : "+ Nối"}</small></button>${on && (p.clear || p.pk || p.local) ? `<button type="button" class="fl-x" data-leave="${id}" aria-label="Bỏ ${esc(p.name)}">×</button>` : ""}</span>`; };
-  el.innerHTML = `<div class="card fl-bar"><div class="head"><h2>Tài khoản dịch vụ</h2></div>${FLOW_SLOTS.map((s) => `<div class="fl-group"><span>${esc(s.title)}</span>${Object.keys(FLOW_PROVIDERS).filter((id) => (FLOW_PROVIDERS[id].slots || [FLOW_PROVIDERS[id].slot]).includes(s.id)).map(chip).join("")}</div>`).join("")}</div><dialog class="fl-drawer" aria-label="Cấu hình"></dialog>`;
+  el.innerHTML = `<div class="card fl-bar"><div class="head"><h2>Tài khoản dịch vụ</h2></div>${FLOW_SLOTS.map((s) => `<div class="fl-group"><span>${esc(s.title)}</span>${Object.keys(FLOW_PROVIDERS).filter((id, i, all) => all.findIndex((j) => FLOW_PROVIDERS[j] === FLOW_PROVIDERS[id]) === i).filter((id) => (FLOW_PROVIDERS[id].slots || [FLOW_PROVIDERS[id].slot]).includes(s.id)).map(chip).join("")}</div>`).join("")}</div><dialog class="fl-drawer" aria-label="Cấu hình"></dialog>`;
   el.querySelectorAll("[data-open]").forEach((b) => { b.onclick = () => { const p = FLOW_PROVIDERS[b.dataset.open];
     if (!p.local) return flowOpen(b.dataset.open);
     const mine = ++flSeq, d0 = $(".fl-drawer");

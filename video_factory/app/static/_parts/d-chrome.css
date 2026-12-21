@@ -126,7 +126,7 @@ th:first-child:last-child { background:var(--d-band); }
 @keyframes ld-sweep { to { transform:translateX(100%); } }
 .ld-tag, #view:empty::before, #view[aria-busy="true"]:not(:empty)::before { display:flex; width:fit-content; align-items:center; padding:5px 14px 5px 12px; background:var(--d-band); color:var(--d-band-ink); border-left:5px solid var(--primary); box-shadow:3px 3px 0 var(--d-shade);
   font:900 var(--fs-min,.8rem)/1.5 var(--jp); letter-spacing:.18em; white-space:nowrap; transform:skewX(-10deg); animation:ld-blink 1s ease-in-out infinite alternate; }
-.ld-tag:empty::before, #view:empty::before, #view[aria-busy="true"]:not(:empty)::before { content:'ロード中…'; }
+.ld-tag:empty::before, #view:empty::before, #view[aria-busy="true"]:not(:empty)::before { content:'Đang tải…'; }
 @keyframes ld-blink { from { opacity:.55; } }
 #view:empty { min-height:70vh; }
 #view:empty::before { margin:22px 0 18px 6px; }
