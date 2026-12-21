@@ -253,7 +253,7 @@ QUALITY = {"hd": {"image_long_edge": 1344, "clip_height": 480}, "fhd": {"image_l
 # ("rent"); a step given to an API runs at that API whatever this says. "where" {step: "local"|"rent"} per step, else
 # the channel's "factory" for all, else the machine's own choice (""). A video's thread switches as it goes (use_step).
 STEPS = ("voice", "image", "clip", "music")
-STEP_OF_STAGE = {"voice": "voice", "transcribe": "voice", "refs": "image", "images": "image", "sheets": "image",
+STEP_OF_STAGE = {"voice": "voice", "transcribe": "voice", "dub": "voice", "refs": "image", "images": "image", "sheets": "image",
                  "thumbnail": "image", "clips": "clip", "sfx": "music", "sound": "music"}
 
 

@@ -75,13 +75,92 @@ def voice_name(cfg: dict) -> str:
     return v[len(VIENEU):] + " (VieNeu)" if v.startswith(VIENEU) else v
 
 
-def _speak(lines: dict[int, str], cfg: dict, work: Path, tick=lambda n: None) -> dict[int, Path]:
+def _speak(lines: dict[int, str], cfg: dict, work: Path, tick=lambda n: None, log=print) -> dict[int, Path]:
     if (cfg.get("dub_voice") or "").startswith(VIENEU):
-        return _speak_vieneu(lines, cfg, work, tick)
+        return _speak_vieneu(lines, cfg, work, tick, log)
     return _speak_edge(lines, cfg, work, tick)
 
 
-def _speak_vieneu(lines: dict[int, str], cfg: dict, work: Path, tick=lambda n: None) -> dict[int, Path]:
+def _peer_box(kind: str, log=print):
+    """The client for the machine the video's voice step runs on, when it is another of the owner's machines that runs
+    `kind` (app/peerjob.py: separate, vieneu); None: done here. A chosen machine without that engine is said, and the
+    work is done here (the owner, 2026-12-21: the dub of a Vietsub film on the 4090)."""
+    from .. import peerjob
+
+    if config.rented():
+        return None
+    name = peerjob.target()
+    if name is None:
+        return None
+    try:
+        p = peerjob.find(name, kind)
+        if not peerjob._runs(p, kind):
+            log(f"Máy {p['name']} chưa cài {'bộ tách nhạc' if kind == 'separate' else 'VieNeu-TTS'}: làm trên máy này.")
+            return None
+        return peerjob.box(p["name"], kind)
+    except peerjob.PeerError as e:
+        raise vietsub.VietsubError(f"Lồng tiếng trên máy {'phụ' if name == '*' else name}: {e}") from e
+
+
+def _progress(tick):
+    seen = {"n": -1}
+
+    def on(j: dict) -> None:
+        n = int(j.get("done") or 0)
+        if n != seen["n"]:
+            seen["n"] = n
+            tick(n)
+    return on
+
+
+def _vieneu_on(box, items: list[tuple[str, Path]], voice: str, tick) -> None:
+    """VieNeu on that machine: each line's wav lands where it would have been read here."""
+    from .. import gpu_remote
+
+    names = {f"line_{k:04d}.wav": out for k, (_, out) in enumerate(items)}
+    spec = {"voice": voice, "items": [{"name": n, "text": t} for n, (t, _) in zip(names, items)], "ref": None}
+    try:
+        jid = box.submit("vieneu", spec)
+        j = box.wait(jid, on_progress=_progress(tick), timeout=3 * 3600)
+        for n in j.get("files") or list(names):
+            if n in names:
+                box.fetch(jid, n, names[n])
+        box.drop(jid)
+    except gpu_remote.GpuError as e:
+        raise vietsub.VietsubError(f"VieNeu-TTS trên máy {getattr(box, 'peer', '')}: {e}") from e
+
+
+def _separate(wav: Path, work: Path, stem: str, out_dir: str, tick, log=print) -> dict:
+    """The film's sound split by audio-separator: {"background"[, "vocals"]} wav paths, on the machine the video's
+    voice step runs on (app/peerjob.py "separate"), else here on the CPU."""
+    box = _peer_box("separate", log)
+    if box is None:
+        return vietsub._worker({"mode": "separate", "audio": str(wav), "out_dir": str(work / out_dir), "model": MODEL, "stem": stem,
+                                "models": str(config.TOOLS / "engines" / vietsub.ENGINE / "models" / "separator")}, work, tick)
+    from .. import gpu_remote
+
+    log(f"Tách giọng nói và nhạc trên máy {box.peer}...")
+    dest = work / out_dir
+    dest.mkdir(parents=True, exist_ok=True)
+    sent = work / "orig_send.flac"   # FLAC both ways: half a wav's size over the tailnet
+    if not sent.exists():
+        run([_ff(), "-y", "-v", "error", "-i", str(wav), "-c:a", "flac", str(sent)])
+    got = {}
+    try:
+        jid = box.submit("separate", {"audio": box.blob(sent), "stem": stem, "model": MODEL})
+        box.wait(jid, on_progress=_progress(tick), timeout=3 * 3600)
+        for key in ("background", "vocals") if stem == "both" else ("background",):
+            flac = box.fetch(jid, f"{key}.flac", dest / f"{key}.flac")
+            run([_ff(), "-y", "-v", "error", "-i", str(flac), "-c:a", "pcm_s16le", str(dest / f"{key}.wav")])
+            flac.unlink(missing_ok=True)
+            got[key] = str(dest / f"{key}.wav")
+        box.drop(jid)
+    except gpu_remote.GpuError as e:
+        raise vietsub.VietsubError(f"Tách nhạc trên máy {box.peer}: {e}") from e
+    return got
+
+
+def _speak_vieneu(lines: dict[int, str], cfg: dict, work: Path, tick=lambda n: None, log=print) -> dict[int, Path]:
     """Each line read by VieNeu-TTS on this machine's CPU (no network: Edge cut 7 calls in 12 on 2026-12-14, and a
     99-line dub took it over 20 minutes where VieNeu takes 75 s). A line read before with the same text and voice is kept."""
     from . import tts
@@ -96,7 +175,11 @@ def _speak_vieneu(lines: dict[int, str], cfg: dict, work: Path, tick=lambda n: N
     files = {i: work / f"line_{i:04d}.wav" for i in lines}
     todo = [i for i, t in lines.items() if not (files[i].exists() and files[i].stat().st_size > 0 and old.get(str(i)) == [voice, t])]
     if todo:
-        tts._vieneu_synth([(lines[i], files[i]) for i in todo], {"tts_voice": voice}, lambda n: tick(int(100 * n / len(todo))))
+        box = _peer_box("vieneu", log)
+        if box is not None:
+            _vieneu_on(box, [(lines[i], files[i]) for i in todo], voice, lambda n: tick(int(100 * n / len(todo))))
+        else:
+            tts._vieneu_synth([(lines[i], files[i]) for i in todo], {"tts_voice": voice}, lambda n: tick(int(100 * n / len(todo))))
         old.update({str(i): [voice, lines[i]] for i in todo})
         stamp.write_text(json.dumps(old, ensure_ascii=False), encoding="utf-8")
     missing = [i for i in lines if not (files[i].exists() and files[i].stat().st_size > 0)]
@@ -175,8 +258,7 @@ def background(src: Path, mode: str, work: Path, tick=lambda n: None, cfg: dict 
     stem, name = STEM[mode]
     out = work / name
     if not out.exists():
-        res = vietsub._worker({"mode": "separate", "audio": str(wav), "out_dir": str(work / f"sep_{stem.lower()}"), "model": MODEL, "stem": stem,
-                               "models": str(config.TOOLS / "engines" / vietsub.ENGINE / "models" / "separator")}, work, tick)
+        res = _separate(wav, work, stem, f"sep_{stem.lower()}", tick, log)
         Path(res["background"]).replace(out)
     return out
 
@@ -217,9 +299,8 @@ def _checked(wav: Path, work: Path, tick, cfg: dict, log) -> Path:
         return out
     instr_f, voc_f = work / "background.wav", work / "speech.wav"
     if not (instr_f.exists() and voc_f.exists()):
-        log("Tách giọng nói và nhạc của phim gốc (chạy trên CPU, vài phút)...")
-        res = vietsub._worker({"mode": "separate", "audio": str(wav), "out_dir": str(work / "sep_both"), "model": MODEL, "stem": "both",
-                               "models": str(config.TOOLS / "engines" / vietsub.ENGINE / "models" / "separator")}, work, tick)
+        log("Tách giọng nói và nhạc của phim gốc (vài phút)...")
+        res = _separate(wav, work, "both", "sep_both", tick, log)
         Path(res["background"]).replace(instr_f)
         Path(res["vocals"]).replace(voc_f)
     instr, voc = musiccheck.decode(instr_f, RATE), musiccheck.decode(voc_f, RATE)
@@ -272,7 +353,7 @@ def build(project: Path, src: Path, segments: list[dict], lines: list[str], cfg:
     lang = vietsub.target(cfg)
     text = {k: t.strip() for k, t in enumerate(lines) if t and t.strip() and t.strip() != vietsub.CONT}   # ("+": said in the line before)
     log(f"Đọc lồng tiếng {len(text)} câu ({voice_name(cfg)})...")
-    files = _speak(text, cfg, work / "lines", lambda n: tick(0.45 * n / 100))
+    files = _speak(text, cfg, work / "lines", lambda n: tick(0.45 * n / 100), log)
     durs = {k: len(_decode(f)) / RATE for k, f in files.items()}
     # VieNeu reads at one pace: the channel's dub_rate (+N%) speeds every line up here (Edge is asked for it instead)
     base = 1.0 + max(0, int(cfg.get("dub_rate") or 0)) / 100 if str(cfg.get("dub_voice") or "").startswith(VIENEU) else 1.0
@@ -286,7 +367,7 @@ def build(project: Path, src: Path, segments: list[dict], lines: list[str], cfg:
             room[k] = max(0.5, limit - float(segments[k]["start"]))
         short = _shorten({k: text[k] for k in over}, room, lang)
         text.update(short)
-        files.update(_speak({k: short[k] for k in over}, cfg, work / "lines2"))
+        files.update(_speak({k: short[k] for k in over}, cfg, work / "lines2", log=log))
         durs.update({k: len(_decode(files[k])) / RATE for k in over})
         placed, over = plan(segments, durs, total, base)
         if over:

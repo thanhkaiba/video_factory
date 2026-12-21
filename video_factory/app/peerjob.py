@@ -27,6 +27,11 @@ Kinds (spec as gpu_remote sends it to the rented GPU, plus two of the peers' own
           2026-12-19, after the 4090's own AI could not sign in). Its output goes to out/log.txt as it runs (fetch it
           while it runs); `fetch` (paths in the folder) are copied to out/ at the end -> result {"code", "tail"}
   render  a video's render.assemble (app/peerrender.py)                      -> file final.mp4, out/log.txt as it runs
+  separate {"audio": {blob, ext}, "stem": Instrumental|Vocals|both, "model"}   -> files background.flac (+ vocals.flac):
+          a film's sound split into its music and its speech (a Vietsub dub, app/pipeline/dub.py), the lender's own
+          audio-separator (the 1660's CPU took 2.5 minutes for 3.6 minutes of film)
+  vieneu  {"voice", "items": [{name, text}], "ref": {blob, ext} | null}       -> files <name> (wav): a dub's lines read
+          by the lender's VieNeu-TTS
 """
 from __future__ import annotations
 
@@ -43,7 +48,7 @@ from pathlib import Path
 from . import config
 
 VERSION = 1          # what peers.card() says ("jobs"): an older app has no job API at all
-KINDS = ("tts", "sfx", "listen", "music", "talk", "cmd", "render")
+KINDS = ("tts", "sfx", "listen", "music", "talk", "cmd", "render", "separate", "vieneu")
 SHELLS = ("powershell", "python", "cmd")
 CMD_MAX_S = 6 * 3600
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -187,6 +192,23 @@ def plan(kind: str, spec: dict) -> int:
         from . import peerrender
 
         return peerrender.plan(spec)
+    if kind == "separate":
+        if spec.get("stem") not in ("Instrumental", "Vocals", "both") or not isinstance(spec.get("audio"), dict):
+            raise JobError("separate needs the audio and a stem (Instrumental, Vocals or both)")
+        if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.onnx$", str(spec.get("model") or "")):
+            raise JobError("separate needs a model file name")
+        _need([spec["audio"]])
+        return 100
+    if kind == "vieneu":
+        items = spec.get("items")
+        if not isinstance(items, list) or not items or not str(spec.get("voice") or "").strip():
+            raise JobError("vieneu needs a voice and items")
+        for it in items:
+            _name(it.get("name"))
+            if not str(it.get("text") or "").strip():
+                raise JobError("each vieneu item needs its text")
+        _need([spec.get("ref")])
+        return len(items)
     raise KeyError(kind)
 
 
@@ -378,8 +400,40 @@ def _run_render(spec: dict, work: Path, out: Path, progress) -> dict:
     return peerrender.run(spec, work, out, progress)
 
 
+def _run_separate(spec: dict, work: Path, out: Path, progress) -> dict:
+    from .pipeline import vietsub
+
+    if not vietsub.installed():
+        raise RuntimeError("bộ tách nhạc (Kênh sub video) chưa được cài trên máy này")
+    from .pipeline.dub import _ff
+    from .proc import run
+
+    audio = _blob(spec["audio"], work, ".flac")
+    res = vietsub._worker({"mode": "separate", "audio": str(audio), "out_dir": str(work / "sep"), "model": str(spec["model"]),
+                           "stem": spec["stem"], "models": str(config.TOOLS / "engines" / vietsub.ENGINE / "models" / "separator")},
+                          work, progress)
+    files = []
+    for key in ("background", "vocals"):   # sent back as FLAC: half a wav's size over the tailnet
+        if res.get(key):
+            run([_ff(), "-y", "-v", "error", "-i", str(res[key]), "-c:a", "flac", str(out / f"{key}.flac")])
+            files.append(f"{key}.flac")
+    return {"files": files}
+
+
+def _run_vieneu(spec: dict, work: Path, out: Path, progress) -> dict:
+    from .pipeline import tts
+
+    if not tts.engine_python("vieneu").exists():
+        raise RuntimeError("VieNeu-TTS chưa được cài trên máy này")
+    items = [(str(it["text"]), out / _name(it["name"])) for it in spec["items"]]
+    job = {"mode": "synth", "items": [{"text": t, "out": str(o)} for t, o in items], "voice": str(spec["voice"]),
+           "ref_audio": str(_blob(spec["ref"], work, ".wav")) if spec.get("ref") else ""}
+    tts._run_worker("vieneu", "vieneu_worker.py", job, work / "tts_job.json", progress)
+    return {"files": [o.name for _, o in items if o.exists()]}
+
+
 RUNNERS = {"tts": _run_tts, "sfx": _run_sfx, "listen": _run_listen, "music": _run_music, "talk": _run_talk, "cmd": _run_cmd,
-           "render": _run_render}
+           "render": _run_render, "separate": _run_separate, "vieneu": _run_vieneu}
 
 
 class Store:
@@ -536,7 +590,13 @@ STORE = Store()
 
 def can() -> dict:
     """What this machine can run for another, engine by engine (files only: cheap enough for every card)."""
-    out = {"voxcpm": False, "mmaudio": False, "clap": False, "comfy": False, "talk": False}
+    out = {"voxcpm": False, "mmaudio": False, "clap": False, "comfy": False, "talk": False, "separate": False, "vieneu": False}
+    try:
+        from .pipeline import vietsub
+
+        out["separate"] = bool(vietsub.installed())
+    except Exception:  # noqa: BLE001
+        pass
     try:
         out["talk"] = bool(talk_python()) and (talk_repo() / "src").is_dir()
     except Exception:  # noqa: BLE001
@@ -545,6 +605,7 @@ def can() -> dict:
         from .pipeline import tts
 
         out["voxcpm"] = bool(tts.voxcpm_installed())
+        out["vieneu"] = tts.engine_python("vieneu").exists()
     except Exception:  # noqa: BLE001
         pass
     try:
@@ -644,7 +705,8 @@ def find(name: str = "", kind: str = "") -> dict:
 
 def _runs(p: dict, kind: str) -> bool:
     c = p.get("can") or {}
-    need = {"tts": "voxcpm", "sfx": "mmaudio", "listen": "clap", "music": "comfy", "talk": "talk"}.get(kind)
+    need = {"tts": "voxcpm", "sfx": "mmaudio", "listen": "clap", "music": "comfy", "talk": "talk", "separate": "separate",
+            "vieneu": "vieneu"}.get(kind)
     return not need or bool(c.get(need, False))
 
 
