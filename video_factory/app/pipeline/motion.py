@@ -39,7 +39,7 @@ def still_rev() -> str:
         import marshal
 
         h = hashlib.sha256()
-        for fn in (render_still_preview, _still_data, _prepare_full_spec, _pil_font, _wrap_text):
+        for fn in (render_still_preview, _still_data, _prepare_full_spec, _pil_font, _wrap_text, _case_still, _case.markup):
             try:
                 h.update(inspect.getsource(fn).encode())
             except (OSError, TypeError):   # (the packed app has no sources: its compiled code)
@@ -64,7 +64,7 @@ def code_rev() -> str:
         import marshal
 
         h = hashlib.sha256()
-        for f in ("motion.py", "geomap.py"):
+        for f in ("motion.py", "geomap.py", "casegfx.py"):
             try:
                 h.update((Path(__file__).with_name(f)).read_bytes())
                 continue
@@ -497,6 +497,8 @@ def _line_points(items: list[dict]) -> tuple[list[tuple[float, float]], float, f
 
 
 def _markup(kind: str, k: int, v: dict) -> str:
+    if kind in _case.FRAMES:
+        return _case.markup(kind, v, _odo)
     if kind in DATA_KINDS:
         items = [it for it in (v.get("items") or []) if isinstance(it, dict)]
         if kind == "stat_big":
@@ -834,6 +836,18 @@ tl.fromTo(q(".spt"), { opacity: 0, x: -20 }, { opacity: 1, x: 0, duration: 0.4, 
 }
 
 
+# the true-crime kinds (casegfx.py): the investigation board, documents, timelines, phones, statements, case folders
+from . import casegfx as _case   # noqa: E402
+
+FRAMES.update(_case.FRAMES)
+CSS.update(_case.CSS)
+TWEENS.update(_case.TWEENS)
+BOX.update({k: (0.0, 0.0, 1.0, 1.0) for k in _case.FRAMES})
+FULL_KINDS = FULL_KINDS + _case.KINDS
+CHAPTER_KINDS["file"] = "chapter_file"
+CASE_STAMP = _case.FILE_STAMP
+
+
 def _page(kind: str, fw: int, fh: int, cards: list[dict]) -> tuple[str, tuple[int, int, int, int]]:
     """One composition: every card of this kind, one after the other, in a transparent box of the frame. Returns the
     HTML and where the box goes in the video frame (x, y, w, h)."""
@@ -1074,6 +1088,8 @@ def render_still_preview(spec: dict, out_png: Path, width: int = 1280, height: i
     kind, v, _ = _prepare_full_spec(spec, width, height, None, log=log)
     if not kind:
         return None
+    if kind in _case.KINDS:   # (no Pillow drawing of these: the last frame of the animation itself)
+        return _case_still(kind, v, out_png, width, height, lang, log)
     u = min(width, height) / 1080.0
     out_png.parent.mkdir(parents=True, exist_ok=True)
     if kind == "map_route_full":
@@ -1363,6 +1379,27 @@ def _still_data(d, kind: str, v: dict, width: int, height: int, u: float, lang: 
 
 # the puppet host's room (owner, 2026-12-20): the graphic stands on a board, smaller, at the left; he stands at the right
 # of it and points (puppet.py). The board springs up into place (a lesson from Remotion's spring()).
+def _case_still(kind: str, v: dict, out_png: Path, width: int, height: int, lang: str, log=print) -> Path | None:
+    if not ready():
+        return None
+    from PIL import Image
+
+    work = out_png.parent / f"_case_{out_png.stem}"
+    try:
+        html, _ = _page(kind, width, height, [v])
+        proj = _project(work, kind, lang)
+        (proj / "index.html").write_text(html, encoding="utf-8")
+        fdir = _run(proj, FRAMES[kind], log)
+        last = max(fdir.glob("frame_*.png"), default=None) if fdir else None
+        if not last:
+            return None
+        out_png.parent.mkdir(parents=True, exist_ok=True)
+        Image.open(last).convert("RGB").resize((width, height), Image.LANCZOS).save(out_png)
+        return out_png
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 BOARD = 0.82
 HOST_ROOM = """
 #root { background: radial-gradient(circle at 38% 30%, #1c2b44 0%, #0a111e 62%, #05080f 100%) !important; }

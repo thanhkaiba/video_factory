@@ -945,7 +945,9 @@ CALM_SCENES = (
 # the route draws, the stops pop up, the flow starts at 4.8 s) needs ~7 s before it can be read; a chart builds in ~2 s.
 SHOT_HOLD = {"photo": (6.0, 16.0), "map_route_full": (12.0, 24.0), "chart_bar": (9.0, 22.0), "split_compare": (10.0, 22.0),
              "flow_chain": (10.0, 22.0), "stat_big": (6.0, 16.0), "before_after": (8.0, 20.0), "donut": (9.0, 22.0),
-             "unit_grid": (8.0, 20.0), "line_chart": (10.0, 22.0)}
+             "unit_grid": (8.0, 20.0), "line_chart": (10.0, 22.0),
+             "case_board": (9.0, 20.0), "case_doc": (8.0, 18.0), "case_timeline": (8.0, 18.0), "case_phone": (8.0, 18.0),
+             "case_testimony": (8.0, 16.0)}
 SHOT_MAX = 30.0
 
 # what a full-screen graphic may say, so its type can be big enough to read on a phone (owner, 2026-12-20: a flow of
@@ -4558,3 +4560,170 @@ def demo_storyboard(ch: dict, topic: str) -> dict:
         "music_prompt": "calm ambient background music, soft piano and warm pads, slow tempo, instrumental",
         "scenes": [{"narration": n, "spoken": sp, "image_prompt": prompts[i % len(prompts)], "motion": MOTIONS[i % len(MOTIONS)], "video_prompt": "slow push in, light flickers" if i == 0 and int(ch["config"].get("ai_clips") or 0) else ""} for i, (n, sp) in enumerate(lines)],
     }
+
+
+# ------------------------------------------------------------------ true crime: the case's own graphics (casegfx.py)
+CASE_KINDS = ("case_board", "case_doc", "case_timeline", "case_phone", "case_testimony", "stat_big")
+_STR = {"type": "string"}
+CRIME_SCHEMA = {"type": "object", "properties": {"graphics": {"type": "array", "items": {"type": "object", "properties": {
+    "i": {"type": "integer"}, "kind": {"type": "string", "enum": list(CASE_KINDS)}, "title": _STR, "label": _STR,
+    "people": {"type": "array", "items": {"type": "object", "properties": {
+        "name": _STR, "role": {"type": "string", "enum": ["victim", "suspect", "witness", "police", "other"]}, "tag": _STR,
+        "crossed": {"type": "boolean"}, "stamp": _STR}, "required": ["name", "role", "tag", "crossed", "stamp"], "additionalProperties": False}},
+    "links": {"type": "array", "items": {"type": "object", "properties": {"a": _STR, "b": _STR, "label": _STR},
+                                         "required": ["a", "b", "label"], "additionalProperties": False}},
+    "focus": _STR,
+    "doc_type": {"type": "string", "enum": ["newspaper", "report", "verdict", "letter", ""]}, "head": _STR, "date": _STR,
+    "lines": {"type": "array", "items": _STR}, "highlight": {"type": "integer"}, "redact": {"type": "array", "items": _STR}, "stamp": _STR,
+    "events": {"type": "array", "items": {"type": "object", "properties": {"date": _STR, "label": _STR},
+                                          "required": ["date", "label"], "additionalProperties": False}},
+    "now": {"type": "integer"}, "counter_display": _STR, "counter_label": _STR,
+    "mode": {"type": "string", "enum": ["sms", "calls", ""]}, "owner": _STR,
+    "items": {"type": "array", "items": {"type": "object", "properties": {
+        "side": {"type": "string", "enum": ["in", "out", ""]}, "who": _STR, "text": _STR, "time": _STR, "dur": _STR, "missed": {"type": "boolean"}},
+        "required": ["side", "who", "text", "time", "dur", "missed"], "additionalProperties": False}},
+    "left": {"type": "object", "properties": {"who": _STR, "quote": _STR}, "required": ["who", "quote"], "additionalProperties": False},
+    "right": {"type": "object", "properties": {"who": _STR, "quote": _STR}, "required": ["who", "quote"], "additionalProperties": False},
+    "clash": _STR, "stat_display": _STR, "stat_label": _STR},
+    "required": ["i", "kind", "title", "label", "people", "links", "focus", "doc_type", "head", "date", "lines", "highlight", "redact",
+                 "stamp", "events", "now", "counter_display", "counter_label", "mode", "owner", "items", "left", "right", "clash",
+                 "stat_display", "stat_label"], "additionalProperties": False}}},
+    "required": ["graphics"], "additionalProperties": False}
+
+
+def _t(x, n: int) -> str:
+    return " ".join(str(x or "").split())[:n]
+
+
+def _clean_case(g: dict) -> dict | None:
+    """One case graphic from the director, made safe to draw (casegfx.py), or None."""
+    kind = str(g.get("kind") or "")
+    title, label = _t(g.get("title"), 60), _t(g.get("label"), 40)
+    if kind == "case_board":
+        people, names = [], set()
+        for p in (g.get("people") or [])[:8]:
+            nm = _t(p.get("name"), 32)
+            if nm and nm.lower() not in names:
+                names.add(nm.lower())
+                people.append({"name": nm, "role": p.get("role") if p.get("role") in ("victim", "suspect", "witness", "police", "other") else "other",
+                               "tag": _t(p.get("tag"), 26), "crossed": bool(p.get("crossed")), "stamp": _t(p.get("stamp"), 14)})
+        if len(people) < 2:
+            return None
+        links = [{"a": _t(ln.get("a"), 32), "b": _t(ln.get("b"), 32), "label": _t(ln.get("label"), 22)} for ln in (g.get("links") or [])[:10]
+                 if _t(ln.get("a"), 32).lower() in names and _t(ln.get("b"), 32).lower() in names]
+        focus = _t(g.get("focus"), 32)
+        return {"kind": kind, "title": title, "label": label, "people": people, "links": links,
+                "focus": focus if focus.lower() in names else people[0]["name"]}
+    if kind == "case_doc":
+        lines = [_t(x, 64) for x in (g.get("lines") or []) if _t(x, 64)][:6]
+        if len(lines) < 2:
+            return None
+        hi = g.get("highlight") if isinstance(g.get("highlight"), int) and 0 <= g["highlight"] < len(lines) else -1
+        return {"kind": kind, "doc_type": g.get("doc_type") or "report", "head": _t(g.get("head"), 40), "date": _t(g.get("date"), 40),
+                "lines": lines, "highlight": hi, "redact": [_t(w, 30) for w in (g.get("redact") or []) if _t(w, 30)][:4],
+                "stamp": _t(g.get("stamp"), 16), "title": title}
+    if kind == "case_timeline":
+        evs = [{"date": _t(e.get("date"), 22), "label": _t(e.get("label"), 34)} for e in (g.get("events") or []) if _t(e.get("date"), 22)][:6]
+        if len(evs) < 2:
+            return None
+        now = g.get("now") if isinstance(g.get("now"), int) and 0 <= g["now"] < len(evs) else len(evs) - 1
+        out = {"kind": kind, "title": title, "events": evs, "now": now}
+        if _num_in(_t(g.get("counter_display"), 16)):
+            out["counter"] = {"display": _t(g.get("counter_display"), 16), "label": _t(g.get("counter_label"), 40)}
+        return out
+    if kind == "case_phone":
+        mode = "calls" if g.get("mode") == "calls" else "sms"
+        items = []
+        for it in (g.get("items") or [])[:5]:
+            if mode == "sms" and _t(it.get("text"), 90):
+                items.append({"side": "out" if it.get("side") == "out" else "in", "text": _t(it.get("text"), 90), "time": _t(it.get("time"), 20)})
+            elif mode == "calls" and _t(it.get("who"), 26):
+                items.append({"who": _t(it.get("who"), 26), "time": _t(it.get("time"), 20), "dur": _t(it.get("dur"), 18), "missed": bool(it.get("missed"))})
+        if not items:
+            return None
+        return {"kind": kind, "mode": mode, "label": label, "title": title, "owner": _t(g.get("owner"), 26), "items": items}
+    if kind == "case_testimony":
+        left, right = g.get("left") or {}, g.get("right") or {}
+        if not (_t(left.get("quote"), 120) and _t(right.get("quote"), 120)):
+            return None
+        return {"kind": kind, "title": title, "clash": _t(g.get("clash"), 22),
+                "left": {"who": _t(left.get("who"), 30), "quote": _t(left.get("quote"), 120)},
+                "right": {"who": _t(right.get("who"), 30), "quote": _t(right.get("quote"), 120)}}
+    if kind == "stat_big":
+        return _clean_graphic({"kind": "stat_big", "title": title or _t(g.get("stat_label"), 60), "subtitle": "", "source": "",
+                               "items": [{"label": _t(g.get("stat_label"), 50), "display": _t(g.get("stat_display"), 16),
+                                          "value": float(re.sub(r"[^0-9.]", "", _t(g.get("stat_display"), 16).replace(",", ".")) or 0)}]})
+    return None
+
+
+@llm.acting("director")
+def crime_pass(ch: dict, sb: dict, log=print) -> int:
+    """The case's own graphics for a true-crime channel (owner, 2026-12-21): the investigation board at every chapter,
+    documents, the night's timeline, phones, statements that clash, a striking number. Grounded in the script only."""
+    from . import casegfx
+
+    scenes = sb.get("scenes") or []
+    n = len(scenes)
+    if n < 6:
+        return 0
+    cfg = ch.get("config") or {}
+    lang_name = languages.get(cfg.get("language") or "en")["name"]
+    chapters = len({sc.get("chapter") for sc in scenes if sc.get("chapter")})
+    target = max(4, min(int(n * 0.16), 30))
+    listing = "\n".join(f"[{i}]{' (chapter start: ' + str(sc['chapter']) + ')' if i == 0 or sc.get('chapter') != scenes[i - 1].get('chapter') else ''} "
+                        f"{(sc.get('narration') or '')[:260]}" for i, sc in enumerate(scenes))
+    real = bool(sb.get("real_events") or cfg.get("real_events"))
+    out = _ask(
+        f"You are the graphics director of a {lang_name} true-crime YouTube channel. Choose about {target} scenes whose "
+        "picture becomes a FULL-SCREEN case graphic. Kinds:\n"
+        "- `case_board`: the investigation board - cards pinned on cork with red strings. Put ONE board in EVERY chapter "
+        f"(there are {chapters}), on the scene where the narration sums up who is involved or a new person or lead enters, "
+        "and one near the end when the case is settled. `people` (2-8): everyone the case has met SO FAR, by the name the "
+        "narration uses ('the neighbour' when unnamed); `role` victim/suspect/witness/police/other; `tag`: 1-3 words of who "
+        "they are ('her husband', 'saw the car'); `crossed`=true for a lead or suspect the story has RULED OUT by then; "
+        "`stamp`: one word only once the story reached it (convicted, acquitted, missing, found), else ''. `links`: who is "
+        "tied to whom, `label` 1-3 words ('married', 'last call', 'alibi'). `focus`: the person this scene is about. "
+        "`label`: the chapter's number as the channel says it; `title`: the chapter's question in 2-5 words.\n"
+        "- `case_doc`: where the narration quotes or describes a document - a newspaper article (`doc_type` newspaper, "
+        "`head` = the paper's name as the narration gives it, else a plain local paper name), a police report, a verdict, a "
+        "letter. `lines`: 2-5 short lines of what it says (as the narration says it), `highlight`: the index of the key "
+        "line, `redact`: names to black out (minors, people the story keeps private), `stamp`: one word or ''.\n"
+        "- `case_timeline`: where the narration walks through times or dates (a night hour by hour, the years of a case): "
+        "`events` 3-6 {date, label}, `now` the one this scene is at; `counter_display`/`counter_label` for a striking count "
+        "the narration gives (6540 / 'days behind bars'), else ''.\n"
+        "- `case_phone`: messages or calls the narration mentions. `mode` sms (`items`: side in/out, text, time) or calls "
+        "(`items`: who, time, dur, missed). `owner`: whose phone. `label`: 2-5 words, `title`: the question it raises.\n"
+        "- `case_testimony`: two statements that do not agree: `left`/`right` {who, quote}, `clash` 1-3 words.\n"
+        "- `stat_big`: one striking number the narration says (`stat_display` '25 years', `stat_label` what it counts).\n"
+        "Rules: ONLY facts, names, dates, numbers and quotes the narration itself gives - never invent one. "
+        + ("These are REAL people: never call anyone guilty the narration does not call guilty; an acquitted or cleared "
+           "person is crossed or stamped as the story says, never shown as the culprit. " if real else "")
+        + f"Every visible word in natural, crisp {lang_name}. Never scene 0, never the first scene of a chapter (its chapter "
+        "card plays there), never two graphics back to back. Fill every field; fields of other kinds empty ('' / [] / 0 / false).",
+        f"TITLE: {sb.get('title', '')}\n\nSCENES:\n{listing}",
+        CRIME_SCHEMA, max_tokens=24000,
+    )
+    for sc in scenes:
+        if str((sc.get("graphic") or {}).get("kind") or "") in CASE_KINDS:
+            sc.pop("graphic", None)
+    placed, used = 0, set()
+    for g in sorted((x for x in out.get("graphics") or [] if isinstance(x, dict)), key=lambda x: int(x.get("i") or 0)):
+        try:
+            i = int(g.get("i", -1))
+        except (TypeError, ValueError):
+            continue
+        if i <= 0 or i >= n or i in used or i - 1 in used or scenes[i].get("graphic") \
+                or scenes[i].get("chapter") != scenes[i - 1].get("chapter"):
+            continue
+        clean = _clean_case(g)
+        if not clean:
+            continue
+        scenes[i]["graphic"] = clean
+        used.add(i)
+        placed += 1
+    casegfx.continue_boards(scenes)
+    kinds = {}
+    for i in used:
+        kinds[scenes[i]["graphic"]["kind"]] = kinds.get(scenes[i]["graphic"]["kind"], 0) + 1
+    log(f"Đồ hoạ vụ án: {placed}/{n} cảnh (" + ", ".join(f"{k} {v}" for k, v in sorted(kinds.items())) + ").")
+    return placed

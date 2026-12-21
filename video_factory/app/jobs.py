@@ -725,7 +725,12 @@ FINISH_SAY = {"fit": "cắt gọn độ dài", "facts": "kiểm chứng với t�
               "direct": "đạo diễn chọn hình ảnh", "reframe": "khuôn lại hình", "period": "chỉnh hình theo thời đại",
               "visref": "tra cứu hình ảnh thời đó", "shots": "duyệt kế hoạch góc máy", "market": "viết tiêu đề và ảnh bìa",
               "hook": "kiểm câu mở đầu", "marks": "đánh dấu thời gian, địa điểm", "rhythm": "lên nhịp dựng",
-              "explainer": "dựng bản đồ & biểu đồ dữ liệu", "recheck": "soát lại ảnh cũ", "sets": "đạo diễn chọn bộ ảnh mẫu"}
+              "explainer": "dựng bản đồ & biểu đồ dữ liệu", "crime": "dựng bảng điều tra & đồ hoạ vụ án", "recheck": "soát lại ảnh cũ", "sets": "đạo diễn chọn bộ ảnh mẫu"}
+
+
+def graphics_on(cfg: dict) -> bool:
+    """The channel draws full-screen graphics by code (motion.py): maps and charts, or the true-crime case graphics."""
+    return bool(cfg.get("explainer_graphics") or cfg.get("crime_graphics"))
 
 
 def _owed_new_steps(cfg: dict, sb: dict) -> list[str]:
@@ -736,6 +741,8 @@ def _owed_new_steps(cfg: dict, sb: dict) -> list[str]:
     if cfg.get("explainer_graphics") and cfg.get("format") != "short" and not sb.get("explainer_planned") \
             and not any(sc.get("graphic") for sc in sb.get("scenes") or []) and len(sb.get("scenes") or []) >= 4:
         owed.append("explainer")
+    if cfg.get("crime_graphics") and cfg.get("format") != "short" and not sb.get("crime_planned") and len(sb.get("scenes") or []) >= 6:
+        owed.append("crime")
     # the date and place on screen, turned on after the script was written (owner, 2026-12-19: RO/PL true crime)
     if cfg.get("history_marks") and not sb.get("marks_planned") and not any(sc.get("mark") for sc in sb.get("scenes") or []) \
             and len(sb.get("scenes") or []) >= 4:
@@ -858,6 +865,10 @@ def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: st
         script.explainer_pass(ch, sb, research_text, log)
         sb["explainer_planned"] = True   # (planned, even when no scene got a graphic: not owed again)
     step("explainer", bool(cfg.get("explainer_graphics")) and cfg.get("format") != "short", explainer, "Bỏ qua bước lên đồ hoạ bản đồ & dữ liệu")
+    def crime():
+        script.crime_pass(ch, sb, log)
+        sb["crime_planned"] = True
+    step("crime", bool(cfg.get("crime_graphics")) and cfg.get("format") != "short", crime, "Bỏ qua bước dựng bảng điều tra")
     step("recheck", True, lambda: _recheck_pictures(vid, sb, log), "Bỏ qua bước soát lại ảnh cũ")   # a history channel: when and where, on screen
     # the owner's review stops (gates.py): the director's looks, places, objects and shot choices are made here with the
     # script, never on a rented machine waiting for them (the owner, 2026-12-06)
@@ -4049,7 +4060,7 @@ def _run_pipeline(vid: int) -> None:
         ch, cfg = _with_length(ch, sb)
         if len(sb.get("parts") or []) > 1:
             ch = _start_serial(ch, vid, v, sb, research_text, log)
-        sb["_todo"] = ["fit", "review", "facts", "distinct", "direct", "visref", "shots", "market", "hook", "marks", "rhythm", "explainer", "sets"]  # steps still owed to this draft; each is ticked off when done
+        sb["_todo"] = ["fit", "review", "facts", "distinct", "direct", "visref", "shots", "market", "hook", "marks", "rhythm", "explainer", "crime", "sets"]  # steps still owed to this draft; each is ticked off when done
         save_storyboard(vid, sb)  # keep the draft whatever happens next
         _finish_script(ch, sb, vid, v, log, research_text)
         log(f"Kịch bản xong: {len(sb['scenes'])} cảnh.")
@@ -4073,7 +4084,7 @@ def _run_pipeline(vid: int) -> None:
             log(f"Viết lại theo góp ý thất bại: {e}")
             db.notify(vid, "error", f"AI chưa viết lại được: {sb['title']}")
             return
-        sb["_todo"] = ["review", "fit", "facts", "distinct", "direct", "visref", "shots", "market", "hook", "marks", "rhythm", "explainer"]
+        sb["_todo"] = ["review", "fit", "facts", "distinct", "direct", "visref", "shots", "market", "hook", "marks", "rhythm", "explainer", "crime"]
         save_storyboard(vid, sb)
         meta = {k: val for k, val in db.get_video(vid)["meta"].items() if k not in ("feedback", "description", "tags")}
         meta["feedback_log"] = [*meta.get("feedback_log", []), fb][-10:]
@@ -4393,7 +4404,7 @@ def _run_pipeline(vid: int) -> None:
     if flowdraw.manual_ext(cfg):
         # Manual Chrome Extension Flow workflow (owner, 2026-12-18):
         # 1. Render 0-credit explainer graphic stills automatically first so they don't wait on Google Flow.
-        if cfg.get("explainer_graphics"):
+        if graphics_on(cfg):
             from .pipeline import motion
 
             for i, sc in enumerate(scenes):
@@ -4637,9 +4648,9 @@ def _run_pipeline(vid: int) -> None:
                    log, check_cancel=lambda: _check(vid), save=lambda: save_storyboard(vid, sb))
     # the maps and charts are drawn by code on this machine WHILE the GPU draws the pictures, never before them: a rented
     # card waited 5-10 minutes for 94 maps drawn one by one (2026-12-19)
-    if cfg.get("explainer_graphics"):
+    if graphics_on(cfg):
         stale_graphics(vid, scenes, log)
-    gfx = [i for i, sc in enumerate(scenes) if sc.get("graphic") and not scene_files(vid, i)[1].exists()] if cfg.get("explainer_graphics") else []
+    gfx = [i for i, sc in enumerate(scenes) if sc.get("graphic") and not scene_files(vid, i)[1].exists()] if graphics_on(cfg) else []
     gfx_run = threading.Thread(target=graphics_here, args=(vid, scenes, gfx, w, h, cfg.get("language") or "en", log), daemon=True,
                                name=f"graphics-{vid}") if gfx else None
     if gfx_run:
@@ -5189,7 +5200,7 @@ def _run_pipeline(vid: int) -> None:
             dur = math.ceil((lead + a + gap + pause + (0.8 if i == n - 1 else 0)) * fps) / fps
             timeline.append({"mark": sc.get("mark") if cfg.get("history_marks") else None, "image": img, "audio": audio, "narration": "" if sc.get("silent") else sc["narration"], "motion": paced_motion(sc) if rhythm else sc.get("motion", "zoom_in"),
                              **({"tension": sc.get("tension"), "route": sc.get("route"), "image_b": alt_file(vid, i) if alt_ready(vid, i, sc) else None} if rhythm and sc.get("tension") else {}),
-                             **({"graphic": sc["graphic"]} if cfg.get("explainer_graphics") and sc.get("graphic") else {}),
+                             **({"graphic": sc["graphic"]} if graphics_on(cfg) and sc.get("graphic") else {}),
                              **({"hold": held[i]} if i in held else {}),
                              "clip": clip_file(vid, i) if (i in wanted or sc.get("footage")) and clip_file(vid, i).exists() else None, "audio_dur": a, "voice_start": lead, "beat": beat, "dur": dur, "start": t})
             t += dur
@@ -5599,6 +5610,9 @@ def _chapter_card(cfg: dict, lang: str, n_ch: int, name: str, all_ch: list[str])
         return {"kind": "chapter_wipe", "vars": {"num": f"{n_ch:02d}", "label": label, "title": name}}
     if style == "shutter":
         return {"kind": "chapter_shutter", "vars": {"label": label, "title": name}}
+    if style == "file":   # the case's folder opened on the chapter (true crime)
+        return {"kind": "chapter_file", "vars": {"num": f"{n_ch:02d}", "label": label, "title": name,
+                                                 "stamp": motion.CASE_STAMP.get(lang, motion.CASE_STAMP["en"])}}
     if style == "agenda":
         return {"kind": "chapter_agenda", "vars": {"head": motion.AGENDA_HEAD.get(lang, motion.AGENDA_HEAD["en"]), "items": all_ch, "pos": n_ch}}
     return {"kind": "chapter", "vars": {"label": label, "title": name, **({"pos": n_ch, "of": total} if 3 <= total <= 12 else {})}}
@@ -7341,7 +7355,7 @@ def _pic_prep(vid: int, log) -> None:
                 log("Lô ảnh: chia nhóm cảnh dùng chung ảnh trước khi thuê GPU.")
                 (reuse.plan_chapters if _hold_on(cfg) else reuse.plan)(ch, sb, {i for i in range(n) if scene_files(vid, i)[1].exists()}, log)
                 save_storyboard(vid, sb)
-            if cfg.get("explainer_graphics"):
+            if graphics_on(cfg):
                 from .pipeline import motion
 
                 w, h = images.size_for(cfg["format"])
