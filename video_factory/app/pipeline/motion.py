@@ -39,7 +39,12 @@ def still_rev() -> str:
         import marshal
 
         h = hashlib.sha256()
-        for fn in (render_still_preview, _still_data, _prepare_full_spec, _pil_font, _wrap_text, _case_still, _case.markup):
+        h.update(_case.textures_sig().encode())
+        try:
+            h.update(Path(__file__).with_name("casegfx.py").read_bytes())   # (a case still is the animation's last frame)
+        except OSError:
+            h.update(marshal.dumps(_case.markup.__code__))
+        for fn in (render_still_preview, _still_data, _prepare_full_spec, _pil_font, _wrap_text, _case_still):
             try:
                 h.update(inspect.getsource(fn).encode())
             except (OSError, TypeError):   # (the packed app has no sources: its compiled code)
@@ -79,6 +84,7 @@ def code_rev() -> str:
                 from .. import updater
 
                 h.update(str(updater.version()).encode())
+        h.update(_case.textures_sig().encode())   # (a new board surface draws the boards again)
         code_rev.v = h.hexdigest()[:12]
     return code_rev.v
 GSAP_VERSION = "3.15.1"
@@ -901,6 +907,7 @@ def _project(work: Path, kind: str, lang: str) -> Path:
     for src, name in ((heavy or light, "head.ttf"), (light or heavy, "body.ttf")):
         if src and Path(src).exists():
             shutil.copyfile(src, p / "assets" / "fonts" / name)
+    _case.copy_textures(kind, p / "assets")
     return p
 
 

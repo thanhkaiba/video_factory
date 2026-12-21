@@ -18,12 +18,40 @@ from __future__ import annotations
 
 import hashlib
 import html
+from pathlib import Path
 
 KINDS = ("case_board", "case_doc", "case_timeline", "case_phone", "case_testimony")
 FRAMES = {"case_board": 270, "case_doc": 240, "case_timeline": 240, "case_phone": 240, "case_testimony": 210,
           "chapter_file": 126}
 FILE_STAMP = {"en": "Case file", "ro": "Dosar", "pl": "Akta sprawy", "de": "Akte", "vi": "Hồ sơ", "es": "Expediente",
               "fr": "Dossier", "it": "Fascicolo", "pt": "Processo", "ja": "捜査資料", "ko": "수사 기록", "zh": "案卷"}
+# photographic surfaces drawn once on the 4090 (owner, 2026-12-21: "bảng điều tra cần đẹp thì bảo 4090 vẽ cho"),
+# shipped with the app; a kind without its picture keeps the CSS surface
+TEXTURES = {"case_board": ("cork",), "case_doc": ("desk", "paper"), "chapter_file": ("folder",)}
+TEX_DIR = Path(__file__).resolve().parents[1] / "static" / "case"
+
+
+def texture(name: str) -> Path | None:
+    p = TEX_DIR / f"{name}.jpg"
+    return p if p.exists() else None
+
+
+def textures_sig() -> str:
+    return ";".join(f"{p.name}:{p.stat().st_size}" for p in sorted(TEX_DIR.glob("*.jpg"))) if TEX_DIR.exists() else ""
+
+
+def copy_textures(kind: str, assets: Path) -> None:
+    import shutil
+
+    for name in TEXTURES.get(kind, ()):
+        if texture(name):
+            shutil.copyfile(texture(name), assets / f"{name}.jpg")
+
+
+def _tx(name: str) -> str:
+    return " tex" if texture(name) else ""
+
+
 ROLES = ("victim", "suspect", "witness", "police", "other")
 
 
@@ -113,7 +141,7 @@ def _board(v: dict) -> str:
     fx, fy = pos.get(str(v.get("focus") or "").strip().lower(), (50, 52))
     note = (f'<div class="note"><div class="nlab">{_e(v.get("label"))}</div><div class="ntit">{_e(v.get("title"))}</div></div>'
             if v.get("title") or v.get("label") else "")
-    return (f'<div class="cork"></div><div class="bd" data-fx="{fx:.1f}" data-fy="{fy:.1f}">'
+    return (f'<div class="cork{_tx("cork")}"></div><div class="bd" data-fx="{fx:.1f}" data-fy="{fy:.1f}">'
             f'<svg class="strings" viewBox="0 0 1920 1080" preserveAspectRatio="none">{"".join(strings)}</svg>'
             f'{"".join(cards)}{"".join(tags)}</div>{note}<div class="vig"></div>')
 
@@ -124,6 +152,7 @@ BOARD_CSS = """
     radial-gradient(ellipse at 50% 40%, rgba(255,214,150,.28) 0%, rgba(0,0,0,0) 60%), linear-gradient(180deg, #94643a, #6d4422);
   background-size: calc(var(--u) * 7) calc(var(--u) * 7), calc(var(--u) * 11) calc(var(--u) * 11), 100% 100%, 100% 100%;
   background-position: 0 0, calc(var(--u) * 3) calc(var(--u) * 4), 0 0, 0 0; }
+.cork.tex { background: url(assets/cork.jpg) center / cover no-repeat; }
 .bd { position: absolute; inset: 0; }
 .strings { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; z-index: 1; }
 .str { fill: none; stroke: #c1121f; stroke-width: 5; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 0;
@@ -216,12 +245,14 @@ def _doc(v: dict) -> str:
     # every line on one line: the type is as big as the longest line lets it be (a wrapped line lost its end, typed)
     longest = max((len(x) for x in lines), default=20)
     fs = max(20.0, min(34.0 if style != "newspaper" else 36.0, 1560.0 / max(longest, 1)))
-    return (f'<div class="desk"></div><div class="dwrap" data-hi="{max(hi, 0)}" data-n="{len(lines)}"><div class="sheet s-{style}" style="--fs:{fs:.1f}">{head}'
+    return (f'<div class="desk{_tx("desk")}"></div><div class="dwrap" data-hi="{max(hi, 0)}" data-n="{len(lines)}"><div class="sheet s-{style}{_tx("paper")}" style="--fs:{fs:.1f}">{head}'
             f'<div class="rule"></div><div class="lines">{"".join(rows)}</div>{stamp}<div class="fill"><i></i><i></i></div></div></div><div class="vig"></div>')
 
 
 DOC_CSS = """
 .desk { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 30%, #5b3a22 0%, #2a170b 70%, #140a04 100%); }
+.desk.tex { background: url(assets/desk.jpg) center / cover no-repeat; }
+.sheet.tex { background: url(assets/paper.jpg) center / cover no-repeat; }
 .dwrap { position: absolute; inset: 0; }
 .sheet { position: absolute; left: 22%; right: 22%; top: 7%; bottom: -6%; background: #f6f1e4; box-sizing: border-box; padding: 4.2% 5% 0;
   box-shadow: 0 calc(var(--u) * 30) calc(var(--u) * 60) rgba(0,0,0,.65); color: #1e1e1e;
@@ -430,9 +461,9 @@ tl.to(q(".vst"), { x: 4, duration: 0.05, yoyo: true, repeat: 7, ease: "none" }, 
 
 # ------------------------------------------------------------------ the chapter's case folder
 def _chapter_file(v: dict) -> str:
-    return (f'<div class="cfdim"></div><div class="folder"><div class="ftab">{_e(v.get("label"))}</div><div class="fin">'
+    return (f'<div class="cfdim"></div><div class="folder"><div class="ftab">{_e(v.get("label"))}</div><div class="fin{_tx("folder")}">'
             f'<div class="fnum">{_e(v.get("num"))}</div><div class="ftt">{_e(v.get("title"))}</div></div>'
-            f'<div class="fcover"><div class="fstamp">{_e(v.get("stamp"))}</div></div></div>')
+            f'<div class="fcover{_tx("folder")}"><div class="fstamp">{_e(v.get("stamp"))}</div></div></div>')
 
 
 CHAPTER_FILE_CSS = """
@@ -446,6 +477,8 @@ CHAPTER_FILE_CSS = """
 .ftt { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 76); line-height: 1.12; color: #241a0c; text-align: center; margin-top: calc(var(--u) * 18); }
 .fcover { position: absolute; inset: 0; background: linear-gradient(160deg, #d8b468, #c49a4b); border-radius: calc(var(--u) * 8); transform-origin: 50% 0%;
   display: flex; align-items: center; justify-content: center; backface-visibility: hidden; }
+.fin.tex { background: url(assets/folder.jpg) center / cover no-repeat; }
+.fcover.tex { background: url(assets/folder.jpg) center / cover no-repeat; }
 .fstamp { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 64); letter-spacing: .12em; text-transform: uppercase; color: #a4161a;
   border: calc(var(--u) * 8) solid #a4161a; padding: calc(var(--u) * 8) calc(var(--u) * 34); transform: rotate(-10deg); mix-blend-mode: multiply; }"""
 
@@ -453,7 +486,8 @@ CHAPTER_FILE_JS = """
 tl.fromTo(q(".cfdim"), { opacity: 0 }, { opacity: 1, duration: 0.35 }, t);
 tl.fromTo(q(".folder"), { y: "120%", rotation: -4 }, { y: "0%", rotation: -1, duration: 0.6, ease: "power3.out" }, t + 0.05);
 tl.fromTo(q(".fstamp"), { opacity: 0, scale: 2.4 }, { opacity: 1, scale: 1, duration: 0.25, ease: "power4.in" }, t + 0.6);
-tl.fromTo(q(".fcover"), { rotationX: 0 }, { rotationX: -100, duration: 0.7, ease: "power2.inOut" }, t + 1.15);
+tl.fromTo(q(".fcover"), { rotationX: 0, opacity: 1 }, { rotationX: -100, duration: 0.7, ease: "power2.inOut" }, t + 1.15);
+tl.to(q(".fcover"), { opacity: 0, duration: 0.15 }, t + 1.7);   // (its edge stayed over the folder's top, upside down)
 tl.fromTo(q(".fnum"), { opacity: 0, scale: 1.5 }, { opacity: 1, scale: 1, duration: 0.45, ease: "back.out(1.8)" }, t + 1.55);
 tl.fromTo(q(".ftt"), { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, t + 1.75);
 tl.to(q(".folder"), { y: "-130%", rotation: 3, duration: 0.5, ease: "power3.in" }, t + 3.55);
