@@ -6,7 +6,7 @@
 <title>Khắm Studio</title>
 <link rel="icon" type="image/png" href="/static/art/logo-64.png">
 <link rel="apple-touch-icon" href="/static/art/logo.png">
-<script>document.documentElement.dataset.theme = "dark"; try { const t = localStorage.getItem("vf-theme"); document.documentElement.dataset.theme = t === "light" ? "light" : "dark"; document.documentElement.dataset.palette = localStorage.getItem("vf-palette") || ""; document.documentElement.dataset.font = localStorage.getItem("vf-font") || "source"; if (document.querySelector('meta[name="vf-build"]')) { document.documentElement.dataset.theme = "light"; document.documentElement.dataset.palette = "light"; } } catch {} document.documentElement.dataset.show = "none"; document.documentElement.dataset.focus = "true";</script>
+<script>document.documentElement.dataset.theme = "dark"; try { const t = localStorage.getItem("vf-theme"); document.documentElement.dataset.theme = t === "light" ? "light" : "dark"; document.documentElement.dataset.palette = localStorage.getItem("vf-palette") || ""; document.documentElement.dataset.font = localStorage.getItem("vf-font") || "bevietnam"; if (document.querySelector('meta[name="vf-build"]')) { document.documentElement.dataset.theme = "light"; document.documentElement.dataset.palette = "light"; } } catch {} document.documentElement.dataset.show = "none"; document.documentElement.dataset.focus = "true";</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,700&amp;display=swap">
@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="/static/atlas.css">
 <link rel="stylesheet" href="/static/scenes.css">
 <link rel="stylesheet" href="/static/deck.css">
+<link rel="stylesheet" href="/static/legacy_pro.css">
 </head>
 <body>
 <a class="skip" href="#view">Bỏ qua tới nội dung</a>
@@ -26,8 +27,9 @@
     <button id="menu-btn" class="btn icon-only" aria-label="Mở menu"></button>
     <nav id="crumbs" aria-label="Vị trí hiện tại"></nav>
     <button id="cmd-btn" class="btn icon-only" aria-label="Tìm và đi tới (Ctrl K)" title="Tìm và đi tới (Ctrl K)" aria-keyshortcuts="Control+K"></button>
+    <button id="prompt-dock-btn" class="btn icon-only" aria-label="Khung Prompt vẽ ảnh đa nguồn" title="Khung Prompt vẽ ảnh (Máy mượn, Flow, HF Token, GPU thuê…)" type="button"></button>
     <div class="pop">
-      <button id="peers-btn" class="btn icon-only" aria-label="Máy đang online" aria-expanded="false" aria-controls="peers-panel" title="Máy đang online"></button>
+      <button id="peers-btn" class="btn icon-only" aria-label="Máy đang online & Mượn GPU" aria-expanded="false" aria-controls="peers-panel" title="Máy đang online & Mượn GPU"></button>
       <div id="peers-panel" hidden></div>
     </div>
     <button id="theme-btn" class="btn icon-only" aria-label="Đổi giao diện sáng hoặc tối"></button>
@@ -40,6 +42,7 @@
   <main id="view" tabindex="-1"></main>
   <footer class="studio-sources"><span>Made for your little creative universe ✦</span><details><summary>Nguồn hình ảnh</summary><p>Nhân vật chibi studio: tạo riêng bằng OpenAI Imagegen. Ảnh nhân vật tham khảo: <a href="https://mywaifulist.moe/waifu/yor-forger" target="_blank" rel="noopener">Yor Forger</a> · <a href="https://mywaifulist.moe/waifu/estelle-bright-the-legend-of-heroes" target="_blank" rel="noopener">Estelle Bright</a> / MyWaifuList. Nhân vật gốc thuộc các chủ sở hữu tương ứng.</p></details></footer>
 </div>
+<div id="peer-studio-dock" hidden aria-label="Khung Prompt vẽ ảnh"></div>
 <div id="modal" hidden><div id="modal-box" role="dialog" aria-modal="true" aria-label="Chi tiết video" tabindex="-1"></div></div>
 <div id="toasts" role="status" aria-live="polite"></div>
 <script src="/static/studio.js"></script>
@@ -48,6 +51,7 @@
 <script src="/static/scenes.js"></script>
 <script src="/static/deck.js"></script>
 <script src="/static/posts.js"></script>
+<script src="/static/legacy_plus.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

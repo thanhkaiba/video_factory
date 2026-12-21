@@ -330,6 +330,8 @@ def _public_settings() -> dict:
         s[k] = ""
     # provider API keys: report which are set, never the values
     s["provider_keys_set"] = {k: bool(v) for k, v in (s.get("provider_keys") or {}).items()}
+    if s.get("hf_token_set") or s.get("hf_trial_tokens_set"):
+        s["provider_keys_set"]["hf_token"] = True
     s["provider_keys"] = {}
     # Show the combined "provider/model" value, deriving it from the old separate fields for existing installs.
     if not s.get("writer_ai"):
@@ -4806,13 +4808,19 @@ def accounts_remove(email: str):
 
 @app.get("/")
 def index():
-    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
+    p = STATIC / "index_legacy.html"
+    return FileResponse(p if p.exists() else STATIC / "index.html", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/legacy")
 def index_legacy():
     p = STATIC / "index_legacy.html"
     return FileResponse(p if p.exists() else STATIC / "index.html", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/v2")
+def index_v2():
+    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
 
 
 from . import studio_api as _studio_api   # noqa: E402 - Studio v2 APIs + Chrome Extension bridge

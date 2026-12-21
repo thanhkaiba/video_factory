@@ -1006,6 +1006,19 @@ def studio_peer_draw_delete(draw_id: str):
     return peer_studio.delete_peer_draw(draw_id)
 
 
+@router.post("/api/studio/draws/apply")
+def studio_draw_apply(body: dict):
+    try:
+        res = peer_studio.apply_studio_image(body or {})
+        if res.get("target") == "brand" and body.get("cid"):
+            ch = db.get_channel(int(body["cid"]))
+            if ch:
+                res["platforms"] = channel_platforms(ch)
+        return res
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+
+
 # ------------------------------------------------------------------ 6. Platform Branding: AI Suggest & Avatar/Cover Gen
 @router.post("/api/studio/channels/{cid}/platforms/{pid}/suggest")
 def studio_platform_suggest(cid: int, pid: str):

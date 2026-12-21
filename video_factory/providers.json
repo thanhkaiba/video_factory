@@ -3,6 +3,44 @@
   "as_of": "2026-11-28",
   "providers": [
     {
+      "id": "hf_flux_klein",
+      "kind": "image",
+      "label": "Hugging Face · FLUX 3 Klein (ZeroGPU)",
+      "driver": "hf_space",
+      "model": "black-forest-labs-flux-3-image-klein",
+      "key": "hf_token",
+      "price": 0.0,
+      "unit": "ảnh (quota HF)",
+      "ref": "refs",
+      "ref_list": true,
+      "pricing_url": "https://huggingface.co/settings/tokens",
+      "note": "Miễn phí theo hạn mức ngày của HF Token, hỗ trợ giữ mặt nhân vật & xoay vòng nhiều token."
+    },
+    {
+      "id": "hf_flux_schnell",
+      "kind": "image",
+      "label": "Hugging Face · FLUX.1 schnell (HF Token)",
+      "driver": "huggingface",
+      "model": "black-forest-labs/FLUX.1-schnell",
+      "key": "hf_token",
+      "price": 0.0,
+      "unit": "ảnh (HF Token)",
+      "pricing_url": "https://huggingface.co/settings/tokens",
+      "note": "Vẽ nhanh qua Hugging Face Inference Router bằng HF Token."
+    },
+    {
+      "id": "hf_flux_dev",
+      "kind": "image",
+      "label": "Hugging Face · FLUX.1 dev (HF Token)",
+      "driver": "huggingface",
+      "model": "black-forest-labs/FLUX.1-dev",
+      "key": "hf_token",
+      "price": 0.0,
+      "unit": "ảnh (HF Token)",
+      "pricing_url": "https://huggingface.co/settings/tokens",
+      "note": "Chất lượng cao qua Hugging Face Inference Router bằng HF Token."
+    },
+    {
       "id": "replicate_flux_schnell",
       "kind": "image",
       "label": "Replicate · FLUX schnell",

@@ -49,7 +49,15 @@ def get(pid: str) -> dict | None:
 
 
 def key_for(provider: dict) -> str:
-    return (config.get("provider_keys") or {}).get(provider.get("key", ""), "")
+    k = provider.get("key", "")
+    val = (config.get("provider_keys") or {}).get(k, "")
+    if not val and k in ("hf_token", "huggingface"):
+        val = str(config.get("hf_token") or "").strip()
+        if not val:
+            from . import trialspace
+
+            val = next((t for t in trialspace.tokens() if t), "")
+    return val
 
 
 def ready(pid: str) -> tuple[bool, str]:
@@ -196,9 +204,104 @@ def generate_image(pid: str, prompt: str, negative: str, width: int, height: int
             if st in ("Error", "Content Moderated", "Request Moderated", "Task not found"):
                 raise ProviderError(f"BFL lỗi: {st}")
             time.sleep(2)
+    elif driver == "hf_space":
+        from . import trialspace
+
+        w = max(256, min(1920, (int(width) // 16) * 16))
+        h = max(256, min(1920, (int(height) // 16) * 16))
+        try:
+            raw = trialspace.generate(prompt, w, h, refs=refs)
+        except trialspace.Spent as e:
+            raise ProviderError(f"Đã hết hạn mức miễn phí hôm nay của HF Token ({e}). Thêm token phụ hoặc đổi nguồn ảnh.") from e
+        except Exception as e:  # noqa: BLE001
+            raise ProviderError(f"Hugging Face ZeroGPU lỗi: {e}") from e
+        _write_normalized_png(raw, out)
+    elif driver == "huggingface":
+        _hf_inference_draw(p["model"], prompt, negative, width, height, key, out, extra=p.get("input") or {})
     else:
         raise ProviderError(f"Driver ảnh không hỗ trợ: {driver}")
     costs.add_api(pid, 1)  # priced per image
+
+
+def _write_normalized_png(raw: bytes, out: Path) -> None:
+    import io
+    from PIL import Image
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    im = Image.open(io.BytesIO(raw)).convert("RGB")
+    im.save(out, "PNG")
+
+
+def _hf_inference_draw(model: str, prompt: str, negative: str, width: int, height: int, primary_key: str, out: Path, extra: dict | None = None) -> None:
+    import json
+    import urllib.error
+    import urllib.request
+    from . import trialspace
+
+    tokens = list(dict.fromkeys(t for t in [primary_key, *trialspace.tokens()] if t))
+    if not tokens:
+        raise ProviderError("Chưa nhập Hugging Face Token (hf_...). Vào Cài đặt hoặc bấm Nhập HF Token.")
+    w = max(256, min(1536, (int(width) // 16) * 16))
+    h = max(256, min(1536, (int(height) // 16) * 16))
+    params: dict = {"width": w, "height": h, **(extra or {})}
+    if negative:
+        params["negative_prompt"] = negative
+    payload = json.dumps({"inputs": prompt, "parameters": params}).encode("utf-8")
+    endpoints = [
+        f"https://router.huggingface.co/hf-inference/models/{model}",
+        f"https://api-inference.huggingface.co/models/{model}",
+    ]
+    last_err = ""
+    for tok in tokens:
+        for url in endpoints:
+            for try_i in range(2):
+                req = urllib.request.Request(
+                    url,
+                    data=payload,
+                    headers={
+                        "Authorization": f"Bearer {tok}",
+                        "Content-Type": "application/json",
+                        "Accept": "image/png",
+                        "User-Agent": "VideoFactory/1.0",
+                    },
+                    method="POST",
+                )
+                try:
+                    with urllib.request.urlopen(req, timeout=180) as resp:
+                        ctype = (resp.headers.get("Content-Type") or "").lower()
+                        raw = resp.read()
+                    if "application/json" in ctype:
+                        parsed = json.loads(raw.decode("utf-8", "replace"))
+                        item = parsed[0] if isinstance(parsed, list) and parsed else parsed
+                        b64 = item.get("image") or item.get("b64_json") if isinstance(item, dict) else (item if isinstance(item, str) else "")
+                        if not b64:
+                            raise ProviderError(f"Hugging Face trả về JSON không có ảnh: {str(parsed)[:200]}")
+                        raw = base64.b64decode(b64.split(",", 1)[-1])
+                    _write_normalized_png(raw, out)
+                    return
+                except urllib.error.HTTPError as e:
+                    detail = ""
+                    try:
+                        detail = e.read().decode("utf-8", "replace")[:240]
+                    except Exception:  # noqa: BLE001
+                        detail = str(e)
+                    last_err = f"HTTP {e.code}: {detail}"
+                    if e.code == 503 and try_i == 0:
+                        time.sleep(8)
+                        continue
+                    if e.code in (404, 410):
+                        break  # try fallback endpoint
+                    if e.code in (401, 402, 429):
+                        break  # rotate to next HF token if available
+                    raise ProviderError(f"Hugging Face ({model}) lỗi {last_err}") from e
+                except Exception as e:  # noqa: BLE001
+                    last_err = str(e)
+                    break
+            else:
+                continue
+            if "HTTP 401" in last_err or "HTTP 402" in last_err or "HTTP 429" in last_err:
+                break  # skip fallback URL on auth/quota error, rotate token
+    raise ProviderError(f"Hugging Face ({model}) chưa vẽ được ({last_err or 'kiểm tra HF Token và quyền Inference Providers'}).")
 
 
 # --- drivers: voice ----------------------------------------------------------
