@@ -4839,10 +4839,12 @@ def index_v2():
 from . import studio_api as _studio_api   # noqa: E402 - Studio v2 APIs + Chrome Extension bridge
 from . import timeline_api as _timeline_api   # noqa: E402 - the timeline page and its API (/timeline/<video>)
 from . import mcp_api as _mcp_api   # noqa: E402 - MCP Streamable HTTP endpoint (/mcp + /api/mcp/info)
+from . import shorts_api as _shorts_api   # noqa: E402 - the "Tạo Short" page (app/shortmaker.py)
 
 app.include_router(_studio_api.router)
 app.include_router(_timeline_api.router)
 app.include_router(_mcp_api.router)
+app.include_router(_shorts_api.router)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 

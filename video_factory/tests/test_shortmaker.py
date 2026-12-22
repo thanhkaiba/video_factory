@@ -1,0 +1,209 @@
+"""The Short maker (app/shortmaker.py): prompts say a person the same way in every clip, a clip's last frame feeds the next
+one, the joined film is as long as its clips, and nothing is posted that was not joined from what is there now."""
+import json
+import subprocess
+import wave
+
+import pytest
+from PIL import Image
+
+from app import config, shortmaker as M
+
+FF = config.find_tool("ffmpeg")
+
+
+def _clip(**kw):
+    return {"place": "yard", "people": ["Tí"], "continues": False, "first_frame": "Tí left", "beats": [{"until": 3, "what": "walks"}, {"until": 9, "what": "stops"}],
+            "camera": "still", "sound": "cicadas.", "speaker": "", "line": "", "line_at": 0, "narration": "Trưa hè năm ấy.", "about": "Tí đi", **kw}
+
+
+def _script(clips, **kw):
+    return {"title": "Trốn ngủ trưa", "hook": "Bà dậy kìa", "description": "Chuyện nhỏ.", "tags": ["tuổi thơ"], "style": "warm drawing.",
+            "people": [{"name": "Tí", "look": "a boy of 8, blue shirt"}, {"name": "Bà", "look": "an old woman, brown blouse"}],
+            "places": [{"name": "yard", "look": "a brick yard at noon"}, {"name": "river", "look": "a green river"}], "clips": clips, **kw}
+
+
+@pytest.fixture
+def ch(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DATA", tmp_path)
+    monkeypatch.setattr(M.db, "get_channel", lambda cid: {"id": cid, "name": "K", "config": {"language": "vi", "niche": "chuyện xưa"}})
+    monkeypatch.setattr(M.cast, "load", lambda cid: [])
+    M._busy.clear()
+    return 7
+
+
+def _made(cid, clips, talk=False, seconds=10):
+    s = {"id": "20261222-150000", "at": 0, "idea": {"title": "x"}, "count": len(clips), "seconds": seconds, "voice": "talk" if talk else "narrator", "state": "making", "error": ""}
+    return M.save(cid, {**s, **M.tidy(_script(clips), len(clips), seconds, {}, talk)})["id"]
+
+
+def _video(f, color, seconds=2.0, sound=True, size="540x960"):
+    a = ["-f", "lavfi", "-i", f"sine=440:duration={seconds}"] if sound else []
+    subprocess.run([FF, "-y", "-v", "error", "-f", "lavfi", "-i", f"color={color}:s={size}:r=24:d={seconds}", *a, "-pix_fmt", "yuv420p", str(f)], check=True)
+    return f
+
+
+def test_a_script_is_made_sure_of():
+    t = M.tidy(_script([_clip(continues=True), _clip(continues=True, people=["Tí", "Bà", "Ma"]), _clip(continues=True), _clip(continues=True),
+                        _clip(continues=True, place="river"), _clip(place="nowhere", speaker="Tí", line="Chào")]), 6, 10, {"Tí": "the channel's own words"}, False)
+    assert [c["continues"] for c in t["clips"]] == [False, True, True, False, False, False]   # never the first, 3 in a row, never into another place
+    assert t["clips"][1]["people"] == ["Tí", "Bà"] and t["clips"][5]["place"] == "river"
+    assert t["clips"][5]["line"] == "" and t["clips"][0]["beats"][-1]["until"] == 10
+    assert t["people"][0]["look"] == "the channel's own words"
+    with pytest.raises(M.ShortError):
+        M.tidy(_script([_clip()]), 6, 10, {}, False)
+
+
+def test_prompts_say_a_person_the_same_and_name_the_pictures(ch):
+    sid = _made(ch, [_clip(), _clip(continues=True), _clip(place="river")])
+    v = M.view(ch, sid)
+    d = [json.loads(c["json"]) for c in v["clips"]]
+    assert len({json.dumps(x["characters"]) for x in d}) == 1
+    assert [a["file"] for a in v["clips"][0]["attach"]] == ["p1", "s1"]
+    assert [a["file"] for a in v["clips"][1]["attach"]] == ["c1_last", "p1"]
+    assert [a["file"] for a in v["clips"][2]["attach"]] == ["p1", "s2"]
+    assert list(d[0]["action"]) == ["0-3s", "3-10s"] and "nobody speaks" in d[0]["sound"] and "dialogue" not in d[0]
+    assert "blue shirt" in v["clips"][0]["words"] and "white background" in v["people"][0]["prompt"]
+    M.edit(ch, sid, {"people": {"1": "a boy of 8, red shirt"}})
+    assert all("red shirt" in c["json"] for c in M.view(ch, sid)["clips"])
+
+
+def test_a_spoken_line_goes_into_the_prompt_with_its_numbers_as_words(ch):
+    v = M.view(ch, _made(ch, [_clip(speaker="Tí", line="Có 3 con cá", line_at=2)], talk=True))
+    said = json.loads(v["clips"][0]["json"])["dialogue"]
+    assert said["speaker"] == "Tí" and "3" not in said["words"] and v["clips"][0]["line"] == "Có 3 con cá"
+
+
+def test_a_clip_leaves_its_last_frame_and_a_replaced_one_is_told(ch, tmp_path):
+    sid = _made(ch, [_clip(), _clip(continues=True)])
+    two = tmp_path / "two.mp4"
+    subprocess.run([FF, "-y", "-v", "error", "-f", "lavfi", "-i", "color=red:s=90x160:r=24:d=1.5", "-f", "lavfi", "-i", "color=blue:s=90x160:r=24:d=0.2",
+                    "-filter_complex", "[0][1]concat=n=2:v=1:a=0", "-pix_fmt", "yuv420p", str(two)], check=True)
+    M.add_clip(ch, sid, 1, two)
+    r, g, b = Image.open(M.folder(ch, sid) / "c1_last.png").convert("RGB").getpixel((40, 80))
+    assert b > 200 and r < 60
+    v = M.add_clip(ch, sid, 2, _video(tmp_path / "b.mp4", "green"))
+    assert v["clips"][1]["attach"][0]["ready"] and not v["clips"][1]["stale"]
+    v = M.add_clip(ch, sid, 1, _video(tmp_path / "c.mp4", "white"))
+    assert v["clips"][1]["stale"] and list((M.folder(ch, sid) / "_old").glob("c1_*.mp4"))
+    bad = tmp_path / "x.mp4"
+    bad.write_bytes(b"no video")
+    with pytest.raises(M.ShortError):
+        M.add_clip(ch, sid, 1, bad)
+
+
+def _say(seconds):
+    def synth(items, cfg, tick=None):
+        for _, f in items:
+            with wave.open(str(f), "wb") as w:
+                w.setnchannels(1), w.setsampwidth(2), w.setframerate(48000)
+                w.writeframes(b"\x10\x20" * int(48000 * seconds))
+    return synth
+
+
+def test_the_film_is_joined_and_only_that_film_is_posted(ch, tmp_path, monkeypatch):
+    from app import outro
+    from app.pipeline import tts
+    from app.proc import media_duration
+
+    monkeypatch.setattr(outro, "append", lambda *a: False)
+    monkeypatch.setattr(tts, "ensure_engine", lambda *a, **k: None)
+    calls = []
+    monkeypatch.setattr(tts, "synthesize", lambda items, cfg, tick=None: (calls.append(len(items)), _say(3.0)(items, cfg)))
+    sid = _made(ch, [_clip(), _clip(continues=True, narration=""), _clip(place="river", narration="")])
+    with pytest.raises(M.ShortError):
+        M.start_make(ch, sid)
+    M.add_clip(ch, sid, 1, _video(tmp_path / "a.mp4", "red"))
+    M.add_clip(ch, sid, 2, _video(tmp_path / "b.mp4", "green", sound=False, size="960x540"))
+    M.add_clip(ch, sid, 3, _video(tmp_path / "c.mp4", "blue"))
+    f = M.make(ch, sid)
+    assert abs(media_duration(f) - (3.5 + 1.95 + 2.0)) < 0.15   # the first clip waits for its line
+    assert M.make(ch, sid) and calls == [1]                      # the same line is not read twice
+    v = M.view(ch, sid)
+    assert v["state"] == "ready" and not v["old_film"]
+    M.edit(ch, sid, {"clips": {"1": {"narration": "Lời khác."}}})
+    assert M.view(ch, sid)["old_film"]
+    with pytest.raises(M.ShortError, match="Ghép lại"):
+        M.start_publish(ch, sid, ["youtube"])
+
+
+def test_each_place_is_posted_once(ch, monkeypatch):
+    from app.pipeline import facebook, youtube
+
+    sid = _made(ch, [_clip()])
+    M._change(ch, sid, state="ready", hot_tags=["tuoitho"])
+    (M.folder(ch, sid) / "short.mp4").write_bytes(b"x")
+    ups = []
+    monkeypatch.setattr(youtube, "upload", lambda cid, f, title, desc, tags, cfg, *a, **k: ups.append((title, desc, cfg["privacy"])) or "abc")
+
+    def no(*a, **k):
+        raise RuntimeError("held")
+
+    monkeypatch.setattr(facebook, "upload_reel", no)
+    s = M.publish(ch, sid, ["youtube", "facebook"])
+    assert s["yt"]["id"] == "abc" and "Facebook: held" in s["error"] and ups[0][0].endswith("#shorts") and "#tuoitho" in ups[0][1] and ups[0][2] == "public"
+    M.publish(ch, sid, ["youtube"])
+    assert len(ups) == 1
+
+
+def test_shorts_far_beyond_their_channel_come_first():
+    class Yt:
+        def __init__(self, got=None): self.got = got
+        def list(self, **k): return self
+        def execute(self): return self.got
+        def search(self): return Yt({"items": [{"id": {"videoId": x}} for x in "abc"]})
+        def videos(self):
+            row = lambda i, c, n, d: {"id": i, "snippet": {"title": i, "channelId": c}, "statistics": {"viewCount": str(n)}, "contentDetails": {"duration": d}}
+            return Yt({"items": [row("a", "big", 900000, "PT30S"), row("b", "small", 200000, "PT50S"), row("c", "small", 500000, "PT9M")]})
+        def channels(self): return Yt({"items": [{"id": "big", "statistics": {"subscriberCount": "1000000"}}, {"id": "small", "statistics": {"subscriberCount": "2000"}}]})
+
+    got = M.took_off(7, ["x"], "vi", yt=Yt())
+    assert [x["title"] for x in got] == ["b", "a"] and got[0]["times"] == 100
+
+
+def test_ideas_come_without_youtube_and_say_so(ch, monkeypatch):
+    from app import llm
+
+    def no(*a, **k):
+        raise RuntimeError("chưa kết nối")
+
+    monkeypatch.setattr(M, "took_off", no)
+    monkeypatch.setattr(M.seo, "typed", lambda *a, **k: {"tuổi thơ": ["tuổi thơ dữ dội"]})
+    monkeypatch.setattr(llm, "ask", lambda system, prompt, schema, **k: {"phrases": ["tuổi thơ"]} if schema is M.PHRASES else
+                        {"ideas": [{"title": "Ý", "hook": "h", "story": "s", "twist": "t", "why": "w", "source": "https://made.up"}]})
+    d = M.find(ch, "trốn ngủ trưa")
+    assert d["ideas"][0]["source"] is None and "chưa kết nối" in d["notes"][0] and M.ideas_of(ch)["ideas"]
+
+
+def test_the_api_keeps_to_its_own_files(ch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app import shorts_api
+
+    app = FastAPI()
+    app.include_router(shorts_api.router)
+    c, sid = TestClient(app), _made(ch, [_clip()])
+    base = f"/api/channels/{ch}/shorts"
+    assert c.get(base).json()["shorts"][0]["id"] == sid
+    assert c.get(f"{base}/{sid}/file/short.json").status_code == 404 and c.get(f"{base}/..%2f..%2fx/file/p1.png").status_code in (400, 404)
+    assert c.post(f"{base}/{sid}/picture/p1", files={"file": ("a.png", b"zz")}).status_code == 400
+    assert c.post(f"{base}/{sid}/make").status_code == 400
+    assert c.post(f"{base}/{sid}/remove").json()["ok"] and not c.get(base).json()["shorts"]
+
+
+def test_the_line_is_read_where_the_channel_reads_and_never_on_a_rented_machine(ch, tmp_path, monkeypatch):
+    from app import peerjob
+    from app.pipeline import tts
+
+    seen = []
+    monkeypatch.setattr(tts, "ensure_engine", lambda *a, **k: None)
+    monkeypatch.setattr(tts, "synthesize", lambda items, cfg, tick=None: (seen.append((peerjob.target(), config.rented())), _say(1)(items, cfg)))
+    s = {"clips": [{"narration": "Một câu."}]}
+    try:
+        for k, where in enumerate(({"voice": "peer"}, {"voice": "rent"}, {})):
+            (tmp_path / str(k)).mkdir()
+            M._read(s, {"language": "vi", "factory": "rent", "where": where, "where_peer": {"voice": "BOX"}}, tmp_path / str(k))
+    finally:
+        config.use_channel(None)
+    assert seen == [("BOX", False), (None, False), (None, False)]
