@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import json
 import os
+
+os.environ.setdefault("VF_MAY_RENT", "1")   # (a stand-in provider: these tests rent on purpose)
 import socket
 import sys
 import tempfile
