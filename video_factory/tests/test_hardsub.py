@@ -291,3 +291,10 @@ def test_a_spreadsheet_is_still_not_the_subtitles():
     sheet = [_s(k * 10.0, k * 10.0 + 0.6, f"销售额 {k}00 华东") for k in range(8)]
     heard = [_s(k * 6.0, k * 6.0 + 5, "我们先把几十个文件拖进来") for k in range(14)]
     assert vietsub.prefer_speech(sheet, heard)   # (#77)
+
+
+def test_a_season_is_not_packaged_as_an_episode(monkeypatch):
+    seen = []
+    monkeypatch.setattr(vietsub.llm, "ask", lambda system, *a, **k: seen.append(system) or {})
+    vietsub.write_meta(["a"], {"title": "山君·第一季"}, {"name": "x", "config": {"language": "vi", "sub_lang": "vi"}})
+    assert "SEASON is not an episode" in seen[0] and "{name}" not in seen[0]
