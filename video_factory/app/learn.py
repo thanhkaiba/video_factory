@@ -334,6 +334,12 @@ def _for_scene(rule: dict, prompt: str) -> str:
     if re.search(r"\b(without|missing|lacking|no)\b", avoid, re.I):
         return instead
     bad, have = _words(avoid) - _ALWAYS, _words(prompt)
+    # a thing drawn the wrong size or shape ("oversized gas flow controller"): its `instead` describes that very thing, so
+    # it is said only where the scene has it. JP #144 (2026-12-22): a street with blank sign "panels" was given the small
+    # steel block with a pipe at each end, and the check rejected it three times for the box the rule had put there
+    wrong = re.match(r"(over-?sized|huge|giant|tiny|undersized|distorted|misshapen|deformed)\b", avoid, re.I)
+    if wrong and not (bad - _words(wrong.group(0))) & have:
+        return ""
     keep = []
     for part in [p.strip() for p in instead.split(",") if p.strip()]:
         named_bad = (_words(part) - _ALWAYS) & bad

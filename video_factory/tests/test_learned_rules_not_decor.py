@@ -19,3 +19,12 @@ def test_the_check_and_the_learner_are_told_furnishing_is_no_fault():
 
     src = inspect.getsource(script)
     assert "they forbid no furniture" in src and "ordinary furnishing of a lived-in place (a wall clock" in src
+
+
+def test_a_rule_about_one_things_size_stays_with_that_thing():
+    """JP #144 (2026-12-22): a street with sign panels got the gas flow controller's steel block in its foreground."""
+    rule = {"avoid": "oversized multi-piped gas flow controller", "instead": "small palm-sized separate stainless block, one short pipe fitting each end",
+            "where": ["flow", "controller", "gas", "panel", "box"]}
+    sb = {"learned": [rule]}
+    assert learn.fixes(sb, "Five office workers walk along a city pavement, shop fronts glowing with plain blank light panels") == ""
+    assert "stainless block" in learn.fixes(sb, "An engineer holds a gas flow part over an open box on the bench")
