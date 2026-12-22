@@ -1216,7 +1216,7 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
     if not seg_file.exists() and cfg.get("hardsub_cover"):
         # subtitles already in the picture: read them (exact words and times), and cover them with the translation
         log("Tìm phụ đề có sẵn trên hình (đọc chữ OCR)...")
-        found = vietsub.read_hardsub(src, proj, progress(0.25, 0.45))
+        found, lines_ = vietsub.read_hardsub(src, proj, progress(0.25, 0.45)), None
         if found and vietsub.doubt_hardsub(found["segments"], dur):
             log(f"Chữ trên hình chỉ hiện {vietsub._span(found['segments']):.0f}/{dur:.0f} giây; nghe thêm lời nói để so...")
             heard = vietsub.transcribe(src, cfg.get("source_lang") or "", proj, progress(0.45, 0.55))
@@ -1224,9 +1224,14 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
                 log(f"Lời nói dài hơn hẳn ({vietsub._span(heard['segments']):.0f} giây): chữ trên hình không phải phụ đề, dùng lời nói.")
                 seg_file.write_text(json.dumps(heard, ensure_ascii=False), encoding="utf-8")
                 found = None
+            elif vietsub.agree(found["segments"], heard.get("segments") or []) >= 0.5:   # the film's own subtitles, with lines left out
+                read = found["segments"]
+                lines_ = vietsub.with_heard(read, heard.get("segments") or [])
+                if len(lines_) > len(read):
+                    log(f"Thêm {len(lines_) - len(read)} câu chỉ nghe được, trên hình không có chữ.")
         if found:
             cover_file.write_text(json.dumps(found, ensure_ascii=False), encoding="utf-8")
-            seg_file.write_text(json.dumps({"language": cfg.get("source_lang") or "", "segments": found["segments"], "from": "ocr"}, ensure_ascii=False), encoding="utf-8")
+            seg_file.write_text(json.dumps({"language": cfg.get("source_lang") or "", "segments": lines_ or found["segments"], "from": "ocr"}, ensure_ascii=False), encoding="utf-8")
             log(f"Đọc được {len(found['segments'])} câu phụ đề trên hình; phụ đề dịch sẽ che đúng chỗ đó."
                 + (f" Bỏ qua chữ đứng yên: {', '.join(m['t'] for m in found['marks'])[:120]}." if found.get("marks") else ""))
         elif not seg_file.exists():

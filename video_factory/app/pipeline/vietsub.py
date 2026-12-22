@@ -877,8 +877,41 @@ def doubt_hardsub(segments: list[dict], dur: float) -> bool:
 
 
 def prefer_speech(ocr: list[dict], speech: list[dict]) -> bool:
-    """Speech heard for far longer than the text on screen: the text was not the subtitles - use the speech."""
-    return _span(speech) > 2 * _span(ocr)
+    """Speech heard for far longer than the text on screen, and saying something else: the text was not the subtitles -
+    use the speech. Text that says what is heard at that moment IS the subtitles, however little of the film is talked
+    through (#130, 2026-12-22: an episode with 25 lines; the hearing held one word for 74 s and so looked longer, and the
+    translation went over the Chinese lines, late and wrong)."""
+    return _span(speech) > 2 * _span(ocr) and agree(ocr, speech) < 0.5
+
+
+def _alike(a: str, b: str) -> bool:
+    from difflib import SequenceMatcher
+
+    a, b = "".join(_INK.findall(a)), "".join(_INK.findall(b))
+    if not a or not b:
+        return False
+    return SequenceMatcher(None, a, b, autojunk=False).find_longest_match(0, len(a), 0, len(b)).size >= max(2, 0.4 * min(len(a), len(b)))
+
+
+def agree(ocr: list[dict], speech: list[dict]) -> float:
+    """The share of the picture's lines that are heard at the same moment (2 s either way)."""
+    said = [any(s["start"] - 2 <= o["end"] and o["start"] <= s["end"] + 2 and _alike(o["text"], s["text"]) for s in speech) for o in ocr]
+    return sum(said) / len(said) if said else 0.0
+
+
+def with_heard(ocr: list[dict], speech: list[dict]) -> list[dict]:
+    """The picture's lines plus the ones only heard, where the picture shows none: spoken at a speaker's pace (a word
+    held for a minute is the recogniser lost in music), and not a line the picture shows a moment before or after."""
+    more = []
+    for s in speech:
+        n, secs = len(_INK.findall(s["text"])), float(s["end"]) - float(s["start"])
+        if n < 2 or secs <= 0 or not 1.5 <= n / secs <= 16 or secs > 12:
+            continue
+        if any(s["start"] < o["end"] + 0.1 and o["start"] < s["end"] + 0.1 for o in ocr) \
+                or any(abs(o["start"] - s["start"]) < 4 and _alike(o["text"], s["text"]) for o in ocr):
+            continue
+        more.append({"start": s["start"], "end": s["end"], "text": s["text"]})
+    return sorted([*ocr, *more], key=lambda s: s["start"])
 
 
 def read_hardsub(video: Path, work: Path, tick=lambda n: None) -> dict | None:

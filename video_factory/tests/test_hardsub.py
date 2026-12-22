@@ -273,3 +273,21 @@ def test_ordinary_lines_are_no_mark():
     lines = [(k * 3.0, k * 3.0 + 2, f"{'甲乙丙丁戊己庚辛壬癸'[k % 10] * 3}{'子丑寅卯辰巳午未申酉戌亥'[k % 12] * 2}") for k in range(40)]
     assert [m["t"] for m in vietsub.standing_marks(_frames(lines))] == ["爆爆和笨笨"]
     assert vietsub.standing_marks(_frames(lines, watermark=False)) == []
+
+
+def _s(a, b, t):
+    return {"start": a, "end": b, "text": t}
+
+
+def test_a_film_with_little_talk_keeps_its_own_subtitles():
+    ocr = [_s(10.0, 10.8, "开门红"), _s(18.3, 20.1, "走前面还有好东西"), _s(66.0, 67.9, "这畜生祸害了那么多庄稼")]
+    heard = [_s(9.9, 10.6, "开门红"), _s(19.0, 20.2, "前面还有好东西"), _s(20.2, 41.8, "云哥"), _s(59.5, 60.6, "这东西可不好惹"),
+             _s(66.1, 67.6, "这出身祸害了那么多庄家"), _s(73.9, 148.1, "你带一头猪")]
+    assert vietsub._span(heard) > 2 * vietsub._span(ocr) and not vietsub.prefer_speech(ocr, heard)   # (#130)
+    assert [s["text"] for s in vietsub.with_heard(ocr, heard)] == ["开门红", "走前面还有好东西", "这东西可不好惹", "这畜生祸害了那么多庄稼"]
+
+
+def test_a_spreadsheet_is_still_not_the_subtitles():
+    sheet = [_s(k * 10.0, k * 10.0 + 0.6, f"销售额 {k}00 华东") for k in range(8)]
+    heard = [_s(k * 6.0, k * 6.0 + 5, "我们先把几十个文件拖进来") for k in range(14)]
+    assert vietsub.prefer_speech(sheet, heard)   # (#77)
