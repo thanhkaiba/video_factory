@@ -476,15 +476,27 @@ def _graphic_key(graphic: dict) -> str:
     """What a map or chart still is drawn from: its spec and the code that draws stills (motion.still_rev)."""
     import hashlib
 
-    from .pipeline import motion
+    from .pipeline import motion, papermap
 
-    return hashlib.sha256((json.dumps(graphic, sort_keys=True, ensure_ascii=False) + motion.still_rev()).encode()).hexdigest()[:16]
+    look = papermap.rev() if graphic.get("look") == "paper" else ""
+    return hashlib.sha256((json.dumps(graphic, sort_keys=True, ensure_ascii=False) + motion.still_rev() + look).encode()).hexdigest()[:16]
+
+
+def _map_look(vid: int, scenes: list[dict]) -> bool:
+    """The video's maps and charts told which look they wear (the channel's `map_look`). True for paper."""
+    from .pipeline import papermap
+
+    cfg = (db.get_channel((db.get_video(vid) or {}).get("channel_id")) or {}).get("config") or {}
+    paper = cfg.get("map_look") == "paper"
+    papermap.mark(scenes, paper, cfg.get("language") or "vi")
+    return paper
 
 
 def stale_graphics(vid: int, scenes: list[dict], log) -> list[int]:
     """The map and chart stills drawn by older code or from an older spec, set aside so they are drawn again (#133,
     2026-12-20: the map framing was fixed, but the stills drawn the day before went into the new video unchanged).
     A still with no key yet (drawn before keys existed) takes the current key: nothing is redrawn for it."""
+    _map_look(vid, scenes)
     out = []
     for i, sc in enumerate(scenes):
         if not sc.get("graphic"):
@@ -513,6 +525,7 @@ def graphics_here(vid: int, scenes: list[dict], idx: list[int], w: int, h: int, 
     rest one by one. A failure leaves the scene without its picture (it is said, never raised: the GPU's part goes on)."""
     from .pipeline import motion
 
+    _map_look(vid, scenes)
     try:
         maps = [i for i in idx if scenes[i]["graphic"].get("kind") == "map_route_full"]
         if maps:
@@ -5317,6 +5330,13 @@ def _run_pipeline(vid: int) -> None:
         rcfg = {**cfg, "music_db": float(vmeta["music_db"] if vmeta.get("music_db") is not None else (cfg.get("music_db") or 0))}
         from . import brand
         rcfg["watermark"] = str(brand.for_video(ch) or "")   # the channel's badge in a corner (empty: none)
+        if _map_look(vid, timeline):   # the paper look: its chapter cards and its drawn pictures belong to the sheet too
+            from .pipeline import papermap
+
+            for tl in timeline:
+                for card in tl.get("cards") or []:
+                    card.setdefault("vars", {})["look"] = "paper"
+            papermap.print_pictures(timeline, proj / "print")
         if graphics_on(cfg):   # one map that grows: the camera flies from each map to the next (geomap.py)
             from .pipeline import geomap
 

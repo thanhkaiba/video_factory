@@ -247,6 +247,7 @@ CHANNEL_DEFAULTS = {
     "crime_graphics": False,  # true crime: the investigation board each chapter, documents, timelines, phones, statements (casegfx.py)
     "story_graphics": False,  # an explainer's documents, dates and two-source cards among its maps and charts (casegfx.py)
     "explainer_graphics": False,  # full-frame map routes, bar charts, supply-chain flows and split comparisons (motion.py; zero Flow credits)
+    "map_look": "",  # how its maps, charts and chapter cards look: "" (dark) | "paper" (one printed map, ink and one colour: papermap.py)
     "edit_rhythm": True,  # long videos: the edit planned from the story (camera by tension, a second angle at the peaks, facts and journeys on screen)
     "ai_note_comment": False,  # once a video is public, the channel posts one comment saying how it was made (AI pictures from historical sources)
     "motion_strength": "normal",  # subtle | normal | strong

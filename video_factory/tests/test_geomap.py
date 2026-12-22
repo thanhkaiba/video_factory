@@ -171,3 +171,30 @@ def test_the_paper_look_dresses_only_the_maps_that_ask_for_it():
     assert "stage paper" not in a and papermap.CSS not in a and 'class="globe"' in a
     assert "stage paper" in b and "図 01" in b and '<svg class="globe">' not in b
     assert 'id="seap0"' in b and "url(#seap1)" in b   # (each map its own patterns: those of a hidden card draw nothing)
+
+
+def test_paper_is_put_on_every_graphic_of_the_channel_and_taken_off_again(tmp_path, monkeypatch):
+    from PIL import Image
+
+    from app import jobs
+    from app.pipeline import motion, papermap
+
+    cfg = {"language": "ja", "map_look": "paper"}
+    monkeypatch.setattr(jobs.db, "get_video", lambda v: {"channel_id": 1})
+    monkeypatch.setattr(jobs.db, "get_channel", lambda c: {"config": cfg})
+    scenes = [{"graphic": {"kind": "donut", "title": "割合", "items": [{"label": "A", "value": 40, "display": "40%", "highlight": True}, {"label": "B", "value": 60, "display": "60%"}]}},
+              {}, {"graphic": {"kind": "stat_big", "title": "数", "items": [{"label": "x", "display": "18か所"}]}}]
+    dark = jobs._graphic_key(scenes[0]["graphic"])
+    assert jobs._map_look(9, scenes) and [s["graphic"]["fig"] for s in scenes if s.get("graphic")] == ["図 01", "図 02"]
+    assert jobs._graphic_key(scenes[0]["graphic"]) != dark
+    html, _ = motion._page("donut", 1280, 720, [scenes[0]["graphic"]], hold=True)
+    body = html[html.index("<body>"):]
+    assert "図 01" in body and "#e63946" not in body and "tl.progress(1)" in body and papermap.CHART_CSS in html
+    cfg["map_look"] = ""
+    assert not jobs._map_look(9, scenes) and "look" not in scenes[0]["graphic"]
+    plain, _ = motion._page("donut", 1280, 720, [scenes[0]["graphic"]])
+    assert "#e63946" in plain and "VFBook" not in plain and "held" not in plain
+    src = tmp_path / "001.png"
+    Image.new("RGB", (32, 18), (20, 90, 200)).save(src)
+    tl = [{"image": src}, {"image": src, "graphic": {"kind": "donut"}}]
+    assert papermap.print_pictures(tl, tmp_path / "print") == 1 and tl[0]["image"].parent.name == "print" and tl[1]["image"] == src

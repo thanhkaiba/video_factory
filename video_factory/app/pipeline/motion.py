@@ -74,7 +74,7 @@ def code_rev() -> str:
         import marshal
 
         h = hashlib.sha256()
-        for f in ("motion.py", "geomap.py", "casegfx.py", "explgfx.py"):
+        for f in ("motion.py", "geomap.py", "casegfx.py", "explgfx.py", "papermap.py"):
             try:
                 h.update((Path(__file__).with_name(f)).read_bytes())
                 continue
@@ -905,16 +905,22 @@ FULL_KINDS = FULL_KINDS + _expl.KINDS
 CASE_STAMP = _case.FILE_STAMP
 
 
-def _page(kind: str, fw: int, fh: int, cards: list[dict]) -> tuple[str, tuple[int, int, int, int]]:
+def _page(kind: str, fw: int, fh: int, cards: list[dict], hold: bool = False) -> tuple[str, tuple[int, int, int, int]]:
     """One composition: every card of this kind, one after the other, in a transparent box of the frame. Returns the
-    HTML and where the box goes in the video frame (x, y, w, h)."""
+    HTML and where the box goes in the video frame (x, y, w, h). `hold`: only the last moment of one card, three frames
+    long (a still costs seconds instead of the whole animation)."""
+    paper = any(c.get("look") == "paper" for c in cards)
+    from . import papermap
+
     bx, by, bw, bh = BOX[kind]
     x, y, w, h = int(round(bx * fw / 2)) * 2, int(round(by * fh / 2)) * 2, _even(bw * fw), _even(bh * fh)
     u = min(fw, fh) / 1080
     secs = FRAMES[kind] / FPS
     total = secs * len(cards)
-    clips = "\n".join(f'<div id="c{k}" class="clip" data-start="{k * secs:.4f}" data-duration="{secs:.4f}" data-track-index="1" '
-                      f'data-layout-allow-overflow data-layout-allow-overlap>{_markup(kind, k, v)}</div>' for k, v in enumerate(cards))
+    shown = 3 / FPS if hold else total
+    draw = (lambda k, v: papermap.headed(papermap.recolour(_markup(kind, k, v)), str(v.get("fig") or ""))) if paper else (lambda k, v: _markup(kind, k, v))
+    clips = "\n".join(f'<div id="c{k}" class="clip" data-start="{k * secs:.4f}" data-duration="{min(secs, shown):.4f}" data-track-index="1" '
+                      f'data-layout-allow-overflow data-layout-allow-overlap>{draw(k, v)}</div>' for k, v in enumerate(cards))
     html = f"""<!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width={w}, height={h}">
 <script src="assets/gsap.min.js"></script>
@@ -925,9 +931,10 @@ html, body {{ margin: 0; background: transparent; }}
 #root {{ position: relative; width: {w}px; height: {h}px; overflow: hidden; background: transparent; --u: {u:.4f}px; font-family: VFBody, sans-serif; color: #fff; }}
 .clip {{ position: absolute; inset: 0; }}
 {CSS[kind]}
+{papermap.CHART_CSS if paper else ""}
 </style></head>
 <body>
-<div id="root" data-composition-id="{kind}" data-start="0" data-duration="{total:.4f}" data-width="{w}" data-height="{h}" data-fps="{FPS}">
+<div id="root" data-composition-id="{kind}" data-start="0" data-duration="{shown:.4f}" data-width="{w}" data-height="{h}" data-fps="{FPS}">
 {clips}
 </div>
 <script>
@@ -936,17 +943,18 @@ const tl = gsap.timeline({{ paused: true }});
 for (let k = 0; k < {len(cards)}; k++) {{
   const box = document.getElementById("c" + k), t = k * {secs:.4f};
   const q = (sel) => box.querySelectorAll(sel);
-  {TWEENS[kind]}
+  {papermap.recolour(TWEENS[kind]) if paper else TWEENS[kind]}
 }}
 tl.set({{}}, {{}}, {total:.4f});
-window.__timelines["{kind}"] = tl;
+{"tl.progress(1); const held = gsap.timeline({ paused: true }); held.set({}, {}, " + f"{shown:.4f}" + ");" if hold else ""}
+window.__timelines["{kind}"] = {"held" if hold else "tl"};
 </script>
 </body></html>"""
     return html, (x, y, w, h)
 
 
 # ---------------------------------------------------------------- rendering
-def _project(work: Path, kind: str, lang: str) -> Path:
+def _project(work: Path, kind: str, lang: str, paper: bool = False) -> Path:
     from . import fonts
 
     p = work / kind
@@ -959,6 +967,10 @@ def _project(work: Path, kind: str, lang: str) -> Path:
         if src and Path(src).exists():
             shutil.copyfile(src, p / "assets" / "fonts" / name)
     _case.copy_textures(kind, p / "assets")
+    if paper:
+        from . import papermap
+
+        papermap.dress(p, 1280, 720, lang)
     return p
 
 
@@ -1037,7 +1049,7 @@ def make(jobs: list[dict], work: Path, width: int, height: int, lang: str, log=p
             except OSError:
                 pass
             if not frames:
-                proj = _project(work, kind, lang)
+                proj = _project(work, kind, lang, any(c.get("look") == "paper" for c in cards))
                 for k, j in enumerate(mine):
                     if j.get("tile"):
                         shutil.copyfile(j["tile"], proj / "assets" / f"tile_{k}.png")
@@ -1167,6 +1179,8 @@ def render_still_preview(spec: dict, out_png: Path, width: int = 1280, height: i
         return None
     if kind in _case.KINDS + _expl.KINDS:   # (no Pillow drawing of these: the last frame of the animation itself)
         return _case_still(kind, v, out_png, width, height, lang, log)
+    if v.get("look") == "paper" and _case_still(kind, v, out_png, width, height, lang, log):   # (Pillow knows only the dark look)
+        return out_png
     u = min(width, height) / 1080.0
     out_png.parent.mkdir(parents=True, exist_ok=True)
     if kind == "map_route_full":
@@ -1463,10 +1477,11 @@ def _case_still(kind: str, v: dict, out_png: Path, width: int, height: int, lang
 
     work = out_png.parent / f"_case_{out_png.stem}"
     try:
-        html, _ = _page(kind, width, height, [v])
-        proj = _project(work, kind, lang)
+        paper = v.get("look") == "paper"
+        html, _ = _page(kind, width, height, [v], hold=paper)
+        proj = _project(work, kind, lang, paper)
         (proj / "index.html").write_text(html, encoding="utf-8")
-        fdir = _run(proj, FRAMES[kind], log)
+        fdir = _run(proj, 3 if paper else FRAMES[kind], log)
         last = max(fdir.glob("frame_*.png"), default=None) if fdir else None
         if not last:
             return None
@@ -1515,7 +1530,9 @@ def render_full_scene(spec: dict, work: Path, width: int, height: int, fps: int,
             card = {**v, **({"tile": "assets/tile_0.png"} if tile_path else {})}
             html, _ = _page(kind, width, height, [card])
             if room:   # the puppet host stands at the right (puppet.py): the graphic on its board keeps clear of him
-                html = html.replace("</style>", HOST_ROOM + "\n</style>", 1)
+                from . import papermap
+
+                html = html.replace("</style>", HOST_ROOM + (papermap.ROOM if card.get("look") == "paper" else "") + "\n</style>", 1)
                 js = (BOARD_JS.replace("{x}", str(round(width * 0.025))).replace("{y}", str(round(height * 0.04)))
                       .replace("{s}", str(BOARD)).replace("{dy}", str(round(height * 0.08))))
                 html = html.replace("tl.set({}, {},", js + "\ntl.set({}, {},", 1)
@@ -1529,7 +1546,7 @@ def render_full_scene(spec: dict, work: Path, width: int, height: int, fps: int,
             except OSError:
                 pass
             if not fdir:
-                proj = _project(work, kind, lang)
+                proj = _project(work, kind, lang, card.get("look") == "paper")
                 if tile_path and tile_path.exists():
                     shutil.copyfile(tile_path, proj / "assets" / "tile_0.png")
                 (proj / "index.html").write_text(html, encoding="utf-8")

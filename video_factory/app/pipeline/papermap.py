@@ -59,7 +59,7 @@ CSS = f"""
 .paper .note {{ background: none; box-shadow: none; padding: 0; display: flex; gap: calc(var(--u) * 3); font-size: calc(var(--u) * 58); filter: drop-shadow(0 calc(var(--u) * 5) calc(var(--u) * 5) rgba(27,26,24,.4)); }}
 .paper .tile {{ display: inline-block; padding: calc(var(--u) * 2) calc(var(--u) * 9); line-height: 1.25; font-family: VFHead, sans-serif; }}
 .paper .tile.b {{ font-family: VFBook, serif; }}
-.paper .grain {{ position: absolute; inset: -4%; background: url(assets/paper.jpg) 50% 50% / cover; mix-blend-mode: multiply; opacity: .5; }}
+.paper .grain {{ position: absolute; inset: -4%; background: url(assets/paper.jpg) 50% 50% / cover; mix-blend-mode: multiply; opacity: .34; }}
 """
 
 
@@ -113,13 +113,189 @@ function paperCircle(box, x, y, r) {
   const L = p.getTotalLength(); p.style.strokeDasharray = L + " " + L; return [p, L];
 }
 function paperHot(box, H) {   // the ground's colour, inked in from below: the clip's rectangle and its ends
-  const r = box.querySelector(".hotclip rect"); let b = {y: 0, height: H, x: 0, width: 0};
+  const r = box.querySelector(".hotclip rect"), W = H * 16 / 9; let b = {y: 0, height: H, x: 0, width: 0};
   try { b = box.querySelector(".hotland").getBBox(); } catch (e) {}
+  // a country that fills the frame is only tinted: a wall of colour hid the map it stands on
+  const seen = Math.max(0, Math.min(W, b.x + b.width) - Math.max(0, b.x)) * Math.max(0, Math.min(H, b.y + b.height) - Math.max(0, b.y));
+  if (seen > 0.42 * W * H) box.querySelector(".hotland").style.fillOpacity = 0.42;
   const y0 = Math.max(-H, b.y - 6), y1 = Math.min(2 * H, b.y + b.height + 6);
   r.setAttribute("x", b.x - 10); r.setAttribute("width", b.width + 20); r.setAttribute("y", y0); r.setAttribute("height", y1 - y0);
   return [r, y0, y1];
 }
 """
+
+
+# ---------------------------------------------------------------------------------- the charts, cards and pictures
+_NOTE = (f"background: {NOTE} url(assets/paper.jpg) 20% 30% / 180%; color: {INK}; "
+         "box-shadow: 0 calc(var(--u) * 6) calc(var(--u) * 14) rgba(27,26,24,.34);")
+_HATCH = (f"repeating-linear-gradient(-58deg, rgba(27,26,24,.62) 0, rgba(27,26,24,.62) calc(var(--u) * 2.2), {NOTE} calc(var(--u) * 2.2), {NOTE} calc(var(--u) * 11))")
+_DOTS = f"radial-gradient(circle, rgba(27,26,24,.36) 24%, transparent 27%) 0 0 / calc(var(--u) * 8) calc(var(--u) * 8), {SPOT}"
+_MARKER = "linear-gradient(transparent 58%, rgba(238,176,31,.88) 58%, rgba(238,176,31,.88) 92%, transparent 92%)"
+
+CHART_CSS = f"""
+@font-face {{ font-family: VFBook; src: url(assets/fonts/book.ttf); }}
+@font-face {{ font-family: VFHand; src: url(assets/fonts/hand.ttf); }}
+#root {{ color: {INK}; }}
+/* the sheet: squared paper */
+.stage, .tlbg, .cdesk, .cdesk.tex, .xcam {{ background: linear-gradient(rgba(27,26,24,.085) 1px, transparent 1px) 0 0 / 100% calc(var(--u) * 54), linear-gradient(90deg, rgba(27,26,24,.085) 1px, transparent 1px) 0 0 / calc(var(--u) * 54) 100%,
+  {PAPER} url(assets/paper.jpg) 50% 50% / cover; filter: none; }}
+/* the title on its note, a number on a yellow strip */
+.dhdr, .chdr, .fhdr, .thdr, .shdr, .xh {{ left: 3.6%; right: auto; top: 4.2%; max-width: 72%; text-align: left; border: none; {_NOTE}
+  padding: calc(var(--u) * 32) calc(var(--u) * 44) calc(var(--u) * 24) calc(var(--u) * 34); transform: rotate(-.6deg); z-index: 5; }}
+.dtitle, .ctitle, .ftitle, .ttl, .xt, .shdr .stitle {{ font-family: VFBook, serif; font-weight: 700; font-size: calc(var(--u) * 54); line-height: 1.22; color: {INK}; text-shadow: none; }}
+.dsub, .csub, .fsub, .xs {{ display: table; font-family: VFHand, VFBody, sans-serif; font-weight: 700; font-size: calc(var(--u) * 35); color: {INK}; background: {_MARKER}; text-shadow: none; margin-top: calc(var(--u) * 8); }}
+.drule, .crule, .xshade, .cshade {{ display: none; }}
+.fig {{ position: absolute; left: 0; top: calc(var(--u) * -6); background: {SPOT}; color: {INK}; font-size: calc(var(--u) * 21); font-weight: 700; padding: calc(var(--u) * 3) calc(var(--u) * 12); letter-spacing: .12em; }}
+.msrc, .xsrc {{ background: {NOTE}; color: rgba(27,26,24,.82); padding: calc(var(--u) * 5) calc(var(--u) * 14); border-radius: 0; left: 3.6%; }}
+/* one big figure, cut out digit by digit */
+.sbnum {{ color: {INK}; text-shadow: none; gap: calc(var(--u) * 8); filter: drop-shadow(0 calc(var(--u) * 8) calc(var(--u) * 8) rgba(27,26,24,.36)); }}
+.sbnum .dg, .sbnum .ch {{ padding: 0 .07em; margin: 0 .025em; background: {INK}; color: {NOTE}; transform: rotate(-2deg); }}
+.sbnum .odo > :nth-child(3n+2) {{ background: {SPOT}; color: {INK}; transform: rotate(1.6deg) translateY(-2%); }}
+.sbnum .odo > :nth-child(3n) {{ background: {NOTE}; color: {INK}; font-family: VFBook, serif; transform: rotate(-.8deg) translateY(2%); }}
+.sbnum .aff {{ color: {INK}; background: none !important; transform: none !important; }}
+.sbline {{ background: {SPOT}; height: calc(var(--u) * 14); transform-origin: 0 50%; border-radius: calc(var(--u) * 7); }}
+.sblabel {{ font-family: VFBook, serif; color: {INK}; }}
+/* before and after */
+.bacard, .bacard.after {{ border: none; border-radius: 0; {_NOTE} transform: rotate(-.8deg); }}
+.bacard.after {{ background: {SPOT}; }}
+.balbl {{ color: {INK}; }} .baval, .bacard.after .baval {{ color: {INK}; font-family: VFBook, serif; }}
+.strike {{ background: {INK}; }} .baarr {{ color: {INK}; }}
+.babadge {{ background: {INK}; color: {SPOT}; border-radius: 0; box-shadow: none; }}
+/* the ring */
+.dnbox svg {{ filter: drop-shadow(0 calc(var(--u) * 5) calc(var(--u) * 6) rgba(27,26,24,.3)); }}
+.dnval {{ color: {INK}; font-family: VFBook, serif; }} .dnlbl, .dnrow, .dnrow b {{ color: {INK}; }}
+.dnrow i {{ border: calc(var(--u) * 2.5) solid {INK}; border-radius: 0; }}
+/* so many in ten */
+.ug i {{ background: {NOTE}; border: calc(var(--u) * 3) solid {INK}; border-radius: 0; }}
+.ug i::after, .ug i::before {{ background: rgba(27,26,24,.55); }}
+.ugval {{ color: {INK}; font-family: VFBook, serif; }} .uglbl {{ color: {INK}; }}
+/* the line */
+.lcline {{ stroke: {INK}; stroke-width: 5; }} .lcarea {{ fill: {SPOT}; opacity: .55; }} .lcaxis {{ background: {INK}; }}
+.lcdot {{ background: {NOTE}; border-color: {INK}; }} .lcdot.hot {{ background: {SPOT}; }}
+.lcx {{ color: {INK}; }}
+.lcv {{ background: {NOTE}; color: {INK}; border: calc(var(--u) * 3) solid {INK}; border-radius: 0; }} .lcv.hot {{ background: {INK}; color: {SPOT}; border-color: {INK}; }}
+/* the bars: hatched, the one that matters inked in the colour */
+.clbl {{ color: {INK}; }} .ctrack {{ background: none; border-radius: 0; border-bottom: calc(var(--u) * 2) dashed rgba(27,26,24,.45); overflow: visible; height: calc(var(--u) * 54); }}
+.cfill {{ box-sizing: border-box; border: calc(var(--u) * 3.4) solid {INK}; border-radius: 0; background: {_HATCH}; }}
+.cfill.hot {{ background: {_DOTS}; box-shadow: none; }}
+.cval {{ color: {INK}; font-family: VFBook, serif; }} .cval.hot {{ color: {INK}; background: {_MARKER}; }}
+/* two sides */
+.scard, .scard.warn {{ border: none; border-radius: 0; {_NOTE} transform: rotate(-.7deg); }}
+.scard.warn {{ background: {SPOT}; transform: rotate(.7deg); }}
+.shead, .scard.warn .shead {{ color: {INK}; }} .smet, .scard.warn .smet {{ color: {INK}; font-family: VFBook, serif; }}
+.spt, .scard.warn .spt {{ color: {INK}; border-left-color: {INK}; }}
+.sdiv, .sv2 .sdiv {{ background: {INK}; opacity: .5; }}
+.sv1 .sbg.l {{ background: {_HATCH}; opacity: .22; }} .sv1 .sbg.r {{ background: {SPOT}; opacity: .5; }}
+.sv1 .scard, .sv1 .scard.warn {{ {_NOTE} }}
+.sv1 .svs {{ background: {INK}; color: {SPOT}; box-shadow: none; }}
+/* the chain */
+.fnode, .fnode.hot {{ border: none; border-radius: 0; {_NOTE} }} .fnode.hot {{ background: {SPOT}; }}
+.fnum, .fnode.hot .fnum {{ color: {INK}; font-family: VFHand, sans-serif; }} .fstage, .fdet {{ color: {INK}; }} .fmet {{ color: {INK}; font-family: VFBook, serif; }} .farr {{ color: {INK}; }}
+/* the years */
+.axis {{ background: rgba(27,26,24,.3); }} .fill {{ background: {INK}; }}
+.dot {{ background: {NOTE}; border-color: {INK}; }} .ev.now .dot {{ background: {SPOT}; border-color: {INK}; box-shadow: none; }}
+.dt, .ev.now .dt {{ color: {INK}; font-family: VFBook, serif; }} .ev.now .dt {{ display: inline-block; background: {_MARKER}; }} .tt, .ev.now .tt {{ color: {INK}; }}
+.cnum, .clab {{ color: {INK}; }}
+/* the ground cut open */
+.wave {{ stroke: rgba(27,26,24,.6); }} .st {{ stroke: rgba(27,26,24,.13); }} .edge {{ stroke: {INK}; }}
+.rg {{ stroke: rgba(238,176,31,.55); }} .rc {{ stroke: {INK}; }} .rc.pipe, .rc.well {{ stroke: #77736a; }} .rf {{ stroke: {SPOT}; }}
+.bh {{ fill: rgba(238,176,31,.5); }} .bc {{ fill: {INK}; stroke: {NOTE}; }}
+.ld, .ld.hot {{ stroke: {INK}; }} .pt {{ fill: {NOTE}; stroke: {INK}; }} .pt.hot {{ fill: {SPOT}; stroke: {INK}; }}
+.lb {{ background: {SPOT}; color: {INK}; border: calc(var(--u) * 3) solid {NOTE}; border-radius: 0; box-shadow: 0 calc(var(--u) * 5) calc(var(--u) * 8) rgba(27,26,24,.35); }} .lb b {{ color: {INK}; }}
+.lb.hot {{ background: {INK}; border-color: {NOTE}; }} .lb.hot span, .lb.hot b {{ color: {SPOT}; }}
+/* the papers */
+.pp {{ box-shadow: 0 calc(var(--u) * 12) calc(var(--u) * 26) rgba(27,26,24,.4); }} .tape {{ background: rgba(238,176,31,.8); }}
+.pp .who {{ font-family: VFBook, serif; }} .who i {{ color: {INK}; background: {_MARKER}; }} .rng path {{ stroke: {INK}; }}
+/* the chapters */
+.wr {{ background: {INK}; }} .wy {{ background: {SPOT}; }} .wtxt {{ color: {INK}; }} .wnum {{ -webkit-text-stroke-color: {INK}; }} .wtitle {{ font-family: VFBook, serif; }}
+.sh-t, .sh-b {{ background: {PAPER} url(assets/paper.jpg) 50% 50% / cover; }} .sline {{ background: {INK}; }}
+.slabel {{ color: {INK}; }} .sline ~ .stitle {{ color: {INK}; font-family: VFBook, serif; }}
+.ag {{ background: {PAPER} url(assets/paper.jpg) 50% 50% / cover; border-right-color: {INK}; }} .aghead {{ color: {INK}; }}
+.agi {{ color: rgba(27,26,24,.5); }} .agi b {{ background: rgba(27,26,24,.2); color: {INK}; border-radius: 0; }} .agi.done b {{ background: {INK}; color: {NOTE}; }}
+.agi.now {{ color: {INK}; }} .agi.now b {{ background: {SPOT}; color: {INK}; }}
+/* words over a picture */
+.hook span {{ background: {NOTE}; color: {INK}; border-radius: 0; -webkit-text-stroke: 0; text-shadow: none; }} .hook span.hot {{ background: {SPOT}; color: {INK}; }}
+.fbar, .tag .bar {{ background: {INK}; }} .fbox, .plate {{ background: {NOTE}; }} .ftxt, .plate .who {{ color: {INK}; }} .ftxt b {{ color: {INK}; background: {_MARKER}; }} .plate .line {{ background: {SPOT}; }}
+"""
+# the puppet host's side of the frame: the chart is a sheet pinned to a grey board
+ROOM = f"""
+#root {{ background: #b9b1a0 url(assets/paper.jpg) 50% 50% / cover !important; background-blend-mode: multiply !important; }}
+#root::before, #root::after {{ background: {INK} !important; }}
+.clip {{ border-radius: 0 !important; box-shadow: 0 0 0 calc(var(--u) * 5) {INK}, 0 calc(var(--u) * 26) calc(var(--u) * 50) rgba(27,26,24,.5) !important; }}"""
+
+# colours written into the drawings themselves (motion.py, explgfx.py) -> this look's
+_SWAP = {"opacity: 0.42": "opacity: 0.74", "#e63946": SPOT, "#4fd1c5": "#2b2a27", "#2b6cb0": "#7d786d", "#a0aec0": "#b5ae9e", "#805ad5": "#d8d1c0", "rgba(255,255,255,.1)": "rgba(27,26,24,.14)", "#ffd23f": INK,
+         "#0b1830": "#efeadd", "#29507c": "#e9e4d6", "#7fa3bd": "#e3ddcd", "#2f86ad": "#d5d0c1", "#124a73": "#c4beae", "#071f3c": "#aca695",
+         "#b79f78": "#f2ecdc", "#86694a": "#e2dac5", "#4a382b": "#cdc4ad", "#241b17": "#b3aa93",
+         "#c9d1da": NOTE, "#98a3b0": INK, "#33465e": INK, "#55657a": SPOT, "#2f5a48": "#3b3a36"}
+
+
+def rev() -> str:
+    """What this look is drawn with: a still in it is drawn again when it changes."""
+    import hashlib
+
+    return hashlib.sha256((CSS + SCRIPT + CHART_CSS + ROOM + repr(sorted(_SWAP.items()))).encode()).hexdigest()[:12]
+
+
+def recolour(html: str) -> str:
+    import re
+
+    return re.sub("|".join(re.escape(k) for k in _SWAP), lambda m: _SWAP[m[0]], html)
+
+
+def headed(card: str, fig: str) -> str:
+    """A card's markup with its number on the title's note."""
+    import html
+    import re
+
+    return re.sub(r'(<div class="(?:dhdr|chdr|fhdr|thdr|shdr|xh)">)', lambda m: f'{m[1]}<div class="fig">{html.escape(fig)}</div>', card, count=1) if fig else card
+
+
+FIG = {"ja": "図 {:02d}", "zh": "图 {:02d}", "ko": "그림 {:02d}", "de": "ABB. {:02d}", "pl": "RYS. {:02d}", "vi": "HÌNH {:02d}"}
+
+
+def mark(scenes: list[dict], on: bool, lang: str) -> int:
+    """Every map and chart of a video told to wear this look, numbered in the order they come (or told to take it off).
+    Asked again wherever they are drawn: a graphic planned anew has lost it. Returns how many wear it."""
+    n = 0
+    for sc in scenes:
+        g = sc.get("graphic")
+        if not isinstance(g, dict):
+            continue
+        if on:
+            n += 1
+            g.update(look="paper", fig=FIG.get(lang, "FIG. {:02d}").format(n))
+        else:
+            g.pop("look", None)
+            g.pop("fig", None)
+    return n
+
+
+def printed(src: Path, folder: Path) -> Path:
+    """A picture as an old newspaper would print it: ink on this paper, so a drawn scene belongs to the same sheet as
+    the maps. Kept beside the video (made again when the picture changes)."""
+    from PIL import Image, ImageOps
+
+    src = Path(src)
+    out = Path(folder) / f"{src.stem}.jpg"
+    if out.exists() and out.stat().st_mtime >= src.stat().st_mtime:
+        return out
+    out.parent.mkdir(parents=True, exist_ok=True)
+    g = ImageOps.autocontrast(Image.open(src).convert("L"), cutoff=1)
+    ImageOps.colorize(g, INK, NOTE, mid="#8d877a").save(out, quality=94)
+    return out
+
+
+def print_pictures(timeline: list[dict], folder: Path) -> int:
+    n = 0
+    for tl in timeline:
+        if tl.get("graphic") or tl.get("clip"):
+            continue
+        for k in ("image", "image_b"):
+            if tl.get(k) and Path(tl[k]).exists():
+                tl[k] = str(printed(Path(tl[k]), folder)) if isinstance(tl[k], str) else printed(Path(tl[k]), folder)
+                n += 1
+    return n
 
 
 def texture(w: int, h: int, out: Path) -> None:
