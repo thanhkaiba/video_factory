@@ -75,3 +75,6 @@
   .sm-clip > div:last-child { width: 100%; }
   .sm-row { flex-wrap: wrap; }
 }
+
+.sm-guide { display: block; max-width: min(420px, 100%); border-radius: var(--r-sm); border: 1px solid var(--border); margin: 8px 0; }
+#sm-flow { flex: 1; min-width: 220px; }

@@ -25,12 +25,17 @@ def _do(fn, *a):
 @router.get("")
 def listing(cid: int):
     _do(M._channel, cid)
-    return {"ideas": M.ideas_of(cid), "shorts": M.all_of(cid), "kinds": shortkinds.listing()}
+    return {"ideas": M.ideas_of(cid), "shorts": M.all_of(cid), "kinds": shortkinds.listing(), "flow": M.flow_link(cid)}
 
 
 @router.post("/ideas")
 def ideas(cid: int, body: dict):
     return _do(M.start_find, cid, str(body.get("wish") or ""), str(body.get("kind") or ""), body.get("product"))
+
+
+@router.post("/flow")
+def flow(cid: int, body: dict):
+    return {"flow": _do(M.set_flow_link, cid, str(body.get("url") or ""))}
 
 
 @router.post("")

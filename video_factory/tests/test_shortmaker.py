@@ -60,7 +60,7 @@ def test_prompts_say_a_person_the_same_and_name_the_pictures(ch):
     d = [json.loads(c["json"]) for c in v["clips"]]
     assert len({json.dumps(x["characters"]) for x in d}) == 1
     assert [a["file"] for a in v["clips"][0]["attach"]] == ["p1", "s1"]
-    assert [a["file"] for a in v["clips"][1]["attach"]] == ["c1_last", "p1"]
+    assert [a["file"] for a in v["clips"][1]["attach"]] == ["c1_last"]
     assert [a["file"] for a in v["clips"][2]["attach"]] == ["p1", "s2"]
     assert list(d[0]["action"]) == ["0-3s", "3-10s"] and "nobody speaks" in d[0]["sound"] and "dialogue" not in d[0]
     assert "blue shirt" in v["clips"][0]["words"] and "white background" in v["people"][0]["prompt"]
@@ -351,3 +351,11 @@ def test_a_picture_left_in_flow_is_not_missing(ch):
     assert not M.edit(ch, sid, {"onflow": {"s1": False}})["places"][0]["onflow"]
     with pytest.raises(M.ShortError):
         M.edit(ch, sid, {"onflow": {"s9": True}})
+
+
+def test_the_flow_button_opens_the_owners_project(ch):
+    p = "https://flow.google.com/project/da5c1536-fbd0-4718-af09-fcdc9eb84b44"
+    assert M.flow_link(ch) == M.FLOW and M.set_flow_link(ch, p + "?x=1") == p and M.flow_link(ch) == p
+    with pytest.raises(M.ShortError):
+        M.set_flow_link(ch, "https://example.com/project/1")
+    assert M.set_flow_link(ch, "") == M.FLOW

@@ -178,6 +178,24 @@ def took_off(cid: int, phrases: list[str], lang: str, days: int = 30, yt=None) -
     return sorted(out, key=lambda x: -x["times"])[:20]
 
 
+FLOW = "https://flow.google.com/"
+
+
+def flow_link(cid: int) -> str:
+    """The owner's Flow project for this channel's Shorts: Flow gives its tabs no address of their own, a project has one."""
+    f = _root(cid) / "flow.json"
+    return json.loads(f.read_text(encoding="utf-8")).get("url") or FLOW if f.exists() else FLOW
+
+
+def set_flow_link(cid: int, url: str) -> str:
+    _channel(cid)
+    url = str(url or "").strip().split("?")[0]
+    if url and not re.fullmatch(r"https://flow\.google\.com/(?:project/[0-9a-f-]{36}/?)?", url):
+        raise ShortError("Link phải là trang dự án Flow, dạng https://flow.google.com/project/...")
+    _write(_root(cid) / "flow.json", {"url": url})
+    return flow_link(cid)
+
+
 def ideas_of(cid: int) -> dict:
     f = _root(cid) / "ideas.json"
     d = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {"at": 0, "ideas": [], "notes": [], "error": ""}
@@ -410,14 +428,13 @@ def asset_name(s: dict, file: str) -> str:
 def _attach(s: dict, k: int) -> list[dict]:
     """The pictures the owner puts into Flow with clip k (1-based), in order: [{file, name, say (Vietnamese), en}]."""
     c, out = s["clips"][k - 1], []
-    if c["continues"]:
-        out.append({"file": f"c{k - 1}_last", "say": f"Khung hình cuối đoạn {k - 1} (đặt làm ảnh đầu)", "en": "the first frame: start exactly from this picture"})
+    if c["continues"]:   # Flow's "Frames": one picture in its Start box, and no others beside it - the people and the place are in it
+        return [{"file": f"c{k - 1}_last", "say": f"Khung hình cuối đoạn {k - 1}", "en": "the first frame: start exactly from this picture", "name": asset_name(s, f"c{k - 1}_last")}]
     out += [{"file": f"p{i}", "say": p["name"], "en": f"{p['name']}: keep this face, hair and clothes"}
             for i, p in enumerate(s["people"], 1) if p["name"] in c["people"]]
     if c.get("product"):
         out.append({"file": "g1", "say": f"Sản phẩm: {(s.get('product') or {}).get('name', '')}", "en": "the product: keep its exact shape, colours, size and label"})
-    if not c["continues"]:
-        out += [{"file": f"s{i}", "say": f"Bối cảnh: {p['name']}", "en": "the place"} for i, p in enumerate(s["places"], 1) if p["name"] == c["place"]]
+    out += [{"file": f"s{i}", "say": f"Bối cảnh: {p['name']}", "en": "the place"} for i, p in enumerate(s["places"], 1) if p["name"] == c["place"]]
     return [{**a, "name": asset_name(s, a["file"])} for a in out]
 
 

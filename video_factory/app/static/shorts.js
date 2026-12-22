@@ -14,6 +14,10 @@ const smHere = (ch) => route.page === "channel" && route.sub === "shorts" && cur
 const smKindOf = (key) => SM.kinds.find((k) => k.key === key) || SM.kinds[0] || { key: "story", label: "Kể chuyện", note: "", voice: "narrator", count: 6 };
 const smPics = (s) => [...(s.people || []), ...(s.places || [])];
 const smLack = (s) => smPics(s).filter((x) => !x.have && !x.onflow).length;   // (one that is in the Flow project is not missing)
+// Flow's own page: its tabs have no address of their own, so the project is opened and the settings are shown as they must stand
+const smFlow = (label = "Mở Flow") => `<a class="btn primary fit" href="${esc(SM.flow || "https://flow.google.com/")}" target="vf_flow" rel="noopener">${label} ↗</a>`;
+const smFlowLink = () => `<details class="sm-opts"><summary>${/project\//.test(SM.flow || "") ? "Nút Mở Flow đang mở dự án của bạn, đổi dự án khác" : "Cho nút Mở Flow vào thẳng dự án của bạn"}</summary><div class="sm-line">
+  <label class="sr-only" for="sm-flow">Link dự án Flow</label><input id="sm-flow" type="url" value="${esc(/project\//.test(SM.flow || "") ? SM.flow : "")}" placeholder="https://flow.google.com/project/…"><button type="button" class="btn small fit" data-sm="flow">Lưu</button></div></details>`;
 const smErr = (t) => (t ? `<p class="sm-err" role="alert">Lỗi: ${esc(t)}</p>` : "");
 
 function renderShorts(el, ch) {
@@ -25,7 +29,7 @@ function renderShorts(el, ch) {
 async function smLoad(ch) {
   const d = await api(`/api/channels/${ch.id}/shorts`);
   if (SM.cid !== ch.id) return;
-  Object.assign(SM, { kinds: d.kinds, ideas: d.ideas, shorts: d.shorts });
+  Object.assign(SM, { kinds: d.kinds, ideas: d.ideas, shorts: d.shorts, flow: d.flow });
 }
 
 const smShort = () => SM.shorts.find((s) => s.id === SM.sid);
@@ -196,6 +200,7 @@ function smPictures(ch, s, left) {
           ${x.have ? `<button type="button" class="btn small fit" data-copy="${slot}">Copy prompt</button>` : ""}</details></div></article>`;
   };
   return `<p class="sm-do"><b>Việc của bạn:</b> ${left ? `tạo ${left} ảnh còn thiếu. Copy prompt, tạo ảnh trên Flow, rồi bấm "Đã tạo xong trên Flow". Ảnh cứ để trong Flow, không phải tải về.` : "đã đủ ảnh, sang bước tạo video."}</p>
+    ${left ? `<div class="sm-line">${smFlow("Mở Flow để tạo ảnh")}<span class="muted">Trong Flow: nút cạnh công tắc ngôi sao phải là <b>Image</b>, khung <b>9:16</b>. Tạo ảnh không tốn credit.</span></div>${smFlowLink()}` : ""}
     <div class="sm-pics">${s.people.map((x, k) => pic("p", x, k)).join("")}${s.places.map((x, k) => pic("s", x, k)).join("")}</div>
     <div class="sm-foot"><button type="button" class="btn ${left ? "" : "primary"} fit" data-go="4">${left ? "Để sau, sang bước video" : "Tiếp: tạo video"} →</button></div>`;
 }
@@ -209,17 +214,22 @@ function smClips(ch, s) {
       <div><h4>Đoạn ${n}${c.continues ? ` <span class="badge">nối tiếp đoạn ${n - 1}</span>` : ""}</h4><p>${esc(c.about)}</p>
         ${c.stale ? `<p class="sm-err" role="alert">Đoạn ${n - 1} đã được thay sau khi làm đoạn này: xem lại chỗ nối.</p>` : ""}
         <ol class="sm-how">
-          <li><b>Gắn ảnh vào ô nhập của Flow, đúng thứ tự này.</b> Bấm nút + ở góc trái ô (hoặc gõ @) rồi chọn ảnh. Ảnh nào chưa có trong Flow thì bấm vào hình dưới đây để tải về rồi kéo thả lên, chỉ cần làm một lần. Chỉ dán chữ thì Flow không có ảnh nào.
+          <li><b>Mở Flow và đặt đúng chế độ.</b> <div class="sm-line">${smFlow()}</div>
+            <p>Tắt công tắc ngôi sao (Agent). Bấm nút ngay cạnh nó, chọn <b>Video → ${c.continues ? "Frames" : "Ingredients"} → 9:16 → 720p → ${s.seconds} giây → x1</b>, đúng như hình:</p>
+            <img class="sm-guide" src="/static/art/flow/${c.continues ? "frames" : "ingredients"}.png" alt="Bảng chọn của Flow: Video, ${c.continues ? "Frames" : "Ingredients"}, 9:16, 720p, x1">
+            <p class="muted">Nút phải hiện chữ <b>Video</b>. Nếu hiện Nano Banana là đang ở phần làm ảnh. Xem số credit ở cuối bảng trước khi gửi: 10 giây 720p là 30 credit, 360p để làm nháp là 10 credit (giá ngày 22/12/2026).</p></li>
+          <li>${c.continues ? `<b>Đặt khung hình cuối đoạn ${n - 1} vào ô Start.</b> Ô End để trống. Không cần gắn thêm ảnh nào, người và bối cảnh đã có trong khung hình đó.` : "<b>Gắn ảnh vào ô nhập, đúng thứ tự này.</b> Bấm nút + ở góc trái ô (hoặc gõ @) rồi chọn ảnh. Ảnh nào chưa có trong Flow thì bấm vào hình dưới đây để tải về rồi kéo thả lên, chỉ cần làm một lần."}
             <div class="sm-refs">${c.attach.map((a, i) => (a.ready ? `<a href="${smFile(ch, s, a.file + ".png", s.at || 0, 1)}" title="Tải ảnh này"><img src="${smFile(ch, s, a.file + ".png", c.have + i + (s.clips[n - 2]?.have || 0))}" alt="">${i + 1}. ${esc(a.say)}${a.name ? `<br><small>${esc(a.name)}.png</small>` : ""}</a>` : `<span class="muted"><i class="sm-empty">${a.onflow || /_last$/.test(a.file) ? "Trong Flow" : ""}</i>${i + 1}. ${esc(a.say)}${a.onflow || /_last$/.test(a.file) ? "" : "<br>(chưa có)"}</span>`)).join("") || '<span class="muted">Đoạn này không cần ảnh.</span>'}</div>
             ${c.attach.filter((a) => a.ready).length > 1 ? `<button type="button" class="btn small fit" data-sm="pics">Tải cả ${c.attach.filter((a) => a.ready).length} ảnh</button>` : ""}
             ${need.length ? `<p class="muted">${need.some((a) => /_last$/.test(a.file)) ? `Khung hình cuối đoạn ${n - 1}: lấy ngay trong Flow từ video đoạn ${n - 1}, hoặc thả video đó vào app để app cắt cho.` : "Quay lại bước Ảnh để thêm ảnh còn thiếu."}</p>` : ""}</li>
-          <li><b>Copy prompt, dán vào cùng ô đó.</b> Trong Flow chọn Video, khung dọc 9:16, ${s.seconds} giây, và tắt chế độ Agent (công tắc ngôi sao cạnh nút gửi) để Flow làm đúng prompt:
+          <li><b>Copy prompt, dán vào cùng ô đó, rồi gửi.</b>
             <div class="sm-line"><button type="button" class="btn primary fit" data-copy="j${n}">Copy prompt (JSON)</button><button type="button" class="btn fit" data-copy="w${n}">Copy dạng câu</button></div></li>
           <li><b>Đưa video đã tạo vào đây:</b><div class="sm-line">${smDrop(`c${n}`, c.have ? "Thay video" : "Chọn video", "video/*", c.have ? "" : "primary")}${left > 1 ? `<label class="btn fit">Thả nhiều video một lần<input type="file" accept="video/*" multiple class="sr-only" data-many></label>` : ""}</div>
             ${left > 1 ? '<p class="muted">Nhiều video thì app xếp theo thứ tự bạn tải về, vào các đoạn còn trống. Xem lại từng đoạn cho đúng.</p>' : ""}</li></ol>
         ${s.voice === "none" ? '<p class="muted">Đoạn này không có lời đọc, chỉ tiếng động.</p>' : s.voice === "talk" ? (c.speaker ? `<label>${esc(c.speaker)} nói <textarea rows="2" data-clip="${n}" data-f="line">${esc(c.line)}</textarea></label><label>Phụ đề hiện từ giây <input type="number" min="0" max="${s.seconds}" step="0.1" value="${c.line_at}" data-clip="${n}" data-f="line_at" class="sm-num"></label>` : '<p class="muted">Đoạn này không có lời.</p>')
           : `<label>Lời kể app sẽ đọc (sửa được) <textarea rows="2" data-clip="${n}" data-f="narration">${esc(c.narration)}</textarea></label>`}
         <details><summary>Xem prompt</summary><pre>${esc(c.json)}</pre></details></div></article>
+    ${smFlowLink()}
     <div class="sm-foot">${n > 1 ? `<button type="button" class="btn fit" data-clip-tab="${n - 1}">← Đoạn ${n - 1}</button>` : ""}
       ${n < s.clips.length ? `<button type="button" class="btn ${c.have ? "primary" : ""} fit" data-clip-tab="${n + 1}">Đoạn ${n + 1} →</button>` : `<button type="button" class="btn ${left ? "" : "primary"} fit" data-go="5">Tiếp: ghép và đăng →</button>`}</div>`;
 }
@@ -242,6 +252,7 @@ function smFilm(ch, s, left, dis) {
 
 // ---------------------------------------------------------------- what the buttons do
 function smCommon(el, ch) {
+  $("[data-sm=flow]", el)?.addEventListener("click", () => act(async () => { SM.flow = (await api(`/api/channels/${ch.id}/shorts/flow`, "POST", { url: $("#sm-flow").value.trim() })).flow; smDraw(ch); toast("Đã lưu, nút Mở Flow vào thẳng dự án này."); }));
   $("[data-sm=list]", el)?.addEventListener("click", () => act(async () => { await SM.keep?.(); smOpen(ch, "list"); }));
   el.querySelectorAll("[data-go]").forEach((b) => { b.onclick = () => act(async () => { await SM.keep?.(); smOpen(ch, SM.view, { step: +b.dataset.go }); }); });
   if (SM.view !== "one") SM.keep = null;
