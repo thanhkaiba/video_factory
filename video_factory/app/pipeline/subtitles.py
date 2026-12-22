@@ -213,6 +213,27 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     out.write_text(head + "\n".join(lines) + "\n", encoding="utf-8")
 
 
+def _wide(text: str) -> float:
+    """A line's width in letters of its size (a Japanese or Chinese one is a whole letter wide, a Latin one about half)."""
+    return sum(1.0 if ord(c) > 0x2E80 else 0.56 for c in str(text or ""))
+
+
+def rows_of(parts: list[str], fit: float) -> list[int]:
+    """Where a line too wide for the frame is broken: the indexes of the parts that start a new row, the rows about even.
+    Only for a script written without spaces: libass breaks a line at spaces alone, and a Japanese one ran off both sides
+    of the Short (JP #144, 2026-12-22)."""
+    total = sum(_wide(p) for p in parts)
+    if total <= fit or len(parts) < 2 or any(" " in p for p in parts):
+        return []
+    n = math.ceil(total / fit)
+    cuts, acc = [], 0.0
+    for i, p in enumerate(parts):
+        if i and len(cuts) < n - 1 and acc + _wide(p) / 2 > total / n * (len(cuts) + 1):
+            cuts.append(i)
+        acc += _wide(p)
+    return cuts
+
+
 def write_teaser_ass(events, t0: float, length: float, out: Path, lang: str, family: str, accent: str = "#FFE600", bottom: int = 470,
                      size: int = 74, left: int = 70, right: int = 70, title: dict | None = None, cta: dict | None = None) -> int:
     """Everything written on a vertical Short (1080 x 1920) cut from a long video at t0, as one subtitle file:
@@ -233,7 +254,20 @@ def write_teaser_ass(events, t0: float, length: float, out: Path, lang: str, fam
         extra_styles += (f"Style: Title,{title.get('family') or family},{ts},&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,1,0,1,"
                          f"{max(5, ts // 13)},3,2,40,40,0,1\n")
         hot, done, rows = str(title.get("hot") or "").strip(), False, []
-        for ln in title["lines"]:
+        heads = []
+        for ln in title["lines"]:   # a headline without spaces, broken by us: after its key word when that comes first
+            ln, fit = str(ln), 1000 / ts
+            at = ln.casefold().find(hot.casefold()) if hot else -1
+            cut = at + len(hot) if at == 0 else at if at > 0 else 0
+            while cut and cut < len(ln) and ln[cut] in "？！?!、。」』":
+                cut += 1
+            if _wide(ln) > fit and " " not in ln and 0 < cut < len(ln) and max(_wide(ln[:cut]), _wide(ln[cut:])) <= fit:
+                heads += [ln[:cut], ln[cut:]]
+                continue
+            parts = tokens(ln, lang)
+            edges = [0, *rows_of(parts, fit), len(parts)]
+            heads += ["".join(parts[a:b]) for a, b in zip(edges, edges[1:])] if len(edges) > 2 else [ln]
+        for ln in heads:
             ln = esc(ln)
             if hot and not done and hot.casefold() in ln.casefold():   # the key word once, in the accent colour
                 i = ln.casefold().index(hot.casefold())
@@ -271,8 +305,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         text = text.replace("{", "(").replace("}", ")")
         parts = tokens(text, lang)
         total = sum(max(1, len(p.strip())) for p in parts) or 1
-        k = "".join(f"{{\\kf{max(1, round((b - a) * 100 * max(1, len(p.strip())) / total))}}}{p}" for p in parts).rstrip()
-        lines.append(f"Dialogue: 0,{_ts(a)},{_ts(b)},Cap,,0,0,0,,{{\\fscx90\\fscy90\\t(0,80,\\fscx100\\fscy100)}}{k}")
+        cuts, brk = rows_of(parts, (1080 - left - right) / size), "\\N"
+        k = "".join(f"{brk if i in cuts else ''}{{\\kf{max(1, round((b - a) * 100 * max(1, len(p.strip())) / total))}}}{p}" for i, p in enumerate(parts)).rstrip()
+        low = max(1, bottom - round(0.62 * size * len(cuts))) if cuts else 0   # (two rows hang a little lower, off the picture above)
+        lines.append(f"Dialogue: 0,{_ts(a)},{_ts(b)},Cap,,0,0,{low},,{{\\fscx90\\fscy90\\t(0,80,\\fscx100\\fscy100)}}{k}")
     out.write_text(head + "\n".join(extra + lines) + "\n", encoding="utf-8")
     return len(lines)
 
