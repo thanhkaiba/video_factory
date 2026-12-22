@@ -70,3 +70,46 @@ def test_no_vignette_darkens_the_host():
 def test_he_reacts_to_what_the_graphic_shows():
     assert puppet.pose_for("輸入総量は1,159万キロリットル。", 3, True, {"kind": "stat_big"}) == "surprise"
     assert puppet.pose_for("二つの出典。", 3, True, {"kind": "split_compare"}) == "think"
+
+
+def _tl(*rows):
+    return [{"start": s, "narration": n, **({"graphic": {"kind": "stat_big"}} if g else {}), "cards": c} for s, n, g, c in rows]
+
+
+def test_he_asks_the_question_and_says_goodbye():
+    tl = _tl((0, "浜の下を通信が通っています。", 0, []), (12, "壊れたら、何が起きるのでしょうか。メールは届くのか。", 0, []),
+             (25, "なぜでしょうか。", 0, []), (90, "地図です。", 1, []), (700, "コメントで教えてください。", 0, []))
+    assert puppet.host_scenes(tl) == {1: "think", 4: "cheer"}
+
+
+def test_he_never_stands_under_a_title_or_twice_for_one_question():
+    tl = _tl((0, "Why?", 0, [{"kind": "hook"}]), (8, "What breaks?", 1, []), (15, "And then?", 0, []), (99, "Bye.", 0, [{"kind": "chapter_wipe"}]))
+    assert puppet.host_scenes(tl) == {}
+    assert puppet.host_scenes(_tl((0, "A.", 0, []), (70, "Late?", 0, []), (90, "Map.", 1, []))) == {}
+
+
+def test_a_picture_scene_he_leads_is_dressed_and_keyed(tmp_path, monkeypatch):
+    """A real render of two picture scenes: he is laid on the one he leads, with his gesture; the other is untouched."""
+    from app import config
+    from app.pipeline import render
+
+    (tmp_path / "p").mkdir()
+    parts = _set(tmp_path / "p")
+    img = tmp_path / "a.png"
+    Image.new("RGB", (640, 360), (200, 200, 200)).save(img)
+    import subprocess
+    wav = tmp_path / "v.wav"
+    subprocess.run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-f", "lavfi", "-i", "sine=300:d=1", str(wav)], check=True)
+    seen = []
+    real = puppet.dress
+    monkeypatch.setattr(puppet, "dress", lambda *a, **k: seen.append((a[2], a[1].get("puppet_pose"))) or real(*a, **k))
+    scenes = [{"image": img, "audio": wav, "audio_dur": 1.0, "dur": 1.0, "start": float(i), "voice_start": 0.0, "motion": "zoom_in", "narration": "x",
+               **({"puppet": "p@1", "puppet_pose": "cheer"} if i else {})} for i in range(2)]
+    render.assemble(tmp_path, scenes, 640, 360, False, None, log=lambda *_: None, fx={"puppet_files": parts, "transition": "cut"})
+    assert seen == [(1, "cheer")]
+
+    def corner(i):
+        f = tmp_path / f"f{i}.png"
+        subprocess.run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-ss", "0.8", "-i", str(tmp_path / "clips" / f"{i:03d}.mp4"), "-frames:v", "1", str(f)], check=True)
+        return Image.open(f).convert("RGB").getpixel((640 - 60, 360 - 40))
+    assert sum(corner(0)) > 500 and sum(corner(1)) < 250

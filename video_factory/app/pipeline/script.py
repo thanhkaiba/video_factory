@@ -14,6 +14,7 @@ from ..threads import Pool as ThreadPoolExecutor
 import re
 from pathlib import Path
 
+from . import explgfx
 from .. import cast as castlib
 from .. import config, db, figure_style, languages, llm
 
@@ -223,6 +224,15 @@ REAL_PEOPLE_PICTURES = (
     "a made-up face is taken by viewers for the real person. Show the place (the ministry building, the port, the "
     "plant), the object (the document, an empty podium with its microphones, the tanker), or hands without a face. "
     "Unnamed ordinary people in a crowd or at work, seen as a crowd, are fine.")
+# a channel with a drawn host (cfg puppet; puppet.host_scenes puts him on these lines). Owner, 2026-12-22: he leads the
+# video, and one working person seen again keeps a map explainer human (JP #144: 34 of 39 scenes had nobody in them)
+HOST_LEADS = (
+    "This channel has a drawn host who asks and answers. In the first 40 seconds one scene is the video's single "
+    "question, put to the viewer as a direct question; the last chapter answers that same question in plain words, "
+    "before the goodbye. Keep the picture scenes human as well: when the topic has people who do the work (a repair "
+    "crew, a driver, a harbour worker), let one such unnamed worker come back in 3 to 5 picture scenes - near the "
+    "start, at the crisis and at the end - always the same clothes, seen from behind or as working hands, the face "
+    "never visible, and never given a name, words or deeds in the narration.")
 # the thumbnail too (RO #139, 2026-12-20: "a face is always the focal point" gave the real killer staring into the camera)
 REAL_PEOPLE_THUMB = (
     "\n\nREAL EVENTS, REAL PEOPLE: this video tells real events. The thumbnail never shows the face of a real person "
@@ -382,6 +392,10 @@ def _system(ch: dict) -> str:
         )
     if cfg.get("content_type") not in STORY_KINDS:
         parts.append(REAL_PEOPLE_PICTURES)
+        if cfg.get("explainer_graphics"):
+            parts.append(EXPLAIN_PLAIN)
+        if cfg.get("puppet") and cfg.get("format") != "short":
+            parts.append(HOST_LEADS)
     if cfg.get("content_type") in STORY_KINDS:
         parts.append(
             "This channel tells FICTIONAL stories; it is not an informational channel. Each video is one self-contained "
@@ -947,7 +961,8 @@ SHOT_HOLD = {"photo": (6.0, 16.0), "map_route_full": (12.0, 24.0), "chart_bar": 
              "flow_chain": (10.0, 22.0), "stat_big": (6.0, 16.0), "before_after": (8.0, 20.0), "donut": (9.0, 22.0),
              "unit_grid": (8.0, 20.0), "line_chart": (10.0, 22.0),
              "case_board": (9.0, 20.0), "case_doc": (8.0, 18.0), "case_timeline": (8.0, 18.0), "case_phone": (8.0, 18.0),
-             "case_testimony": (8.0, 16.0)}
+             "case_testimony": (8.0, 16.0),
+             "cross_section": (9.0, 20.0), "collage": (9.0, 18.0)}
 SHOT_MAX = 30.0
 
 # what a full-screen graphic may say, so its type can be big enough to read on a phone (owner, 2026-12-20: a flow of
@@ -1079,6 +1094,21 @@ def plan_shots(ch: dict, sb: dict, timeline: list[dict], log=print) -> int:
     return joined
 
 
+# owner, 2026-12-22 (JP #144 read seven cable names in one breath): "trình bày và cách diễn đạt thực sự dễ hiểu và thú vị"
+EXPLAIN_PLAIN = (
+    "EXPLAIN IT SO ANYONE ENJOYS IT. The viewer is clever but knows nothing of the subject, hears each line once and is "
+    "free to leave. (a) ONE everyday comparison carries the whole video (a country's cable landings are the front doors of "
+    "a house, a strait is a single till at a busy shop): give it early, name the technical thing once beside it, then go "
+    "on speaking in the comparison's words, and bring it back in the answer. (b) One idea and at most ONE number a "
+    "scene; make the number felt with a comparison anybody can picture that is correct arithmetic (a third of the way "
+    "round the Earth), and leave out every number, model name and code name the story does not need: the graphic can show them. "
+    "Never read out a list of names. (c) Lead with the question or the consequence, then the reason: 'the line was cut, "
+    "yet nothing stopped. Why?' At least every fourth scene opens a small question that the next scene answers. (d) Say "
+    "what it means for the viewer's own day - the phone, the shop, the bill - wherever the brief supports it. (e) Follow "
+    "ONE thing (one cable, one ship, one parcel) from start to end instead of describing all of them. (f) Plain spoken "
+    "sentences, verbs before nouns, no officialese; a source is named in a few words, at its first use and where a claim "
+    "is striking. (g) Plain never means loose: keep every figure's true meaning (a share of WHAT, counted how, as of "
+    "when), compare only things counted the same way, and mark what is only a supposition.")
 # a map and data explainer (the channel's explainer_graphics; the owner, 2026-12-19, after measuring the Japanese
 # economy explainers that win): what its review checks besides the general list
 EXPLAINER_REVIEW = (
@@ -1091,7 +1121,10 @@ EXPLAINER_REVIEW = (
     "does not is medium; (12) mappable: each passage names the places, routes and quantities a map or a chart can show "
     "(ports, straits, pipelines, tonnes, days, prices), so the picture can follow the words - a passage of abstract talk "
     "with nothing to show is medium; (13) the title: specific to this video's finding, not a generic question many "
-    "channels already use (\"why does X never run out\"), and promising nothing the video does not answer.\n\n")
+    "channels already use (\"why does X never run out\"), and promising nothing the video does not answer, with every figure "
+    "in it meaning what it means in the source; (14) easy and enjoyable: a viewer who knows nothing of the subject "
+    "follows it at one hearing - a scene with two or more numbers, a list of names or an unexplained term is medium, and "
+    "so is a video without one everyday comparison running through it.\n\n")
 
 
 def review(ch: dict, sb: dict, topic: str, research_text: str = "", before: list[dict] | None = None) -> dict:
@@ -2677,7 +2710,7 @@ def rhythm_pass(ch: dict, sb: dict, log=print) -> None:
 # the full-screen graphics built in code (motion.py). The data cards (2026-12-21, owner: "cách hiện số liệu, anim hiện
 # biểu đồ, trôi số") all carry their numbers in `items` like chart_bar, so a translation and the checks treat them alike.
 DATA_CARDS = ("stat_big", "before_after", "donut", "unit_grid", "line_chart")
-GRAPHIC_KINDS = ("map_route_full", "chart_bar", "flow_chain", "split_compare") + DATA_CARDS
+GRAPHIC_KINDS = ("map_route_full", "chart_bar", "flow_chain", "split_compare") + DATA_CARDS + explgfx.KINDS
 ITEM_KINDS = ("chart_bar",) + DATA_CARDS
 CHART_KINDS = ("chart_bar", "split_compare", "flow_chain") + DATA_CARDS   # what real_charts may make
 DATA_CARD_TEXT = (
@@ -2713,6 +2746,8 @@ EXPLAINER_SCHEMA = {
                     "source": {"type": "string"},
                     "countries": {"type": "array", "items": {"type": "string"}},
                     "route_note": {"type": "string"},
+                    "traffic": {"type": "string", "enum": ["ships", "signal", "none"]},
+                    **explgfx.SCHEMA,
                     "stops": {
                         "type": "array",
                         "items": {
@@ -2765,7 +2800,7 @@ EXPLAINER_SCHEMA = {
                         "additionalProperties": False,
                     },
                 },
-                "required": ["i", "kind", "title", "subtitle", "source", "stops", "items", "steps", "left", "right", "countries", "route_note"],
+                "required": ["i", "kind", "title", "subtitle", "source", "stops", "items", "steps", "left", "right", "countries", "route_note", "traffic", *explgfx.SCHEMA],
                 "additionalProperties": False,
             },
         }
@@ -2784,6 +2819,8 @@ def _clean_graphic(g: dict) -> dict | None:
     if not title or kind not in GRAPHIC_KINDS:
         return None
     base = {"kind": kind, "title": title, "subtitle": subtitle, "source": source}
+    if kind in explgfx.KINDS:
+        return explgfx.clean(g)
     if kind == "map_route_full":
         stops = []
         for s in (g.get("stops") or [])[:5]:
@@ -2805,6 +2842,8 @@ def _clean_graphic(g: dict) -> dict | None:
         if lit:
             extra["hot_countries"] = lit   # lit up on the map (geomap matches them to the atlas's names)
         note = " ".join(str(g.get("route_note") or g.get("note") or "").split())[:24]
+        if g.get("traffic") in ("signal", "none"):
+            extra["traffic"] = g["traffic"]   # (ships unless said: a cable carries light, a border nothing)
         if _num_in(note):
             extra["note"] = note   # a distance or the days at sea, rolled in on the route
         return {**base, "stops": stops, **extra}
@@ -2916,7 +2955,9 @@ def explainer_pass(ch: dict, sb: dict, research_text: str = "", log=print) -> in
         "- `map_route_full`: shipping lanes, chokepoints, cables, pipelines, trade routes across 2-5 REAL places in order "
         "(real decimal `lat`, `lon`; set `hot=true` on the bottleneck/chokepoint; the camera leans toward it). `countries`: "
         "0-3 countries the line is about, in plain English ('Iran', 'Japan'), lit up on the map. `route_note`: the "
-        "route's distance or time when the narration or brief says it ('約12,000km', '20日'), else ''. Leave `items`/`steps` "
+        "route's distance or time when the narration or brief says it ('約12,000km', '20日'), else ''. `traffic`: what runs "
+        "along the line - ships (a sea route), signal (a data or power cable, a pipeline), none (only the places are the point: "
+        "no line joins them - never a line between places nothing travels between). Leave `items`/`steps` "
         "empty and `left`/`right` empty.\n"
         "- `chart_bar`: 3-6 ranked bars comparing market shares, volumes, costs, distances or capacities mentioned in that scene "
         "(positive numeric `value`, concise `display` string like '90%' or '$14B', `highlight=true` on the key entry). "
@@ -2927,6 +2968,11 @@ def explainer_pass(ch: dict, sb: dict, research_text: str = "", log=print) -> in
         + DATA_CARD_TEXT +
         "Choose the simplest card for the point: one number -> `stat_big`, a change -> `before_after`, a share -> `donut` "
         "or `unit_grid`, a trend over years -> `line_chart`, a ranking of 3-6 -> `chart_bar`.\n"
+        "Two richer pictures, each at most twice in a video, where they fit better than a chain or a comparison "
+        "(leave the other kinds' fields empty):\n" + explgfx.HELP +
+        "ONE MAP THAT GROWS: the camera flies from each map to the next without a cut, and the places already named stay "
+        "on it. So give one place the same name and the same coordinates every time, and let the maps move through the "
+        "story: the wide picture, closer in, then the same region again with what is new on it.\n"
         + GRAPHIC_TEXT +
         f"Rules: write EVERY visible label, title, subtitle and point in natural, crisp {lang_name} (short scannable phrases, never long sentences). "
         "Include a short `source` line (e.g. 'Source: METI / World Bank 2025') whenever the brief gives a source, else ''. "
@@ -2969,10 +3015,11 @@ MAP_PICTURE = re.compile(r"\bmaps?\b", re.I)
 MAPS_SCHEMA = {"type": "object", "properties": {"maps": {"type": "array", "items": {"type": "object", "properties": {
     "i": {"type": "integer"}, "title": {"type": "string"}, "subtitle": {"type": "string"}, "fan": {"type": "boolean"}, "land": {"type": "boolean"},
     "countries": {"type": "array", "items": {"type": "string"}}, "route_note": {"type": "string"},
+    "traffic": {"type": "string", "enum": ["ships", "signal", "none"]},
     "stops": {"type": "array", "items": {"type": "object", "properties": {
         "name": {"type": "string"}, "lat": {"type": "number"}, "lon": {"type": "number"}, "hot": {"type": "boolean"}},
         "required": ["name", "lat", "lon", "hot"], "additionalProperties": False}}},
-    "required": ["i", "title", "subtitle", "fan", "land", "stops", "countries", "route_note"], "additionalProperties": False}}}, "required": ["maps"], "additionalProperties": False}
+    "required": ["i", "title", "subtitle", "fan", "land", "stops", "countries", "route_note", "traffic"], "additionalProperties": False}}}, "required": ["maps"], "additionalProperties": False}
 
 
 def real_maps(ch: dict, sb: dict, log=print, skip=lambda i: False) -> int:
@@ -2990,7 +3037,8 @@ def real_maps(ch: dict, sb: dict, log=print, skip=lambda i: False) -> int:
               "picture shows them (real decimal lat/lon; for one spot such as a strait, its two ends or the two nearest "
               "ports, so the map frames it), `hot=true` on the chokepoint or the place the narration is about. `fan=true` when "
               "the flow splits from one place to several destinations (the stops: the way to that place, then each "
-              "destination), false for one journey from stop to stop. `land=true` for a pipeline, road or rail line drawn "
+              "destination), false for one journey from stop to stop. `traffic`: ships (a sea route), signal (a data or power "
+              "cable, a pipeline), none (places only: no line is drawn between them). `land=true` for a pipeline, road or rail line drawn "
               "straight over land (false: ships, drawn along the real sea lanes). `countries`: 0-3 countries the line is "
               "about, in plain English, lit up on the map. `route_note`: the distance or time the narration gives for the "
               "route ('約12,000km', '20日'), else ''. A short "
@@ -3127,6 +3175,8 @@ def _extract_graphic_texts(g: dict | None) -> list[str]:
         for side_k in ("left", "right"):
             sd = g.get(side_k) or {}
             out += [str(sd.get("heading") or ""), str(sd.get("metric") or "")] + [str(p) for p in sd.get("points") or []]
+    elif kind in explgfx.KINDS:
+        out += explgfx.texts(g)
     return out
 
 
@@ -3161,6 +3211,8 @@ def _apply_graphic_texts(g: dict | None, texts: list[str]) -> dict | None:
             sd["heading"] = next(it) or sd.get("heading", "")
             sd["metric"] = next(it) or sd.get("metric", "")
             sd["points"] = [next(it) or p for p in sd.get("points") or []]
+    elif kind in explgfx.KINDS:
+        explgfx.put_texts(res, it)
     return res
 
 

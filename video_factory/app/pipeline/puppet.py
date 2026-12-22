@@ -48,7 +48,8 @@ def rev(name: str) -> str:
 
 
 REACT = {"stat_big": "surprise", "before_after": "surprise", "unit_grid": "surprise", "split_compare": "think",
-         "case_testimony": "think", "case_doc": "point_l", "case_timeline": "point_l", "map_route_full": "point_l"}
+         "case_testimony": "think", "case_doc": "point_l", "case_timeline": "point_l", "map_route_full": "point_l",
+         "cross_section": "point_l", "collage": "think"}
 
 
 def pose_for(text: str, idx: int, first: bool, graphic: dict | None = None) -> str:
@@ -66,6 +67,38 @@ def pose_for(text: str, idx: int, first: bool, graphic: dict | None = None) -> s
     if first:
         return "point_l"
     return ("point_l", "base", "point_l", "cheer" if idx % 7 == 0 else "base")[idx % 4]
+
+
+ASKS_WITHIN = 60.0   # the video's question is put this early (seconds)
+
+
+def _asks(text: str) -> bool:
+    t = (text or "").strip()
+    return "?" in t or "？" in t or "でしょうか。" in t or "ますか。" in t or "ですか。" in t
+
+
+def host_scenes(timeline: list[dict]) -> dict[int, str]:
+    """The picture scenes he stands in besides his maps and charts (owner, 2026-12-22: the host leads the video): the
+    line that asks the video's question, in its first minute - unless he already asks it on a graphic - and the last
+    scene, where he says goodbye. {scene: gesture}. A scene under the opening title or a chapter card is left alone."""
+    out: dict[int, str] = {}
+
+    def free(i: int) -> bool:
+        return not any(str(c.get("kind") or "").startswith(("hook", "chapter")) for c in timeline[i].get("cards") or [])
+
+    for i, tl in enumerate(timeline):
+        if float(tl.get("start") or 0) >= ASKS_WITHIN:
+            break
+        if _asks(tl.get("narration") or ""):
+            if tl.get("graphic"):
+                break
+            if free(i):
+                out[i] = "think"
+                break
+    last = len(timeline) - 1
+    if last > 0 and last not in out and not timeline[last].get("graphic") and free(last):
+        out[last] = "cheer"
+    return out
 
 
 def envelope(audio: Path | None, fps: int, frames: int, lead: float = 0.0) -> list[float]:
@@ -238,7 +271,7 @@ def dress(clip: Path, sc: dict, idx: int, first: bool, parts: dict[str, str], wi
         rig = Rig(parts, round(height * HEIGHT))
         env = envelope_of(span, fps, n) if span else envelope(Path(sc["audio"]) if sc.get("audio") else None, fps, n, float(sc.get("voice_start") or 0))
         lead = span[0] if span else sc
-        pose = pose_for(lead.get("narration") or "", idx, first, lead.get("graphic") or sc.get("graphic"))
+        pose = sc.get("puppet_pose") or pose_for(lead.get("narration") or "", idx, first, lead.get("graphic") or sc.get("graphic"))
         if side == "l":   # at the left he points the other way, into the picture
             pose = {"point_l": "point_r", "point_r": "point_l"}.get(pose, pose)
         cw, ch = frames(rig, pose, env, fps, first, idx, work)

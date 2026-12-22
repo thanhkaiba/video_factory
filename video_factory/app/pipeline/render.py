@@ -378,7 +378,7 @@ def held_runs(scenes: list[dict], layers_of: dict | None = None) -> dict[int, in
         sc = scenes[i]
         # a date label or a card does not split the run: it is laid on the held clip at its own scene (owner,
         # 2026-12-20: RO #136 zoomed into the same picture again every few seconds)
-        return sc.get("hold") is not None and not (sc.get("clip") or sc.get("graphic") or sc.get("image_b")
+        return sc.get("hold") is not None and not (sc.get("clip") or sc.get("graphic") or sc.get("image_b") or sc.get("puppet")
                                                    or sc.get("span") or sc.get("in_span") is not None)
 
     out: dict[int, int] = {}
@@ -484,6 +484,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
                     frames, width, height, fps, zoom, encoder(),
                     *([sc.get("tension"), _stamp(sc["image_b"]) if sc.get("image_b") else None, sc.get("route")] if sc.get("tension") or sc.get("image_b") or sc.get("route") else []),
                     *([sc.get("graphic")] if sc.get("graphic") else []),
+                    *([sc.get("puppet"), sc.get("puppet_pose")] if sc.get("puppet") and fx.get("puppet_files") else []),
                     *([_gfx_rev()] if sc.get("graphic") or sc.get("cards") or sc.get("mark") else []))
     keys: dict[int, str] = {}
     # motion graphics (a channel setting, motion.py): the opening line, chapter cards, names, and the date / map cards,
@@ -524,7 +525,18 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
         if mjobs:
             layers_of = motion.make(mjobs, project / "motion", width, height, fx.get("language") or "en", log)
 
+    def _host(i: int, sc: dict, out: Path, frames: int, span: list[dict] | None = None) -> None:
+        """The channel's host over a picture scene he leads (puppet.host_scenes), laid on its finished clip."""
+        if sc.get("puppet") and not sc.get("graphic") and fx.get("puppet_files"):
+            from . import puppet
+
+            puppet.dress(out, sc, i, not (i and scenes[i - 1].get("puppet")), fx["puppet_files"], width, height, fps, frames, log=log, span=span)
+
     def _make_clip(i: int, sc: dict, out: Path, frames: int, gi: int | None = None, span: list[dict] | None = None) -> None:
+        _bare_clip(i, sc, out, frames, gi, span)
+        _host(i, sc, out, frames, span)
+
+    def _bare_clip(i: int, sc: dict, out: Path, frames: int, gi: int | None, span: list[dict] | None) -> None:
         if sc.get("clip"):
             ai_clip(Path(sc["clip"]), out, frames, width, height, fps)
             return
@@ -595,6 +607,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
         got = parallax.make(items, project / "depth", _venc(15), log, lambda n: tick(0.5 * n / max(1, len(scenes))))
         for k in got:
             made_3d.add(todo[k])
+            _host(todo[k], scenes[todo[k]], clips_dir / f"{todo[k]:03d}.mp4", frames_of[todo[k]])
             _keep(clips_dir / f"{todo[k]:03d}.mp4", keys[todo[k]])
     reused = 0
     for i, sc in enumerate(scenes):
@@ -604,7 +617,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
             last, show = shots[i]
             span = sum(scenes[k]["dur"] for k in range(i, last + 1))
             src = scenes[show]
-            vis = {**sc, **{k: src.get(k) for k in ("image", "graphic", "motion", "tension", "image_b", "clip", "route", "puppet")}}
+            vis = {**sc, **{k: src.get(k) for k in ("image", "graphic", "motion", "tension", "image_b", "clip", "route", "puppet", "puppet_pose")}}
             out = clips_dir / f"{i:03d}.mp4"
             frames = int(round((span + fade) * fps))
             key = clip_key(i, vis, frames, f"shot{show}+" + ",".join(ly["kind"] for ly in layers_of.get(i) or []))

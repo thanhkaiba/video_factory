@@ -8,6 +8,8 @@ the real sea lanes (searoute), the 10 m shaded relief underneath, drawn by Hyper
     3.5-9.0 s  oil flows along it and small ships sail it; the chokepoint pulses; the camera pushes in slowly
 
 The scene's still (the picture on the review page) is the last moment of the same drawing (stills: many in one render).
+One map that grows (owner, 2026-12-22): only a video's first map opens from the globe; each later one starts on the view
+the last map ended with and the camera flies to its own region, the places already named still on it (continue_maps).
 Nothing here may stop a video: motion.py falls back to its own map when this cannot draw.
 """
 from __future__ import annotations
@@ -281,6 +283,15 @@ def relief(box: dict, w: int, h: int, log=print):
 # ---------------------------------------------------------------------------------------------- the page
 CSS = """
 .stage { position: absolute; inset: 0; background: #07101d; overflow: hidden; }
+.fly { position: absolute; inset: 0; transform-origin: 0 0; }
+.far { position: absolute; filter: brightness(.62) saturate(.55) contrast(1.08); }
+.places .rglow, .places .rline, .places .rflow { display: none; }
+.sig { opacity: 0; fill: #fff3c4; stroke: rgba(255,210,63,.55); stroke-width: .5; }
+.was { fill: none; stroke: #ff8b94; stroke-width: calc(var(--u) * 5); stroke-linecap: round; stroke-linejoin: round; }
+.old { position: absolute; width: calc(var(--u) * 16); height: calc(var(--u) * 16); margin: calc(var(--u) * -8) 0 0 calc(var(--u) * -8); border-radius: 50%;
+  background: rgba(255,226,140,.75); border: calc(var(--u) * 2.5) solid rgba(255,255,255,.85); box-sizing: border-box; }
+.olbl { position: absolute; font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 24); color: rgba(255,255,255,.82); white-space: nowrap; opacity: 0;
+  text-shadow: 0 0 calc(var(--u) * 6) #000, 0 0 calc(var(--u) * 12) #000; }
 .cam { position: absolute; inset: 0; transform-origin: 50% 50%; opacity: 0; }
 .relief { position: absolute; inset: 0; width: 100%; height: 100%; filter: brightness(.62) saturate(.55) contrast(1.08); }
 .tint { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8,18,34,.42), rgba(6,12,24,.28)); }
@@ -356,7 +367,7 @@ function card(k, d, start, secs, still) {
     for (const p of qa(".l" + j)) p.setAttribute("d", rd);
     const rl = q(".rline.l" + j), L = rl.getTotalLength() || 1;
     lines.push(rl); lens.push(L);
-    for (const p of qa(".rglow.l" + j + ", .rline.l" + j)) { p.style.strokeDasharray = L + " " + L; p.style.strokeDashoffset = still ? 0 : L; }
+    for (const p of qa(".rglow.l" + j + ", .rline.l" + j)) { p.style.strokeDasharray = L + " " + L; p.style.strokeDashoffset = still ? 0 : L; if (!still) p.style.opacity = 0; }
   });
   const fls = qa(".rflow"); fls.forEach(fl => fl.style.strokeDasharray = (14 * U) + " " + (34 * U));
   // the stops and their names, placed where they do not cover each other, the route's dots or the title
@@ -366,8 +377,7 @@ function card(k, d, start, secs, still) {
   // (ミナ・アル・ファハル ran off the right edge), so it is kept inside the box that grows to the frame's edge
   // (2026-12-21) the push leans toward the bottleneck (the first hot stop), not the middle of the frame
   const pts = d.stops.map(s => flat([s.lon, s.lat]));
-  const hi = d.stops.findIndex(s => s.hot), PUSH = hi >= 0 ? 1.1 : 1.07;
-  const OX = hi >= 0 ? Math.max(W * 0.3, Math.min(W * 0.7, pts[hi][0])) : W / 2, OY = hi >= 0 ? Math.max(H * 0.3, Math.min(H * 0.7, pts[hi][1])) : H / 2;
+  const PUSH = d.push, OX = W * d.lean[0], OY = H * d.lean[1];   // (reckoned in card_data: the next map starts from this view)
   q(".cam").style.transformOrigin = OX + "px " + OY + "px";
   const ZM = PUSH + 0.01, X0 = OX - (OX - 12 * U) / ZM, X1 = OX + (W - 12 * U - OX) / ZM,
         Y0 = OY - (OY - 12 * U) / ZM, Y1 = OY + (H - 12 * U - OY) / ZM;
@@ -404,6 +414,15 @@ function card(k, d, start, secs, still) {
       ld.setAttribute("x1", x + (nx - x) * k); ld.setAttribute("y1", y + (ny - y) * k); ld.setAttribute("x2", nx); ld.setAttribute("y2", ny);
     } else if (ld) ld.remove();
   });
+  // the places the earlier maps named, still there: a small dot, its name only where it covers nothing
+  (d.past || []).forEach((s, i) => {
+    const [x, y] = flat([s.lon, s.lat]), dot = q(".old.p" + i), lb = q(".olbl.p" + i);
+    dot.style.left = x + "px"; dot.style.top = y + "px";
+    const tw = Math.max(lb.offsetWidth || 0, s.name.length * 24 * U * (/[　-鿿가-힯]/.test(s.name) ? 1.04 : 0.62)), th = 34 * U;
+    const at = [[x + 14 * U, y - th / 2], [x - tw - 14 * U, y - th / 2], [x - tw / 2, y + 12 * U], [x - tw / 2, y - 12 * U - th]]
+      .find(a => a[0] > X0 && a[1] > Y0 && a[0] + tw < X1 && a[1] + th < Y1 && over([a[0], a[1], a[0] + tw, a[1] + th]) === 0);
+    if (at) { lb.style.left = at[0] + "px"; lb.style.top = at[1] + "px"; taken.push([at[0], at[1], at[0] + tw, at[1] + th]); } else lb.remove();
+  });
   // the route's note (a distance, the days at sea) at the middle of the longest lane, where it covers least
   const nt = q(".note");
   let longest = 0;
@@ -423,7 +442,7 @@ function card(k, d, start, secs, still) {
     }
     nt.style.left = at[0] + "px"; nt.style.top = at[1] + "px"; nt.style.transformOrigin = (mid.x - at[0]) + "px " + (mid.y - at[1]) + "px";
   }
-  const ships = qa(".ship");
+  const ships = qa(".ship, .sig");
   function sail(t) {   // t: seconds since the ships set out
     ships.forEach((sh, j) => {
       const li = j % NL, rl = lines[li], L = lens[li], per = Math.ceil(ships.length / NL), nth = Math.floor(j / NL);
@@ -431,18 +450,51 @@ function card(k, d, start, secs, still) {
       const v = Math.max(140 * U, 0.35 * L / Math.max(1, secs - 4.6));
       const f = ((t * v / L + nth / per + li * 0.37) % 1 + 1) % 1, a = rl.getPointAtLength(f * L), b = rl.getPointAtLength(Math.min(L, f * L + 2));
       const ang = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
-      sh.setAttribute("transform", `translate(${a.x},${a.y}) rotate(${ang}) scale(${SHIP_SIZE * U})`);
+      sh.setAttribute("transform", `translate(${a.x},${a.y}) rotate(${ang}) scale(${(sh.classList.contains("sig") ? 9 : SHIP_SIZE) * U})`);
       sh.style.opacity = f < 0.03 || f > 0.97 ? 0 : 1;
     });
   }
   if (still) {
-    q(".cam").style.opacity = 1; q(".hdr").style.opacity = 1; q(".globe").style.opacity = 0;
+    q(".cam").style.opacity = 1; q(".hdr").style.opacity = 1; if (q(".globe")) q(".globe").style.opacity = 0;
     qa(".stop").forEach(e => e.style.transform = "scale(1)"); qa(".lbl, .lead, .hotland").forEach(e => e.style.opacity = 1);
     if (nt) { nt.style.transform = "scale(1)"; nt.querySelectorAll(".strip").forEach(s => s.style.transform = "translateY(" + (-5 * +s.dataset.i) + "%)"); }
     qa(".ring").forEach(e => e.style.opacity = 0.5);
     fls.forEach(fl => { fl.style.opacity = 0.9; fl.style.strokeDashoffset = 0; }); sail(2.3);
     return;
   }
+  let EARLY = 1.1;
+  if (d.from) {
+    // from the last map's final view to this one's, in one flight (van Wijk's zoom: out a little, across, and in)
+    const F = d.from, px = (lon) => (lon - B.lon0) / (B.lon1 - B.lon0) * W, py = (lat) => (B.lat1 - lat) / (B.lat1 - B.lat0) * H;
+    const put = (e, b) => { if (e) { e.style.left = px(b.lon0) + "px"; e.style.top = py(b.lat1) + "px"; e.style.width = (px(b.lon1) - px(b.lon0)) + "px"; e.style.height = (py(b.lat0) - py(b.lat1)) + "px"; } };
+    put(q(".far.wide"), F.wide); const ti = q(".tint"); ti.style.right = ti.style.bottom = "auto"; put(ti, F.wide); put(q(".far.last"), F.view);
+    q(".was").setAttribute("d", F.legs.map(l => fpath({type: "LineString", coordinates: l}) || "").join(" "));
+    const a = [(px(F.at.lon0) + px(F.at.lon1)) / 2, (py(F.at.lat0) + py(F.at.lat1)) / 2, px(F.at.lon1) - px(F.at.lon0)], b = [W / 2, H / 2, W];
+    const dx = b[0] - a[0], dy = b[1] - a[1], d2 = dx * dx + dy * dy, d1 = Math.sqrt(d2), rho = 1.15, r2 = rho * rho;
+    let S, view;
+    if (d1 < 1) { S = Math.abs(Math.log(b[2] / a[2])) / rho; view = (e) => [a[0] + e * dx, a[1] + e * dy, a[2] * Math.pow(b[2] / a[2], e)]; }
+    else {
+      const b0 = (b[2] * b[2] - a[2] * a[2] + r2 * r2 * d2) / (2 * a[2] * r2 * d1), b1 = (b[2] * b[2] - a[2] * a[2] - r2 * r2 * d2) / (2 * b[2] * r2 * d1);
+      const r0 = Math.log(Math.sqrt(b0 * b0 + 1) - b0), r1 = Math.log(Math.sqrt(b1 * b1 + 1) - b1);
+      S = (r1 - r0) / rho;
+      view = (e) => { const s = e * S, c0 = Math.cosh(r0), u = a[2] / (r2 * d1) * (c0 * Math.tanh(rho * s + r0) - Math.sinh(r0));
+                      return [a[0] + u * dx, a[1] + u * dy, a[2] * c0 / Math.cosh(rho * s + r0)]; };
+    }
+    const dur = Math.max(0.5, Math.min(2.3, 0.5 + 0.75 * Math.abs(S))), fly = q(".fly"), e = {v: 0};
+    const thin = [[".coast", 1.6], [".border", 1], [".was", 5]].map(([c, n]) => [q(c), n]), dots = qa(".old");
+    const go = () => {
+      const [cx, cy, vw] = view(e.v), s = W / vw;
+      fly.style.transform = `translate(${W / 2 - cx * s}px, ${H / 2 - cy * s}px) scale(${s})`;
+      thin.forEach(([p, n]) => p.style.strokeWidth = (n * U / s) + "px");
+      dots.forEach(p => p.style.transform = `scale(${1 / s})`);
+    };
+    go();
+    tl.set(q(".cam"), {opacity: 1}, start);
+    tl.to(e, {v: 1, duration: dur, ease: "power2.inOut", onUpdate: go}, start + 0.1);
+    tl.fromTo(q(".was"), {opacity: 0.9}, {opacity: 0, duration: dur, ease: "power1.inOut"}, start + 0.1);
+    tl.to(qa(".olbl"), {opacity: 1, duration: 0.4}, start + 0.1 + dur * 0.85);
+    EARLY = Math.min(2.0, 2.6 - 0.1 - 0.85 * dur);
+  } else {
   // the globe
   const g50 = topo("countries-50m.json"), gland = topojson.feature(g50, g50.objects.countries);
   const grat = d3.geoGraticule10();
@@ -460,10 +512,10 @@ function card(k, d, start, secs, still) {
   globe();
   // (owner, 2026-12-21: livelier explainers) the globe lands in 1.4 s, not 2.5: a dark sea with nothing on it was 2-3 s
   // of every map in JP #138. All that follows starts EARLY seconds sooner.
-  const EARLY = 1.1;
   tl.to(proxy, {g: 1, duration: 2.5 - EARLY, ease: "power2.inOut", onUpdate: globe}, start);
   tl.to(gs, {opacity: 0, duration: 0.7, ease: "power1.in"}, start + 2.1 - EARLY);
   tl.to(q(".cam"), {opacity: 1, duration: 0.7, ease: "power1.out"}, start + 2.1 - EARLY);
+  }
   tl.fromTo(q(".cam"), {scale: 1}, {scale: PUSH, duration: secs - 2.2 + EARLY, ease: "power1.inOut"}, start + 2.2 - EARLY);
   // the countries the story is about light up as the globe lands, and pulse once
   tl.to(q(".hotland"), {opacity: 1, duration: 0.6, ease: "power1.out"}, start + 2.5 - EARLY);
@@ -474,6 +526,8 @@ function card(k, d, start, secs, still) {
   const shown = {};
   d.legs.forEach((leg, j) => {
     const t0 = start + 2.6 - EARLY + order[j] * each;
+    // (hidden till then: a dash not begun still shows its round end, a red ball when the camera is close)
+    qa(".rglow.l" + j + ", .rline.l" + j).forEach(p => tl.set(p, {opacity: 1}, t0));
     qa(".rglow.l" + j + ", .rline.l" + j).forEach(p => tl.to(p, {strokeDashoffset: 0, duration: each, ease: "power1.inOut"}, t0));
     const [a, b] = d.leg_stops[j];
     if (!(a in shown)) shown[a] = t0;
@@ -484,7 +538,7 @@ function card(k, d, start, secs, still) {
     tl.to(q(".stop.s" + i), {scale: 1, duration: 0.35, ease: "back.out(2)"}, at);
     tl.to(qa(".lbl.s" + i + ", .lead.s" + i), {opacity: 1, duration: 0.35}, at + 0.1);
     const ring = q(".ring.s" + i);
-    if (ring) tl.fromTo(ring, {scale: 0.6, opacity: 0.9}, {scale: 3, opacity: 0, duration: 1.1, repeat: Math.ceil((secs - (at - start)) / 1.1), ease: "power1.out"}, at);
+    if (ring) tl.fromTo(ring, {scale: 0.6, opacity: 0.9}, {scale: 3, opacity: 0, duration: 1.1, immediateRender: false, repeat: Math.ceil((secs - (at - start)) / 1.1), ease: "power1.out"}, at);
   });
   if (nt) {
     const t1 = start + 2.6 - EARLY + span + 0.15;
@@ -516,14 +570,21 @@ def _card_html(k: int, d: dict) -> str:
             '<linearGradient id="wakeg" x1="1" y1="0" x2="0" y2="0"><stop offset="0%" stop-color="#e6f1ff" stop-opacity=".55"/>'
             '<stop offset="100%" stop-color="#e6f1ff" stop-opacity="0"/></linearGradient>'
             '<radialGradient id="ocean" cx="45%" cy="40%" r="65%"><stop offset="0%" stop-color="#16345a"/><stop offset="100%" stop-color="#060f1e"/></radialGradient></defs>')
-    ships = "".join(SHIP_SVG for _ in range(max(3, len(d["legs"]))))
+    carries = d.get("traffic") or "ships"   # what runs along the lanes: ships, pulses of light (a cable, a power line), nothing
+    ships = {"ships": SHIP_SVG, "signal": '<circle class="sig" r="1"/>'}.get(carries, "") * max(3 if carries == "ships" else 6, len(d["legs"]))
     lanes = "".join(f'<path class="rglow l{j}"/>' for j in range(len(d["legs"]))) + "".join(f'<path class="rline l{j}"/>' for j in range(len(d["legs"]))) \
         + "".join(f'<path class="rflow l{j}"/>' for j in range(len(d["legs"])))
-    return (f'<div class="stage"><div class="cam">'
+    fr = d.get("from")
+    last = f'<img class="far last" src="assets/last_{k}.jpg" alt="">' if fr else ""
+    near = bool(fr) and fr["view"]["lon1"] - fr["view"]["lon0"] < d["box"]["lon1"] - d["box"]["lon0"]   # (the finer relief on top)
+    back = (f'<img class="far wide" src="assets/wide_{k}.jpg" alt="">' + ("" if near else last)) if fr else ""
+    was = '<path class="was"/>' if fr else ""
+    old = "".join(f'<div class="old p{i}"></div><div class="olbl p{i}">{motion._esc(s["name"])}</div>' for i, s in enumerate(d.get("past") or []))
+    globe = "" if fr else f'<svg class="globe">{defs}<path class="atmo"/><path class="sphere"/><path class="grat"/><path class="gland"/></svg>'
+    return (f'<div class="stage"><div class="fly"><div class="cam">' + back
             + f'<img class="relief" src="assets/relief_{k}.jpg" alt="">'
-            + f'<div class="tint"></div><svg class="flat">{defs}<path class="hotland"/><path class="coast"/><path class="border"/>'
-            f'{lanes}{ships}</svg><svg class="leads">{leads}</svg>{dots}{note}</div>'
-            f'<svg class="globe">{defs}<path class="atmo"/><path class="sphere"/><path class="grat"/><path class="gland"/></svg>'
+            + (last if near else "") + f'<div class="tint"></div><svg class="flat{" places" if carries == "none" else ""}">{defs}<path class="hotland"/><path class="coast"/><path class="border"/>'
+            f'{was}{lanes}{ships}</svg><svg class="leads">{leads}</svg>{old}{dots}{note}</div></div>{globe}'
             f'<div class="vig"></div>{hdr}{src}</div>')
 
 
@@ -576,6 +637,64 @@ window.__timelines["geomap"] = tl;
 </body></html>"""
 
 
+def _beside(lon: float, near: float) -> float:
+    return lon + 360 * round((near - lon) / 360)
+
+
+def _flight(last: dict, box: dict) -> dict:
+    """The last map's view told in this map's degrees (relative to its central meridian): `view` its whole box, `at`
+    what the camera saw at its end, `wide` the relief to lay under the flight, `legs` its lanes."""
+    lb = last["box"]
+    off = _beside(lb["clon"], box["clon"]) - box["clon"]
+    view = {"lon0": lb["lon0"] + off, "lon1": lb["lon1"] + off, "lat0": lb["lat0"], "lat1": lb["lat1"]}
+    sx, sy, (ox, oy), z = view["lon1"] - view["lon0"], view["lat1"] - view["lat0"], last["lean"], last["push"]
+    at = {"lon0": view["lon0"] + sx * ox * (1 - 1 / z), "lat1": view["lat1"] - sy * oy * (1 - 1 / z)}
+    at["lon1"], at["lat0"] = at["lon0"] + sx / z, at["lat1"] - sy / z
+    lo0, lo1 = min(view["lon0"], box["lon0"]), max(view["lon1"], box["lon1"])
+    la0, la1 = min(view["lat0"], box["lat0"]), max(view["lat1"], box["lat1"])
+    px, py = (lo1 - lo0) * 0.35, (la1 - la0) * 0.35   # (the flight pulls back a little on its way)
+    wide = {"lon0": max(lo0 - px, -179.0), "lon1": min(lo1 + px, 179.0), "lat0": max(la0 - py, -88.0), "lat1": min(la1 + py, 88.0)}
+    legs = [] if last.get("traffic") == "none" else [[[round(lon + 360 * round((lb["clon"] - lon) / 360) + (box["clon"] + off - lb["clon"]), 3), round(lat, 3)] for lon, lat in leg] for leg in last["legs"]]
+    return {"view": view, "at": at, "wide": wide, "legs": legs}
+
+
+TRAFFIC = ("ships", "signal", "none")
+FLY_LON, FLY_ZOOM = 110.0, 90.0   # further round the world, or a bigger change of scale: the globe again
+
+
+def continue_maps(timeline: list[dict], w: int, h: int) -> int:
+    """One map that grows through the video: each map after the first is told the view the last one ended with and the
+    places the earlier ones named (from_map, past in its graphic; the storyboard's own is left alone). A map inside a
+    planned shot that shows another scene is never seen, so it is no step of the way. Returns how many fly."""
+    from . import render
+
+    hidden = {k for a, (b, show) in render.shots_of(timeline).items() for k in range(a, b + 1) if k != show}
+    last, past, n = None, [], 0
+    for i, tl in enumerate(timeline):
+        g = tl.get("graphic")
+        if i in hidden or not isinstance(g, dict) or g.get("kind") != "map_route_full":
+            continue
+        g = {k: v for k, v in g.items() if k not in ("from_map", "past")}
+        d = card_data(g, w, h, log=lambda m: None)
+        if not d:
+            continue
+        if last:
+            a, b = last["box"], d["box"]
+            ratio = (a["lon1"] - a["lon0"]) / max(1e-6, b["lon1"] - b["lon0"])
+            if abs(_beside(a["clon"], b["clon"]) - b["clon"]) <= FLY_LON and 1 / FLY_ZOOM <= ratio <= FLY_ZOOM \
+                    and max(a["lon1"] - a["lon0"], b["lon1"] - b["lon0"]) < 330:
+                g["from_map"] = {k: last[k] for k in ("box", "lean", "push", "legs", "traffic")}
+                n += 1
+            if past:
+                g["past"] = [dict(p) for p in past]
+        tl["graphic"] = g
+        last = d
+        for s in d["stops"]:
+            if s["name"] not in {p["name"] for p in past} and not _toward(s["name"]):
+                past.append({"name": s["name"], "lat": s["lat"], "lon": s["lon"]})
+    return n
+
+
 def card_data(spec: dict, w: int, h: int, log=print) -> dict | None:
     """What one map needs: its stops, the sea lane, the box, the hot country."""
     stops = []
@@ -602,7 +721,27 @@ def card_data(spec: dict, w: int, h: int, log=print) -> dict | None:
             s["lon"] -= 360
         while s["lon"] - box["clon"] < -180:
             s["lon"] += 360
-    return {"title": str(spec.get("title") or ""), "subtitle": str(spec.get("subtitle") or ""), "source": str(spec.get("source") or ""),
+    # the camera's slow push leans toward the bottleneck (the first hot stop), else the middle
+    hot = next((s for s in stops if s["hot"]), None)
+    lean = [0.5, 0.5]
+    if hot:
+        lean = [min(0.7, max(0.3, (hot["lon"] - box["clon"] - box["lon0"]) / (box["lon1"] - box["lon0"]))),
+                min(0.7, max(0.3, (box["lat1"] - hot["lat"]) / (box["lat1"] - box["lat0"])))]
+    more: dict = {}
+    if isinstance(spec.get("from_map"), dict):
+        more["from"] = _flight(spec["from_map"], box)
+    if spec.get("past"):
+        def near(p: dict, s: dict) -> bool:
+            return abs(p["lon"] - s["lon"]) < 0.02 * (box["lon1"] - box["lon0"]) and abs(p["lat"] - s["lat"]) < 0.02 * (box["lat1"] - box["lat0"])
+        past: list[dict] = []
+        for p in spec["past"]:
+            p = {"name": str(p["name"])[:32], "lat": float(p["lat"]), "lon": _beside(float(p["lon"]), box["clon"])}
+            if box["lon0"] < p["lon"] - box["clon"] < box["lon1"] and box["lat0"] < p["lat"] < box["lat1"] \
+                    and not any(near(p, s) or p["name"] == s["name"] for s in stops + past):
+                past.append(p)
+        more["past"] = past[-8:]
+    return {"push": 1.1 if hot else 1.07, "lean": lean, **more, "traffic": spec["traffic"] if spec.get("traffic") in TRAFFIC else "ships",
+            "title": str(spec.get("title") or ""), "subtitle": str(spec.get("subtitle") or ""), "source": str(spec.get("source") or ""),
             "stops": stops, "legs": legs, "leg_stops": pairs, "lane_at": lane_at, "box": box, "hot_countries": country_names(spec.get("hot_countries") or []),
             "note": " ".join(str(spec.get("note") or "").split())[:24]}
 
@@ -668,6 +807,12 @@ def _render(specs: list[dict], work: Path, w: int, h: int, lang: str, still: boo
     for k, d in enumerate(cards):
         im = relief(d["box"], w, h, log)
         (im if im is not None else Image.new("RGB", (w, h), (12, 22, 38))).save(proj / "assets" / f"relief_{k}.jpg", quality=92)
+        for name, key in (("last", "view"), ("wide", "wide")) if d.get("from") else ():
+            b = {**d["from"][key], "clon": d["box"]["clon"]}
+            ratio = (b["lat1"] - b["lat0"]) / max(1e-6, b["lon1"] - b["lon0"])
+            iw = w if name == "last" else round(w * 1.5)
+            im = relief(b, iw, max(2, round(iw * ratio)), log)
+            (im if im is not None else Image.new("RGB", (64, 36), (12, 22, 38))).save(proj / "assets" / f"{name}_{k}.jpg", quality=90)
     (proj / "index.html").write_text(html, encoding="utf-8")
     return motion._run(proj, n, log, timeout=180 + (8 * len(cards) if still else int(n * 1.6))), keep   # (~1 s a frame on the 1660)
 

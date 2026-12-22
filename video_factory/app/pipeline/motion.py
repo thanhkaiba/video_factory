@@ -45,6 +45,10 @@ def still_rev() -> str:
             h.update(Path(__file__).with_name("casegfx.py").read_bytes())   # (a case still is the animation's last frame)
         except OSError:
             h.update(marshal.dumps(_case.markup.__code__))
+        try:
+            h.update(Path(__file__).with_name("explgfx.py").read_bytes())
+        except OSError:
+            h.update(marshal.dumps(_expl.markup.__code__))
         for fn in (render_still_preview, _still_data, _prepare_full_spec, _pil_font, _wrap_text, _case_still):
             try:
                 h.update(inspect.getsource(fn).encode())
@@ -70,7 +74,7 @@ def code_rev() -> str:
         import marshal
 
         h = hashlib.sha256()
-        for f in ("motion.py", "geomap.py", "casegfx.py"):
+        for f in ("motion.py", "geomap.py", "casegfx.py", "explgfx.py"):
             try:
                 h.update((Path(__file__).with_name(f)).read_bytes())
                 continue
@@ -523,6 +527,8 @@ def _line_points(items: list[dict]) -> tuple[list[tuple[float, float]], float, f
 def _markup(kind: str, k: int, v: dict) -> str:
     if kind in _case.FRAMES:
         return _case.markup(kind, v, _odo)
+    if kind in _expl.FRAMES:
+        return _expl.markup(kind, v)
     if kind in DATA_KINDS:
         items = [it for it in (v.get("items") or []) if isinstance(it, dict)]
         if kind == "stat_big":
@@ -888,6 +894,14 @@ TWEENS.update(_case.TWEENS)
 BOX.update({k: (0.0, 0.0, 1.0, 1.0) for k in _case.FRAMES})
 FULL_KINDS = FULL_KINDS + _case.KINDS
 CHAPTER_KINDS["file"] = "chapter_file"
+# the explainers' cutaway and papers on a desk (explgfx.py)
+from . import explgfx as _expl   # noqa: E402
+
+FRAMES.update(_expl.FRAMES)
+CSS.update(_expl.CSS)
+TWEENS.update(_expl.TWEENS)
+BOX.update({k: (0.0, 0.0, 1.0, 1.0) for k in _expl.FRAMES})
+FULL_KINDS = FULL_KINDS + _expl.KINDS
 CASE_STAMP = _case.FILE_STAMP
 
 
@@ -1132,7 +1146,7 @@ def render_still_preview(spec: dict, out_png: Path, width: int = 1280, height: i
     kind, v, _ = _prepare_full_spec(spec, width, height, None, log=log)
     if not kind:
         return None
-    if kind in _case.KINDS:   # (no Pillow drawing of these: the last frame of the animation itself)
+    if kind in _case.KINDS + _expl.KINDS:   # (no Pillow drawing of these: the last frame of the animation itself)
         return _case_still(kind, v, out_png, width, height, lang, log)
     u = min(width, height) / 1080.0
     out_png.parent.mkdir(parents=True, exist_ok=True)

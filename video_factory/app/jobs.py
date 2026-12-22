@@ -5300,6 +5300,13 @@ def _run_pipeline(vid: int) -> None:
         rcfg = {**cfg, "music_db": float(vmeta["music_db"] if vmeta.get("music_db") is not None else (cfg.get("music_db") or 0))}
         from . import brand
         rcfg["watermark"] = str(brand.for_video(ch) or "")   # the channel's badge in a corner (empty: none)
+        if graphics_on(cfg):   # one map that grows: the camera flies from each map to the next (geomap.py)
+            from .pipeline import geomap
+
+            try:
+                geomap.continue_maps(timeline, w, h)
+            except Exception as e:  # noqa: BLE001 - each map from its own globe, as before
+                log(f"Nối camera giữa các bản đồ chưa được ({str(e)[:160]}): mỗi bản đồ mở riêng.")
         if cfg.get("puppet") and cfg.get("explainer_graphics"):   # the channel's puppet host on its maps and charts (puppet.py)
             from .pipeline import puppet
 
@@ -5309,6 +5316,11 @@ def _run_pipeline(vid: int) -> None:
                 for tl in timeline:
                     if tl.get("graphic"):
                         tl["puppet"] = pkey   # (in each scene's key: a new drawing, those scenes made again)
+                shown = {k: show for a, (b, show) in render.shots_of(timeline).items() for k in range(a, b + 1)}
+                for i, pose in puppet.host_scenes(timeline).items():
+                    tl = timeline[shown.get(i, i)]   # (a line read over a planned shot: the picture that shot shows)
+                    if not tl.get("graphic"):
+                        tl["puppet"], tl["puppet_pose"] = pkey, pose
         if (cfg.get("music_review") or vmeta.get("trial")) and track and not vmeta.get("music_ok"):   # a trial never renders: its parts are looked at
             # the channel wants its music heard before the render: a short mix of the real sound, then the video waits
             log("Trộn thử tiếng (giọng, nhạc, tiếng động) để bạn nghe và duyệt nhạc...")
