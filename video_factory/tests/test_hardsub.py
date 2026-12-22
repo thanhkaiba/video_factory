@@ -313,3 +313,18 @@ def test_a_name_that_wanders_is_not_part_of_a_line():
     segs = vietsub.hardsub_segments(vietsub.without_marks(fr, m), (513, 548), cx=W / 2)
     assert len(segs) == 40 and not any("AIG" in s["text"] for s in segs)
     assert vietsub.roaming_marks(_frames(LINES), H) == []
+
+
+def test_a_line_that_came_back_empty_is_asked_again(monkeypatch):
+    """#145: two lines stood on screen with no translation."""
+    calls = []
+
+    def ask(system, prompt, schema, **k):
+        calls.append(prompt)
+        if "left without" in prompt:
+            return {"lines": [{"i": 1, "t": "Gối gỗ"}]}
+        return {"lines": [{"i": 0, "t": "Chào"}, {"i": 1, "t": ""}, {"i": 2, "t": ""}]}
+
+    monkeypatch.setattr(vietsub.llm, "ask", ask)
+    segs = [{"start": k, "end": k + 1, "text": t} for k, t in enumerate(("你好", "老柏树根雕成木枕", "啊"))]
+    assert vietsub.translate(segs, {}, "vi") == ["Chào", "Gối gỗ", ""] and len(calls) == 2 and "老柏树根雕成木枕" in calls[1]

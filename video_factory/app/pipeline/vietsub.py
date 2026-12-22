@@ -1162,6 +1162,18 @@ def translate(segments: list[dict], source: dict, lang: str, log=print, tick=lam
             raise VietsubError(f"AI dịch thiếu {len(missing)}/{len(block)} dòng phụ đề. Bấm Thử lại.")
         for i in missing:
             out[i] = ""
+        # words came back as nothing (#145, 2026-12-22: 2 lines of 1,692 stood on screen with no translation): asked
+        # once more, on their own, with the lines around them
+        blank = [i for i in range(a, a + len(block)) if not out[i] and len(_INK.findall(segments[i]["text"])) >= 2]
+        if blank:
+            near = sorted({j for i in blank for j in range(max(0, i - 3), min(len(segments), i + 3))})
+            res = llm.ask(system, "These lines were left without a translation. Each is spoken in the film: write it, or \"" + CONT + "\" only when the line right "
+                          "before it already says it.\n\nAROUND THEM\n" + "\n".join(f"{j} {segments[j]['text']} => {out.get(j, '')}" for j in near)
+                          + "\n\nTRANSLATE THESE LINES\n" + "\n".join(f"{i}{f' [max {budget[i]} chars]' if budget else ''} {segments[i]['text']}" for i in blank),
+                          TRANSLATE_SCHEMA, max_tokens=4000)
+            for item in res.get("lines") or []:
+                if str(item.get("i")).isdigit() and int(item["i"]) in blank:
+                    out[int(item["i"])] = str(item.get("t") or item.get("vi") or "").strip()
         tick(min(100, int(100 * (a + len(block)) / len(segments))))
     return tidy([out.get(i, "") for i in range(len(segments))])
 
