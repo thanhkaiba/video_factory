@@ -122,3 +122,14 @@ def test_the_lines_are_read_on_the_other_machine(tmp_path, lender, monkeypatch):
     monkeypatch.setattr(tts, "_vieneu_synth", lambda *a, **k: pytest.fail("read here, not there"))
     files = dub._speak_vieneu({3: "Một", 7: "Hai"}, {"dub_voice": dub.VIENEU + "Trúc Ly"}, tmp_path / "lines")
     assert sorted(files) == [3, 7] and all(f.stat().st_size > 1000 for f in files.values())
+
+
+def test_many_lines_are_read_together_and_stay_in_their_order(tmp_path, monkeypatch):
+    import numpy as np
+
+    from app.pipeline import dub
+
+    monkeypatch.setattr(dub, "_decode", lambda f, speed=1.0: np.zeros(int(dub.RATE * int(f.stem) / 100), dtype=np.float32))
+    files = {k: tmp_path / f"{k + 1}.wav" for k in range(450)}
+    d = dub._durations(files)
+    assert list(d) == list(files) and all(abs(d[k] - (k + 1) / 100) < 1e-3 for k in d)

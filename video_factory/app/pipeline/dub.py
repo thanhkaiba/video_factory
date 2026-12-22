@@ -46,6 +46,21 @@ def _decode(src: Path, speed: float = 1.0) -> np.ndarray:
     return np.frombuffer(p.stdout, dtype=np.int16).astype(np.float32) / 32768.0
 
 
+def _each(jobs: list[tuple[Path, float]]):
+    """_decode() of many lines, several at a time, in their order. One after the other a film of 1,435 lines spent over
+    half an hour here (#145, 2026-12-22): starting FFmpeg costs a second a line, and every line is read twice."""
+    import os
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max(4, min(12, (os.cpu_count() or 8) - 2))) as pool:
+        for k in range(0, len(jobs), 200):   # (a part at a time: an hour of speech is not held in memory twice)
+            yield from pool.map(lambda j: _decode(*j), jobs[k:k + 200])
+
+
+def _durations(files: dict[int, Path]) -> dict[int, float]:
+    return {k: len(s) / RATE for k, s in zip(files, _each([(f, 1.0) for f in files.values()]))}
+
+
 def plan(segments: list[dict], durs: dict[int, float], total: float, base: float = 1.0) -> tuple[list[tuple[int, float, float]], list[int]]:
     """Where each spoken line goes: [(i, start, speed)], and the lines that do not fit even at MAX_SPEED (to shorten).
     A line starts with its subtitle, or just after the line before it ends when that one ran over. `base`: every line
@@ -354,7 +369,8 @@ def build(project: Path, src: Path, segments: list[dict], lines: list[str], cfg:
     text = {k: t.strip() for k, t in enumerate(lines) if t and t.strip() and t.strip() != vietsub.CONT}   # ("+": said in the line before)
     log(f"Đọc lồng tiếng {len(text)} câu ({voice_name(cfg)})...")
     files = _speak(text, cfg, work / "lines", lambda n: tick(0.45 * n / 100), log)
-    durs = {k: len(_decode(f)) / RATE for k, f in files.items()}
+    durs = _durations(files)
+    tick(0.5)
     # VieNeu reads at one pace: the channel's dub_rate (+N%) speeds every line up here (Edge is asked for it instead)
     base = 1.0 + max(0, int(cfg.get("dub_rate") or 0)) / 100 if str(cfg.get("dub_voice") or "").startswith(VIENEU) else 1.0
     placed, over = plan(segments, durs, total, base)
@@ -368,14 +384,13 @@ def build(project: Path, src: Path, segments: list[dict], lines: list[str], cfg:
         short = _shorten({k: text[k] for k in over}, room, lang)
         text.update(short)
         files.update(_speak({k: short[k] for k in over}, cfg, work / "lines2", log=log))
-        durs.update({k: len(_decode(files[k])) / RATE for k in over})
+        durs.update(_durations({k: files[k] for k in over}))
         placed, over = plan(segments, durs, total, base)
         if over:
             log(f"Còn {len(over)} câu đọc lấn sang câu sau một chút.")
     tick(0.6)
     voice = np.zeros(int((total + 2) * RATE), dtype=np.float32)
-    for k, t, speed in placed:
-        s = _decode(files[k], speed)
+    for (_, t, _), s in zip(placed, _each([(files[k], speed) for k, _, speed in placed])):
         a = int(t * RATE)
         if a + len(s) > len(voice):
             voice = np.concatenate([voice, np.zeros(a + len(s) - len(voice), dtype=np.float32)])
