@@ -34,7 +34,7 @@ def ch(tmp_path, monkeypatch):
 
 def _made(cid, clips, talk=False, seconds=10):
     s = {"id": "20261222-150000", "at": 0, "idea": {"title": "x"}, "count": len(clips), "seconds": seconds, "voice": "talk" if talk else "narrator", "state": "making", "error": ""}
-    return M.save(cid, {**s, **M.tidy(_script(clips), len(clips), seconds, {}, talk)})["id"]
+    return M.save(cid, {**s, **M.tidy(_script(clips), len(clips), seconds, {}, "talk" if talk else "narrator")})["id"]
 
 
 def _video(f, color, seconds=2.0, sound=True, size="540x960"):
@@ -45,13 +45,13 @@ def _video(f, color, seconds=2.0, sound=True, size="540x960"):
 
 def test_a_script_is_made_sure_of():
     t = M.tidy(_script([_clip(continues=True), _clip(continues=True, people=["Tí", "Bà", "Ma"]), _clip(continues=True), _clip(continues=True),
-                        _clip(continues=True, place="river"), _clip(place="nowhere", speaker="Tí", line="Chào")]), 6, 10, {"Tí": "the channel's own words"}, False)
+                        _clip(continues=True, place="river"), _clip(place="nowhere", speaker="Tí", line="Chào")]), 6, 10, {"Tí": "the channel's own words"}, "narrator")
     assert [c["continues"] for c in t["clips"]] == [False, True, True, False, False, False]   # never the first, 3 in a row, never into another place
     assert t["clips"][1]["people"] == ["Tí", "Bà"] and t["clips"][5]["place"] == "river"
     assert t["clips"][5]["line"] == "" and t["clips"][0]["beats"][-1]["until"] == 10
     assert t["people"][0]["look"] == "the channel's own words"
     with pytest.raises(M.ShortError):
-        M.tidy(_script([_clip()]), 6, 10, {}, False)
+        M.tidy(_script([_clip()]), 6, 10, {}, "narrator")
 
 
 def test_prompts_say_a_person_the_same_and_name_the_pictures(ch):
@@ -207,3 +207,55 @@ def test_the_line_is_read_where_the_channel_reads_and_never_on_a_rented_machine(
     finally:
         config.use_channel(None)
     assert seen == [("BOX", False), (None, False), (None, False)]
+
+
+def test_each_kind_has_its_recipe_and_says_who_is_heard(ch):
+    from app import shortkinds
+
+    for k, d in shortkinds.KINDS.items():
+        assert d["voice"] in ("narrator", "talk", "none") and d["idea"] and d["write"] and d["search"] and d["group"] and d["label"] and d["note"] and (d["own_style"] or d["style"]), k
+        for w in ("sheet", "place"):
+            assert "{look}" in shortkinds.of(k)[1][w]
+    assert shortkinds.of("no such")[0] == "story"
+    s = {"style": "macro", "kind": "tiny"}
+    assert "figurine" in M.person_prompt(s, {"look": "a man."}) and "eye-level" not in M.place_prompt(s, {"look": "a cake"})
+    t = M.tidy(_script([_clip(speaker="Tí", line="Chào", product=True)]), 1, 10, {}, "none")["clips"][0]
+    assert not t["line"] and not t["narration"] and t["product"] is False
+
+
+def test_a_product_keeps_its_photo_its_facts_and_its_link(ch, tmp_path, monkeypatch):
+    import io
+
+    from app import llm
+
+    with pytest.raises(M.ShortError, match="tên sản phẩm"):
+        M.create(ch, {"title": "Ý"}, kind="product")
+    v = M.create(ch, {"title": "Ý"}, 2, 10, kind="product", product={"name": "Bàn chải", "facts": "cọ khe gạch", "link": "https://shop.example/x"})
+    sid = v["id"]
+    assert not v["busy"] and "ảnh sản phẩm" in v["error"]
+    with pytest.raises(M.ShortError, match="ảnh sản phẩm"):
+        M.write(ch, sid)
+    b = io.BytesIO()
+    Image.new("RGB", (40, 40), "red").save(b, "PNG")
+    M.add_picture(ch, sid, "g1", b.getvalue())
+    seen = {}
+
+    def ask(system, prompt, schema, images=None, **k):
+        seen.update(prompt=prompt, images=images)
+        return _script([_clip(product=False), _clip(product=True)], product_look="a red brush.")
+
+    monkeypatch.setattr(llm, "ask", ask)
+    M.write(ch, sid)
+    assert "cọ khe gạch" in seen["prompt"] and [p.name for p in seen["images"]] == ["g1.png"]
+    v = M.view(ch, sid)
+    one, two = (json.loads(c["json"]) for c in v["clips"])
+    assert "product" not in one and "a red brush" in two["product"] and "label" in two["avoid"] and "logos" not in two["avoid"]
+    assert v["clips"][1]["attach"][1]["file"] == "g1" and v["clips"][1]["attach"][1]["ready"]
+    assert "https://shop.example/x" in M._words(v, "vi") and "hoa hồng" in M._words(v, "vi")
+    M.edit(ch, sid, {"link": ""})
+    assert M._words(M.load(ch, sid), "vi") == "Chuyện nhỏ."
+    monkeypatch.setattr(llm, "ask", lambda *a, **k: _script([_clip(product=False)] * 2, product_look="x"))
+    with pytest.raises(M.ShortError, match="quên"):
+        M.write(ch, sid)
+    with pytest.raises(M.ShortError):
+        M.add_picture(ch, _made(ch, [_clip()]), "g1", b.getvalue())

@@ -5,7 +5,7 @@ The owner, 2026-12-22: "làm 1 tính năng là make short/reels, sau đó app t�
 và prompt tạo video, rồi có step để tôi tự làm". So nothing here ever touches Flow: its credits are the owner's to spend.
 
 One Short lives in data/channels/<cid>/shorts/<id>/: short.json, p<k>.png (people), s<k>.png (places), c<k>.mp4 (clips),
-c<k>_last.png (the clip's last frame: the first picture of the clip that carries on from it), short.mp4.
+g<k>.png (photos of the product a "Sản phẩm" Short is about), c<k>_last.png (the clip's last frame: the first picture of the clip that carries on from it), short.mp4.
 - find(): what people type and which Shorts were watched far beyond their channel's size -> ten ideas to choose from;
 - write(): one idea -> people, places, clips. The prompts are not stored but built from them by code (person_prompt,
   place_prompt, clip_json), so a person is described word for word the same in every clip;
@@ -21,12 +21,17 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import cast, config, db, hashtags, languages, seo
+from . import cast, config, db, hashtags, languages, seo, shortkinds
 
 W, H, FPS = 1080, 1920, 30
 CHAIN = 3            # clips in a row that may grow from each other's last frame: a face drifts a little at every join
 REEL_MAX = 90.0      # seconds: Facebook's limit for a Reel
 AVOID = "subtitles, on-screen text, letters, logos, extra people, extra fingers, cuts to another shot"
+AVOID_PRODUCT = "subtitles, added text, any change to the product's shape, colours or label, extra people, extra fingers, cuts to another shot"
+# said under a link that earns the channel something: viewers must be told
+EARNS = {"vi": "Link tiếp thị liên kết: kênh có thể nhận hoa hồng khi bạn mua qua link.", "en": "Affiliate link: the channel may earn a commission.",
+         "ja": "アフィリエイトリンクを含みます。", "de": "Affiliate-Link: Der Kanal erhält ggf. eine Provision.",
+         "pl": "Link afiliacyjny: kanał może otrzymać prowizję.", "ro": "Link afiliat: canalul poate primi un comision."}
 _busy: dict[str, str] = {}
 _lock = threading.RLock()
 
@@ -178,17 +183,31 @@ def ideas_of(cid: int) -> dict:
     return {**d, "busy": _busy.get(f"{cid}/ideas", "")}
 
 
-def find(cid: int, wish: str = "") -> dict:
-    """Ten ideas for this channel's next Short, from what is watched and typed now."""
+def _goods(product: dict | None) -> dict:
+    p = product if isinstance(product, dict) else {}
+    return {k: str(p.get(k) or "").strip()[:n] for k, n in (("name", 120), ("facts", 1500), ("link", 500))}
+
+
+def _about_goods(p: dict) -> str:
+    return f"\n\nTHE PRODUCT: {p['name']}\nThe owner's facts about it (nothing else is known): {p['facts'] or '(none)'}" if p.get("name") else ""
+
+
+def find(cid: int, wish: str = "", kind: str = "", product: dict | None = None) -> dict:
+    """Ten ideas for this channel's next Short of this kind, from what is watched and typed now."""
     from . import llm
+
+    kind, how = shortkinds.of(kind)
+    goods = _goods(product) if how["product"] else _goods(None)
+    if how["product"] and not goods["name"]:
+        raise ShortError("Gõ tên sản phẩm trước.")
 
     ch, cfg, lang = _channel(cid)
     name = languages.get(lang)["name"]
     notes: list[str] = []
-    wants = f"\nThe owner wants: {wish.strip()[:1000]}" if wish.strip() else ""
+    wants = (f"\nThe owner wants: {wish.strip()[:1000]}" if wish.strip() else "") + _about_goods(goods)
     phrases = [p.strip()[:60] for p in llm.ask(
         f"You know what people type into YouTube in {name}. Give 4 short search phrases (2-4 words, in {name}) under which Shorts "
-        "that this channel could also make are found: broad ones that many people type, not the channel's own name.",
+        f"of this kind are found: {how['search']}. Broad ones that many people type, not the channel's own name.",
         _about(ch) + wants, PHRASES, max_tokens=1000).get("phrases", []) if p.strip()][:4]
     typed = seo.typed(phrases, lang)
     try:
@@ -204,9 +223,9 @@ def find(cid: int, wish: str = "") -> dict:
     rows = "\n".join(f"{k}. {x['title']} | {x['views']} views, its channel has {x['subs']} subscribers ({x['times']}x) | {x['url']}" for k, x in enumerate(hot, 1))
     got = llm.ask(
         f"You find ideas for one-minute vertical videos made of AI clips of about 10 seconds. Write in {name}. Give ten different ideas "
-        "that belong on this channel. Learn from the Shorts that were watched far beyond their channel's size: what question, surprise "
+        f"that this channel's viewers would enjoy, all of this kind - {how['label']}: {how['idea']} Learn from the Shorts that were watched far beyond their channel's size: what question, surprise "
         "or feeling carried them - never take their characters, words or story. Every idea can be shown by simple visible actions of one "
-        "or two people in one or two places. No real person, no brand, no character that belongs to someone, no health or money advice.\n"
+        "or two characters in one or two places. No real person, no brand, no character that belongs to someone, no health or money advice.\n"
         "title: up to 60 characters. hook: what is seen and said in the first 3 seconds. story: 2-3 sentences. twist: how it ends. "
         "why: one plain sentence, why people would watch it now, resting only on the data given; when the data does not show it, say it "
         "is a guess. source: the url of the Short in the list it learned from, or empty.\n"
@@ -218,29 +237,31 @@ def find(cid: int, wish: str = "") -> dict:
     ideas = [{**i, "source": known.get(str(i.get("source") or "").strip())} for i in got.get("ideas", []) if str(i.get("title") or "").strip()][:10]
     if not ideas:
         raise ShortError("AI chưa đưa ra được ý tưởng nào, bấm tìm lại.")
-    d = {"at": time.time(), "wish": wish.strip(), "phrases": phrases, "ideas": ideas, "notes": notes, "error": ""}
+    d = {"at": time.time(), "wish": wish.strip(), "kind": kind, "product": goods, "phrases": phrases, "ideas": ideas, "notes": notes, "error": ""}
     _write(_root(cid) / "ideas.json", d)
     return d
 
 
-def start_find(cid: int, wish: str = "") -> dict:
+def start_find(cid: int, wish: str = "", kind: str = "", product: dict | None = None) -> dict:
     _channel(cid)
+    if shortkinds.of(kind)[1]["product"] and not _goods(product)["name"]:
+        raise ShortError("Gõ tên sản phẩm trước.")
 
     def failed(m):
         _write(_root(cid) / "ideas.json", {**{k: v for k, v in ideas_of(cid).items() if k != "busy"}, "error": m})
 
-    _run(cid, "ideas", "Đang tìm ý tưởng", lambda: find(cid, wish), failed)
+    _run(cid, "ideas", "Đang tìm ý tưởng", lambda: find(cid, wish, kind, product), failed)
     return ideas_of(cid)
 
 
 # ------------------------------------------------------------------ 2. the script and its prompts
 CLIP = _obj(place=_S, people=_list(_S), continues=_B, first_frame=_S, beats=_list(_obj(until=_N, what=_S)), camera=_S, sound=_S,
-            speaker=_S, line=_S, line_at=_N, narration=_S, about=_S)
-SCRIPT = _obj(title=_S, hook=_S, description=_S, tags=_list(_S), style=_S, people=_list(_obj(name=_S, look=_S)),
+            speaker=_S, line=_S, line_at=_N, narration=_S, about=_S, product=_B)
+SCRIPT = _obj(title=_S, hook=_S, description=_S, tags=_list(_S), style=_S, product_look=_S, people=_list(_obj(name=_S, look=_S)),
               places=_list(_obj(name=_S, look=_S)), clips=_list(CLIP))
 
 
-def tidy(got: dict, clips: int, seconds: int, known: dict[str, str], talk: bool) -> dict:
+def tidy(got: dict, clips: int, seconds: int, known: dict[str, str], voice: str, goods: bool = False) -> dict:
     """The AI's script made sure of: names that exist, at most two people in a clip (Flow holds two), the beats inside the
     clip, and no more than CHAIN clips growing from each other's last frame."""
     people = [{"name": n, "look": known.get(n) or p["look"].strip()} for p in got["people"] if (n := p["name"].strip())][:4]
@@ -254,9 +275,10 @@ def tidy(got: dict, clips: int, seconds: int, known: dict[str, str], talk: bool)
         c = dict(c)
         c["place"] = c["place"] if c["place"] in spots else (out[-1]["place"] if out else places[0]["name"])
         c["people"] = [n for n in dict.fromkeys(c["people"]) if n in names][:2]
-        c["speaker"] = c["speaker"] if talk and c["speaker"] in c["people"] else ""
+        c["product"] = bool(goods and c.get("product"))
+        c["speaker"] = c["speaker"] if voice == "talk" and c["speaker"] in c["people"] else ""
         c["line"] = c["line"].strip() if c["speaker"] else ""
-        c["narration"] = "" if talk else c["narration"].strip()
+        c["narration"] = c["narration"].strip() if voice == "narrator" else ""
         c["line_at"] = min(max(0.0, float(c["line_at"] or 0)), seconds - 2.0)
         beats, last = [], 0.0
         for b in c["beats"][:4]:
@@ -269,8 +291,10 @@ def tidy(got: dict, clips: int, seconds: int, known: dict[str, str], talk: bool)
         run = run + 1 if out and c["continues"] and c["place"] == out[-1]["place"] and run < CHAIN else 1
         c["continues"] = run > 1
         out.append(c)
+    if goods and not any(c["product"] for c in out):
+        raise ShortError("AI quên đưa sản phẩm vào hình, bấm viết lại.")
     return {"title": got["title"].strip()[:90], "hook": got["hook"].strip()[:60], "description": got["description"].strip(),
-            "tags": [t.strip() for t in got["tags"] if t.strip()][:12], "style": got["style"].strip().rstrip("."), "people": people,
+            "tags": [t.strip() for t in got["tags"] if t.strip()][:12], "style": got["style"].strip().rstrip("."), "product_look": str(got.get("product_look") or "").strip() if goods else "", "people": people,
             "places": places, "clips": out}
 
 
@@ -280,13 +304,18 @@ def write(cid: int, sid: str) -> dict:
 
     ch, cfg, lang = _channel(cid)
     s = load(cid, sid)
-    name, n, sec, talk = languages.get(lang)["name"], s["count"], s["seconds"], s["voice"] == "talk"
+    name, n, sec, who = languages.get(lang)["name"], s["count"], s["seconds"], s["voice"]
+    _, how = shortkinds.of(s.get("kind", ""))
+    photos = sorted(folder(cid, sid).glob("g[1-9].png")) if how["product"] else []
+    if how["product"] and not photos:
+        raise ShortError("Chưa có ảnh sản phẩm: thả ảnh vào rồi bấm Viết lại.")
     ready = lambda c: cast.body(cid, c["name"]).exists()   # noqa: E731 - drawn already: less for the owner to make
-    own = sorted((c for c in cast.load(cid) if c.get("name") and c.get("look")), key=lambda c: not ready(c))
+    own = sorted((c for c in cast.load(cid) if how["own_style"] and c.get("name") and c.get("look")), key=lambda c: not ready(c))
     unit = languages.get(lang)["unit"]
     words = max(6, int((sec - 1.5) * script.units_per_sec({**cfg, "language": lang})))   # as fast as this channel's voice reads
     voice = ((f"The people speak themselves: in a clip with speech, `speaker` is one name of that clip and `line` what they say in {name}, "
-              f"at most {int(words * .6)} {unit}; `line_at` is the second it starts. narration is empty.") if talk else
+              f"at most {int(words * .6)} {unit}; `line_at` is the second it starts. narration is empty.") if who == "talk" else
+             "Nobody speaks and nothing is read: narration, speaker and line are empty; the pictures and their noises tell it." if who == "none" else
              (f"A narrator tells it: `narration` is what is read over each clip in {name}, {int(words * .8)} to {words} {unit}; it adds what the picture "
               "cannot show and never describes it. Nobody in the picture speaks: speaker and line are empty."))
     got = llm.ask(
@@ -294,6 +323,9 @@ def write(cid: int, sid: str) -> dict:
         f"seconds. title, hook, description, tags, narration and lines are in {name}; style, looks, first_frame, beats, camera and sound "
         "in English (they go into the prompts); about: one short sentence in Vietnamese saying what happens in the clip, for the owner.\n"
         "The first clip opens in the middle of something that makes people stop; the last lands the surprise and leads back to the first.\n"
+        f"THE KIND: {how['label']}. {how['write']}\n"
+        + ("product_look: the product in the attached photos, in English: what it is, shape, size, materials, colours, what its label looks like. "
+           "Describe only what is seen.\n" if photos else "product_look is empty and `product` is false in every clip.\n") +
         f"clips: exactly {n}. In each: ONE place (a name from places), at most 2 people (names from people), one clear small action told in "
         f"beats (`until` = the second a beat ends, the last one {sec}), one camera (still, or one slow move), sound = the noises of the "
         "place. No cut inside a clip. first_frame: who is where in the very first picture, left and right.\n"
@@ -302,14 +334,14 @@ def write(cid: int, sid: str) -> dict:
         "people: at most 3, only those seen. look: age, face, hair, build, every garment with its colour - complete, for it is all the "
         "drawing model knows of them; say nothing of what they do. A person of the channel keeps the name given below exactly.\n"
         "places: at most 2; look: the empty place, what stands left, middle and right, the light and the time of day.\n"
-        "style: one sentence for the drawing style, the same for all. No real person, brand, or character that belongs to someone.\n"
+        "style: one sentence for how it looks, the same for all" + (f" ({how['style']})" if how["style"] and not (how["own_style"] and cfg.get("style_prompt")) else "") + ". No real person, brand, or character that belongs to someone.\n"
         f"hook: at most 6 words, shown big over the first 3 seconds. title: up to 70 characters. {voice}",
-        _about(ch) + (f"\nDrawing style of the channel: {str(cfg.get('style_prompt'))[:600]}" if cfg.get("style_prompt") else "")
+        _about(ch) + (f"\nDrawing style of the channel: {str(cfg.get('style_prompt'))[:600]}" if cfg.get("style_prompt") and how["own_style"] else "")
         + ("\n\nPeople of the channel (use them where they fit the idea, first of all those marked READY: their picture exists):\n" + "\n".join(f"- {c['name']}{' (READY)' if ready(c) else ''}: {c['look'][:300]}" for c in own[:30]) if own else "")
-        + "\n\nTHE IDEA\n" + "\n".join(f"{k}: {s['idea'][k]}" for k in ("title", "hook", "story", "twist") if s["idea"].get(k)),
-        SCRIPT, max_tokens=12000)
+        + _about_goods(s.get("product") or {}) + "\n\nTHE IDEA\n" + "\n".join(f"{k}: {s['idea'][k]}" for k in ("title", "hook", "story", "twist") if s["idea"].get(k)),
+        SCRIPT, max_tokens=12000, images=photos)
     known = {c["name"]: c["look"] for c in own}
-    t = tidy(got, n, sec, known, talk)
+    t = tidy(got, n, sec, known, who, bool(photos))
     d = folder(cid, sid)
     for f in d.glob("[ps][0-9].png"):   # (pictures of the script before this one)
         _keep_old(f)
@@ -321,20 +353,24 @@ def write(cid: int, sid: str) -> dict:
     return _change(cid, sid, **t, state="making", error="")
 
 
-def create(cid: int, idea: dict, count: int = 6, seconds: int = 10, voice: str = "narrator") -> dict:
+def create(cid: int, idea: dict, count: int = 6, seconds: int = 10, voice: str = "", kind: str = "", product: dict | None = None) -> dict:
     _channel(cid)
+    kind, how = shortkinds.of(kind)
+    goods = _goods(product) if how["product"] else {}
     idea = {k: str(idea.get(k) or "").strip()[:1500] for k in ("title", "hook", "story", "twist")}
     if not (idea["title"] or idea["story"]):
         raise ShortError("Chọn một ý tưởng hoặc gõ ý của bạn.")
+    if how["product"] and not goods["name"]:
+        raise ShortError("Gõ tên sản phẩm trước.")
     sid = base = time.strftime("%Y%m%d-%H%M%S")
     k = 1
     while folder(cid, sid).exists():
         k += 1
         sid = f"{base}-{k}"
     save(cid, {"id": sid, "at": time.time(), "idea": idea, "count": max(2, min(9, int(count))), "seconds": max(4, min(15, int(seconds))),
-               "voice": "talk" if voice == "talk" else "narrator", "state": "writing", "title": idea["title"], "hook": "", "description": "",
+               "voice": voice if voice in ("narrator", "talk", "none") else how["voice"], "kind": kind, "product": goods, "state": "writing", "title": idea["title"], "hook": "", "description": "",
                "tags": [], "style": "", "people": [], "places": [], "clips": [], "error": ""})
-    return rewrite(cid, sid)
+    return view(cid, sid) if how["product"] else rewrite(cid, sid)   # (a product's photos come first, then rewrite)
 
 
 def rewrite(cid: int, sid: str) -> dict:
@@ -346,13 +382,11 @@ def rewrite(cid: int, sid: str) -> dict:
 
 
 def person_prompt(s: dict, p: dict) -> str:
-    return (f"{s['style']}. Character sheet of one person: {p['look'].rstrip('.')}. Full body from head to shoes, standing straight, facing the "
-            "camera, calm face, arms relaxed, plain white background, even light. One person only, no text, no logo.")
+    return f"{s['style']}. " + shortkinds.of(s.get("kind", ""))[1]["sheet"].replace("{look}", p["look"].rstrip("."))
 
 
 def place_prompt(s: dict, p: dict) -> str:
-    return (f"{s['style']}. {p['look'].rstrip('.')}. Vertical 9:16 picture, eye-level wide view, open floor in the middle. "
-            "Nobody in the picture, no text, no logo.")
+    return f"{s['style']}. " + shortkinds.of(s.get("kind", ""))[1]["place"].replace("{look}", p["look"].rstrip("."))
 
 
 def _attach(s: dict, k: int) -> list[dict]:
@@ -362,6 +396,8 @@ def _attach(s: dict, k: int) -> list[dict]:
         out.append({"file": f"c{k - 1}_last", "say": f"Khung hình cuối đoạn {k - 1} (đặt làm ảnh đầu)", "en": "the first frame: start exactly from this picture"})
     out += [{"file": f"p{i}", "say": p["name"], "en": f"{p['name']}: keep this face, hair and clothes"}
             for i, p in enumerate(s["people"], 1) if p["name"] in c["people"]]
+    if c.get("product"):
+        out.append({"file": "g1", "say": f"Sản phẩm: {(s.get('product') or {}).get('name', '')}", "en": "the product: keep its exact shape, colours, size and label"})
     if not c["continues"]:
         out += [{"file": f"s{i}", "say": f"Bối cảnh: {p['name']}", "en": "the place"} for i, p in enumerate(s["places"], 1) if p["name"] == c["place"]]
     return out
@@ -377,6 +413,7 @@ def _prompt(s: dict, k: int) -> dict:
     d = {"format": f"vertical 9:16, {s['seconds']} seconds, one continuous shot", "style": s["style"],
          "reference_images": {f"image {i}": a["en"] for i, a in enumerate(_attach(s, k), 1)},
          "characters": [{"name": p["name"], "look": p["look"]} for p in s["people"] if p["name"] in c["people"]],
+         "product": f"{s.get('product_look', '')}. Exactly as in its attached picture, never redesigned" if c.get("product") else "",
          "place": next((p["look"] for p in s["places"] if p["name"] == c["place"]), ""),
          "first_frame": ("exactly the attached last frame of the clip before; carry the movement on. " if c["continues"] else "") + c["first_frame"],
          "action": beats, "camera": c["camera"], "sound": c["sound"].rstrip(". ") + "; no music" + ("" if c["line"] else ", nobody speaks")}
@@ -387,7 +424,7 @@ def _prompt(s: dict, k: int) -> dict:
 
             said = spoken_vi(said)
         d["dialogue"] = {"speaker": c["speaker"], "language": languages.get(lang)["name"], "starts_at": f"{c['line_at']:g}s", "words": said}
-    d["avoid"] = AVOID
+    d["avoid"] = AVOID_PRODUCT if c.get("product") else AVOID
     return {a: b for a, b in d.items() if b not in ("", [], {})}
 
 
@@ -404,7 +441,7 @@ def clip_words(s: dict, k: int) -> str:
         end(d["style"]), end(d["format"]).capitalize(),
         *(end(f"Attached {a} is {b}") for a, b in d.get("reference_images", {}).items()),
         *(end(f"{p['name']}: {p['look']}") for p in d.get("characters", [])),
-        *(end(f"{label}: {d[key]}") for label, key in (("Place", "place"), ("First frame", "first_frame")) if d.get(key)),
+        *(end(f"{label}: {d[key]}") for label, key in (("Product", "product"), ("Place", "place"), ("First frame", "first_frame")) if d.get(key)),
         *(end(f"{a}: {b}") for a, b in d.get("action", {}).items()),
         *(end(f"{label}: {d[key]}") for label, key in (("Camera", "camera"), ("Sound", "sound")) if d.get(key)),
         *([f"At {said['starts_at']} {said['speaker']} says in {said['language']}: \"{said['words']}\""] if said else []),
@@ -415,6 +452,8 @@ def view(cid: int, sid: str) -> dict:
     """The Short with its prompts and what is there already, for the page."""
     s, d = load(cid, sid), folder(cid, sid)
     s["lang"] = _channel(cid)[2]
+    s["kind"], how = shortkinds.of(s.get("kind", ""))
+    s["kind_label"], s["needs_photo"] = how["label"], bool(how["product"])
 
     def mark(f: Path) -> int:
         return int(f.stat().st_mtime) if f.exists() else 0
@@ -427,11 +466,12 @@ def view(cid: int, sid: str) -> dict:
         c.update(json=clip_json(s, k), words=clip_words(s, k), have=have, last=mark(d / f"c{k}_last.png"),
                  stale=bool(have and c["continues"] and c.get("grew_from") != s["clips"][k - 2].get("at")),   # the clip before was replaced since
                  attach=[{**a, "ready": (d / f"{a['file']}.png").exists()} for a in _attach(s, k)])
+    s["photos"] = [{"slot": f"g{k}", "have": m} for k in (1, 2, 3) if (m := mark(d / f"g{k}.png"))]
     s["film"] = mark(d / "short.mp4")
     s["old_film"] = bool(s["film"] and s.get("made_of") != _made_of(s))
     s["busy"] = _busy.get(f"{cid}/{sid}", "")
     if s["state"] == "writing" and not s["busy"] and not s["error"]:
-        s["error"] = "App đã khởi động lại giữa lúc viết: bấm Viết lại."
+        s["error"] = "Thả ảnh sản phẩm vào rồi bấm Viết lại." if how["product"] and not s["photos"] else "Chưa viết xong kịch bản: bấm Viết lại."
     return s
 
 
@@ -446,6 +486,8 @@ def edit(cid: int, sid: str, body: dict) -> dict:
         s = load(cid, sid)
         if _busy.get(f"{cid}/{sid}"):
             raise ShortError("Đang làm dở một bước, chờ chút.")
+        if isinstance(body.get("link"), str) and s.get("product"):
+            s["product"]["link"] = body["link"].strip()[:500]
         for k in ("title", "hook", "description", "style"):
             if isinstance(body.get(k), str):
                 s[k] = body[k].strip()
@@ -490,8 +532,9 @@ def _picture(data: bytes, dst: Path) -> None:
 
 def add_picture(cid: int, sid: str, slot: str, data: bytes) -> dict:
     s = load(cid, sid)
-    m = re.fullmatch(r"([ps])([1-9])", slot or "")
-    if not m or int(m[2]) > len(s["people" if m[1] == "p" else "places"]):
+    m = re.fullmatch(r"([psg])([1-9])", slot or "")
+    room = {"p": len(s["people"]), "s": len(s["places"]), "g": 3 if shortkinds.of(s.get("kind", ""))[1]["product"] else 0}
+    if not m or int(m[2]) > room[m[1]]:
         raise ShortError("Không có ô ảnh này.")
     _picture(data, folder(cid, sid) / f"{slot}.png")
     return view(cid, sid)
@@ -646,6 +689,12 @@ def start_make(cid: int, sid: str) -> dict:
 
 
 # ------------------------------------------------------------------ 5. posting
+def _words(s: dict, lang: str) -> str:
+    """The description, with the product's link and what a link that earns has to say."""
+    link = str((s.get("product") or {}).get("link") or "").strip()
+    return f"{s['description']}\n\n👉 {link}\n{EARNS.get(lang, EARNS['en'])}" if link else s["description"]
+
+
 def publish(cid: int, sid: str, where: list[str]) -> dict:
     """The owner's click: public on YouTube Shorts and / or as a Reel of the Page. Each place once."""
     from .pipeline import facebook, youtube
@@ -657,14 +706,14 @@ def publish(cid: int, sid: str, where: list[str]) -> dict:
     faults = []
     if "youtube" in where and not s.get("yt"):
         try:
-            y = youtube.upload(cid, f, f"{s['title'][:91]} #shorts", hashtags.with_tags(s["description"], tags, "shorts"), s.get("tags") or [],
+            y = youtube.upload(cid, f, f"{s['title'][:91]} #shorts", hashtags.with_tags(_words(s, lang), tags, "shorts"), s.get("tags") or [],
                                {**cfg, "language": lang, "privacy": "public"}, None, None, None, lambda m: None)
             _change(cid, sid, yt={"id": y, "url": f"https://youtube.com/shorts/{y}", "at": time.time()}, state="posted")
         except Exception as e:  # noqa: BLE001 - the other place is still tried; both are told
             faults.append(f"YouTube: {str(e)[:200]}")
     if "facebook" in where and not s.get("fb"):
         try:
-            r = facebook.upload_reel(cid, f, hashtags.with_tags(facebook.with_title(s["title"], s["description"]), tags, "reels"))
+            r = facebook.upload_reel(cid, f, hashtags.with_tags(facebook.with_title(s["title"], _words(s, lang)), tags, "reels"))
             _change(cid, sid, fb=r, state="posted")
         except Exception as e:  # noqa: BLE001
             faults.append(f"Facebook: {str(e)[:200]}")

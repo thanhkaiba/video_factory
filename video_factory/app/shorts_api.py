@@ -9,6 +9,7 @@ from pathlib import Path
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
+from . import shortkinds
 from . import shortmaker as M
 
 router = APIRouter(prefix="/api/channels/{cid}/shorts")
@@ -24,12 +25,12 @@ def _do(fn, *a):
 @router.get("")
 def listing(cid: int):
     _do(M._channel, cid)
-    return {"ideas": M.ideas_of(cid), "shorts": M.all_of(cid)}
+    return {"ideas": M.ideas_of(cid), "shorts": M.all_of(cid), "kinds": shortkinds.listing()}
 
 
 @router.post("/ideas")
 def ideas(cid: int, body: dict):
-    return _do(M.start_find, cid, str(body.get("wish") or ""))
+    return _do(M.start_find, cid, str(body.get("wish") or ""), str(body.get("kind") or ""), body.get("product"))
 
 
 @router.post("")
@@ -39,7 +40,7 @@ def new(cid: int, body: dict):
         count, seconds = int(body.get("count") or 6), int(body.get("seconds") or 10)
     except (TypeError, ValueError) as e:
         raise HTTPException(400, "Số đoạn và số giây phải là số.") from e
-    return _do(M.create, cid, idea, count, seconds, str(body.get("voice") or ""))
+    return _do(M.create, cid, idea, count, seconds, str(body.get("voice") or ""), str(body.get("kind") or ""), body.get("product"))
 
 
 @router.post("/{sid}")
@@ -87,7 +88,7 @@ def remove(cid: int, sid: str):
 
 @router.get("/{sid}/file/{name}")
 def file(cid: int, sid: str, name: str, download: int = 0):
-    if not re.fullmatch(r"(?:[ps][1-9]|c[1-9]_last)\.png|(?:c[1-9]|short)\.mp4", name):
+    if not re.fullmatch(r"(?:[psg][1-9]|c[1-9]_last)\.png|(?:c[1-9]|short)\.mp4", name):
         raise HTTPException(404, "Không có file này.")
     f = _do(M.folder, cid, sid) / name
     if not f.exists():
