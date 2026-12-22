@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import random
+import re
 import shutil
 import subprocess
 import wave
@@ -132,7 +133,8 @@ def scene_clip(image: Path, out: Path, frames: int, motion: str, width: int, hei
         try:
             run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(image), *ins, "-filter_complex", graph, "-map", "[v]",
                  "-frames:v", str(frames), *_venc(15), "-an", str(out)])
-            return
+            if not 0 <= frames_in(out) < frames - 2:   # (a clip cut short with no error: made plainly below)
+                return
         except Exception:  # noqa: BLE001
             pass
     if overlay:
@@ -155,6 +157,14 @@ HOLD_MAX = 300.0   # seconds: a picture held through a passage is one clip at mo
 HOLD_ZOOM = 1.0    # its move, as a share of a scene's move: spread over minutes it is already slow
 HOLD_3D_MOVES = ("pan_right", "push_tl", "pan_left", "zoom_in", "push_br")   # a held picture's glide with depth, in turn
 SECOND_SHOT = 4.6   # seconds: a scene at least this long may cut to its second picture
+
+
+def frames_in(clip: Path) -> int:
+    """How many pictures a clip really holds (its packets counted, nothing decoded); -1 when it cannot be told."""
+    r = subprocess.run([config.find_tool("ffmpeg"), "-hide_banner", "-i", str(clip), "-map", "0:v:0", "-c", "copy", "-f", "null", "-"],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    got = re.findall(r"frame=\s*(\d+)", r.stderr or "")
+    return int(got[-1]) if got else -1
 
 
 def two_shots(first: Path, second: Path, out: Path) -> None:
@@ -674,6 +684,12 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
             _keep(out, key)
         clips.append((f"clips/{out.name}", sc["dur"], style[i % len(style)] if style else "fade"))
         tick(0.6 * (i + 1) / len(scenes))
+    # every picture as long as its words, or everything after it is ahead of the voice (JP #144, 2026-12-22)
+    for path, secs, _style in clips:
+        got, want = frames_in(project / path), int(round((secs + fade) * fps))
+        if 0 <= got < want - 3:
+            (project / path).with_suffix(".key").unlink(missing_ok=True)
+            raise RuntimeError(f"Cảnh {Path(path).stem} dựng ra chỉ {got / fps:.1f} giây, đúng ra {want / fps:.1f} giây: dừng để hình không lệch lời.")
     if reused:
         log(f"Dùng lại {reused} cảnh đã dựng ở lần trước.")
     build_voice_track(scenes, project / "voice.wav")

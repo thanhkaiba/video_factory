@@ -989,6 +989,24 @@ def _run(project: Path, n_frames: int, log, timeout: int | None = None) -> Path 
     return out
 
 
+def _one_format(frames: Path) -> int:
+    """Every frame of a card with its see-through layer. The renderer writes a frame that covers the whole picture without
+    one (RGB, not RGBA); FFmpeg starts its filters over when the format changes and the scene's own picture is gone by
+    then: the clip ended there, half a second long, with no error (JP #144, 2026-12-22: two chapter openings cut to
+    nothing, the pictures 27 s ahead of the voice from there on). Returns how many were written again."""
+    from PIL import Image
+
+    n = 0
+    for f in sorted(Path(frames).glob("frame_*.png")):
+        with Image.open(f) as im:
+            if im.mode == "RGBA":
+                continue
+            im = im.convert("RGBA")
+        im.save(f, compress_level=1)
+        n += 1
+    return n
+
+
 def make(jobs: list[dict], work: Path, width: int, height: int, lang: str, log=print) -> dict[int, list[dict]]:
     """jobs: [{"scene": i, "kind": hook|chapter|name|mark, "vars": {...}, "tile": Path | None}].
     Returns {scene: [{"frames": dir, "start": first frame number, "count": n, "x", "y"}, ...]} for what came out."""
@@ -1026,6 +1044,7 @@ def make(jobs: list[dict], work: Path, width: int, height: int, lang: str, log=p
                 (proj / "index.html").write_text(html, encoding="utf-8")
                 frames = _run(proj, n, log)
             if frames:
+                _one_format(frames)
                 for k, j in enumerate(mine):
                     out.setdefault(j["scene"], []).append({"kind": kind, "frames": frames, "start": k * FRAMES[kind] + 1, "count": FRAMES[kind], "x": x, "y": y})
         except Exception as e:  # noqa: BLE001 - this kind is left out, the video goes on

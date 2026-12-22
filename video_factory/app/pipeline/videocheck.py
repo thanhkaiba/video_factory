@@ -51,6 +51,14 @@ def check(path: Path, expected: float = 0.0, *, film: bool = False) -> tuple[lis
         if start is not None:
             freezes.append((start, dur))
         found["freezes"] = freezes
+    from .render import frames_in   # the pictures' own length: the file is as long as its sound (JP #144: 27 s of them missing)
+
+    rate = re.search(r"Video:.*?([\d.]+) fps", err)
+    pics = frames_in(path) if rate and dur else -1
+    if pics > 0:
+        found["picture"] = round(pics / float(rate.group(1)), 1)
+        if found["picture"] < dur - 2.0:
+            problems.append(f"phần hình ngắn hơn phần tiếng {dur - found['picture']:.0f} giây: hình chạy trước lời ở đoạn sau")
     if not re.search(r"Stream #\S+.*Video:", err):
         problems.append("file không có hình")
     if not re.search(r"Stream #\S+.*Audio:", err):
