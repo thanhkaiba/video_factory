@@ -19,7 +19,7 @@ import math
 import shutil
 from pathlib import Path
 
-from . import motion
+from . import motion, papermap
 
 FRAMES = 270   # 9 s at motion.FPS
 JS = ("gsap/dist/gsap.min.js", "d3-array/dist/d3-array.min.js", "d3-geo/dist/d3-geo.min.js",
@@ -361,6 +361,8 @@ function card(k, d, start, secs, still) {
   q(".border").setAttribute("d", fpath(borders));
   const hot = (d.hot_countries || []);
   q(".hotland").setAttribute("d", fpath({type: "FeatureCollection", features: countries.features.filter(f => hot.includes(f.properties.name))}));
+  const PAPER = d.look === "paper";
+  if (PAPER) paperReady(box, d, k, fpath, countries, hot, U, W, H, B);
   const NL = d.legs.length, lines = [], lens = [];
   d.legs.forEach((leg, j) => {
     const rd = fpath({type: "LineString", coordinates: leg}) || "";
@@ -414,6 +416,7 @@ function card(k, d, start, secs, still) {
       ld.setAttribute("x1", x + (nx - x) * k); ld.setAttribute("y1", y + (ny - y) * k); ld.setAttribute("x2", nx); ld.setAttribute("y2", ny);
     } else if (ld) ld.remove();
   });
+  const circles = PAPER ? d.stops.map((s, i) => s.hot ? paperCircle(box, pts[i][0], pts[i][1], 34 * U) : null) : [];
   // the places the earlier maps named, still there: a small dot, its name only where it covers nothing
   (d.past || []).forEach((s, i) => {
     const [x, y] = flat([s.lon, s.lat]), dot = q(".old.p" + i), lb = q(".olbl.p" + i);
@@ -459,6 +462,7 @@ function card(k, d, start, secs, still) {
     qa(".stop").forEach(e => e.style.transform = "scale(1)"); qa(".lbl, .lead, .hotland").forEach(e => e.style.opacity = 1);
     if (nt) { nt.style.transform = "scale(1)"; nt.querySelectorAll(".strip").forEach(s => s.style.transform = "translateY(" + (-5 * +s.dataset.i) + "%)"); }
     qa(".ring").forEach(e => e.style.opacity = 0.5);
+    if (PAPER) { paperHot(box, H); qa(".title .c").forEach(e => e.style.opacity = 1); }
     fls.forEach(fl => { fl.style.opacity = 0.9; fl.style.strokeDashoffset = 0; }); sail(2.3);
     return;
   }
@@ -481,7 +485,7 @@ function card(k, d, start, secs, still) {
                       return [a[0] + u * dx, a[1] + u * dy, a[2] * c0 / Math.cosh(rho * s + r0)]; };
     }
     const dur = Math.max(0.5, Math.min(2.3, 0.5 + 0.75 * Math.abs(S))), fly = q(".fly"), e = {v: 0};
-    const thin = [[".coast", 1.6], [".border", 1], [".was", 5]].map(([c, n]) => [q(c), n]), dots = qa(".old");
+    const thin = (PAPER ? [[".coast", 2.8], [".border", 1.6], [".was", 5]] : [[".coast", 1.6], [".border", 1], [".was", 5]]).map(([c, n]) => [q(c), n]), dots = qa(".old");
     const go = () => {
       const [cx, cy, vw] = view(e.v), s = W / vw;
       fly.style.transform = `translate(${W / 2 - cx * s}px, ${H / 2 - cy * s}px) scale(${s})`;
@@ -494,6 +498,13 @@ function card(k, d, start, secs, still) {
     tl.fromTo(q(".was"), {opacity: 0.9}, {opacity: 0, duration: dur, ease: "power1.inOut"}, start + 0.1);
     tl.to(qa(".olbl"), {opacity: 1, duration: 0.4}, start + 0.1 + dur * 0.85);
     EARLY = Math.min(2.0, 2.6 - 0.1 - 0.85 * dur);
+  } else if (PAPER) {   // the first map: the whole sheet, then down to the region
+    const fly = q(".fly"), e = {s: 0.42};
+    fly.style.transformOrigin = "50% 50%";
+    const go = () => { fly.style.transform = `scale(${e.s})`; };
+    go();
+    tl.set(q(".cam"), {opacity: 1}, start);
+    tl.to(e, {s: 1, duration: 1.7, ease: "power3.inOut", onUpdate: go}, start + 0.15);
   } else {
   // the globe
   const g50 = topo("countries-50m.json"), gland = topojson.feature(g50, g50.objects.countries);
@@ -518,8 +529,20 @@ function card(k, d, start, secs, still) {
   }
   tl.fromTo(q(".cam"), {scale: 1}, {scale: PUSH, duration: secs - 2.2 + EARLY, ease: "power1.inOut"}, start + 2.2 - EARLY);
   // the countries the story is about light up as the globe lands, and pulse once
+  if (PAPER) {
+    const [rc, y0, y1] = paperHot(box, H), hp = {y: y1};
+    rc.setAttribute("y", y1);
+    tl.set(q(".hotland"), {opacity: 1}, start);
+    tl.to(hp, {y: y0, duration: 0.9, ease: "steps(11)", onUpdate: () => rc.setAttribute("y", hp.y)}, start + 2.5 - EARLY);
+    const cs = qa(".title .c");
+    tl.set(cs, {opacity: 1, stagger: Math.min(0.06, 1.1 / Math.max(1, cs.length))}, start + 0.6);
+    if (q(".sub")) tl.fromTo(q(".sub"), {opacity: 0}, {opacity: 1, duration: 0.25}, start + 1.8);
+    // the paper is never quite still: a new lie of the grain five times a second
+    for (let i = 0; i * 0.2 < secs; i++) tl.set(q(".grain"), {x: ((i * 37) % 23 - 11) * U, y: ((i * 53) % 19 - 9) * U}, start + i * 0.2);
+  } else {
   tl.to(q(".hotland"), {opacity: 1, duration: 0.6, ease: "power1.out"}, start + 2.5 - EARLY);
   tl.to(q(".hotland"), {opacity: 0.55, duration: 0.5, ease: "sine.inOut", yoyo: true, repeat: 3}, start + 3.1 - EARLY);
+  }
   tl.to(q(".hdr"), {opacity: 1, duration: 0.5}, start + 0.35);
   // the lanes drawn in the order they come (a branch with its siblings), each stop when its lane reaches it
   const order = d.lane_at, span = 2.4, steps = Math.max(1, Math.max(...order) + 1), each = span / steps;
@@ -537,12 +560,14 @@ function card(k, d, start, secs, still) {
     const at = shown[i] ?? (start + 2.6 - EARLY);
     tl.to(q(".stop.s" + i), {scale: 1, duration: 0.35, ease: "back.out(2)"}, at);
     tl.to(qa(".lbl.s" + i + ", .lead.s" + i), {opacity: 1, duration: 0.35}, at + 0.1);
-    const ring = q(".ring.s" + i);
+    if (circles[i]) { circles[i][0].style.strokeDashoffset = circles[i][1]; tl.to(circles[i][0], {strokeDashoffset: 0, duration: 0.55, ease: "power1.inOut"}, at + 0.35); }
+    const ring = PAPER ? null : q(".ring.s" + i);
     if (ring) tl.fromTo(ring, {scale: 0.6, opacity: 0.9}, {scale: 3, opacity: 0, duration: 1.1, immediateRender: false, repeat: Math.ceil((secs - (at - start)) / 1.1), ease: "power1.out"}, at);
   });
   if (nt) {
     const t1 = start + 2.6 - EARLY + span + 0.15;
-    tl.to(nt, {scale: 1, duration: 0.5, ease: "back.out(2.4)"}, t1);
+    if (PAPER) { tl.set(nt, {scale: 1}, t1); tl.from(nt.querySelectorAll(".tile"), {opacity: 0, scale: 1.5, duration: 0.16, stagger: 0.07}, t1); }
+    else tl.to(nt, {scale: 1, duration: 0.5, ease: "back.out(2.4)"}, t1);
     nt.querySelectorAll(".strip").forEach((s, n, all) => tl.fromTo(s, {yPercent: 0}, {yPercent: -5 * +s.dataset.i, duration: 1.2 + 0.1 * (all.length - n), ease: "power1.out"}, t1 + 0.1));
   }
   fls.forEach(fl => {
@@ -555,13 +580,15 @@ function card(k, d, start, secs, still) {
 """
 
 
-def _card_html(k: int, d: dict) -> str:
+def _card_html(k: int, d: dict, u: float = 1.0) -> str:
+    paper = d.get("look") == "paper"
     stops = d["stops"]
     leads = "".join(f'<line class="lead s{i}{" hot" if s.get("hot") else ""}"/>' for i, s in enumerate(stops))
     note = f'<div class="note">{motion._odo(d["note"])}</div>' if d.get("note") else ""
     dots = "".join(f'<div class="stop s{i}{" hot" if s.get("hot") else ""}"></div>' + (f'<div class="ring s{i}"></div>' if s.get("hot") else "")
                    + f'<div class="lbl s{i}{" hot" if s.get("hot") else ""}">{motion._esc(s.get("name", ""))}</div>' for i, s in enumerate(stops))
-    hdr = (f'<div class="hdr"><div class="bar"></div><div class="tbox"><div class="title">{motion._esc(d.get("title", ""))}</div>'
+    fig = f'<div class="fig">{motion._esc(d["fig"])}</div>' if paper and d.get("fig") else ""
+    hdr = (f'<div class="hdr"><div class="bar"></div><div class="tbox">{fig}<div class="title">{motion._esc(d.get("title", ""))}</div>'
            + (f'<div class="sub">{motion._esc(d.get("subtitle", ""))}</div>' if d.get("subtitle") else "") + "</div></div>") if d.get("title") else ""
     src = f'<div class="src">{motion._esc(d.get("source", ""))}</div>' if d.get("source") else ""
     defs = ('<defs><filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.2" result="b"/>'
@@ -581,11 +608,16 @@ def _card_html(k: int, d: dict) -> str:
     was = '<path class="was"/>' if fr else ""
     old = "".join(f'<div class="old p{i}"></div><div class="olbl p{i}">{motion._esc(s["name"])}</div>' for i, s in enumerate(d.get("past") or []))
     globe = "" if fr else f'<svg class="globe">{defs}<path class="atmo"/><path class="sphere"/><path class="grat"/><path class="gland"/></svg>'
-    return (f'<div class="stage"><div class="fly"><div class="cam">' + back
+    if paper:
+        globe = ""
+    base = papermap.under(k, u) if paper else ""
+    grain = '<div class="grain"></div>' if paper else ""
+    hotland = (f'<clipPath id="hot{k}" class="hotclip"><rect/></clipPath><g clip-path="url(#hot{k})"><path class="hotland"/><path class="hotdots" fill="url(#dotp{k})"/></g>' if paper else '<path class="hotland"/>')
+    return (f'<div class="stage{" paper" if paper else ""}"><div class="fly"><div class="cam">' + back
             + f'<img class="relief" src="assets/relief_{k}.jpg" alt="">'
-            + (last if near else "") + f'<div class="tint"></div><svg class="flat{" places" if carries == "none" else ""}">{defs}<path class="hotland"/><path class="coast"/><path class="border"/>'
+            + (last if near else "") + f'<div class="tint"></div><svg class="flat{" places" if carries == "none" else ""}">{defs}{base}{hotland}<path class="coast"/><path class="border"/>'
             f'{was}{lanes}{ships}</svg><svg class="leads">{leads}</svg>{old}{dots}{note}</div></div>{globe}'
-            f'<div class="vig"></div>{hdr}{src}</div>')
+            f'<div class="vig"></div>{grain}{hdr}{src}</div>')
 
 
 # a tanker seen from above (owner 2026-12-20: the arrow-like marker was small and did not read as a ship): its wake, the
@@ -606,7 +638,7 @@ def page(cards: list[dict], w: int, h: int, still: bool, frames: int = FRAMES) -
     total = secs * len(cards)
     u = min(w, h) / 1080
     clips = "\n".join(f'<div id="c{k}" class="clip" data-start="{k * secs:.4f}" data-duration="{secs:.4f}" data-track-index="1" '
-                      f'data-layout-allow-overflow data-layout-allow-overlap>{_card_html(k, d)}</div>' for k, d in enumerate(cards))
+                      f'data-layout-allow-overflow data-layout-allow-overlap>{_card_html(k, d, u)}</div>' for k, d in enumerate(cards))
     data = json.dumps([{**d, "w": w, "h": h} for d in cards], ensure_ascii=False)
     scripts = "".join(f'<script src="assets/{Path(f).name}"></script>' for f in JS)
     return f"""<!doctype html>
@@ -619,6 +651,7 @@ html, body {{ margin: 0; background: #07101d; }}
 #root {{ position: relative; width: {w}px; height: {h}px; overflow: hidden; --u: {u:.4f}px; font-family: VFBody, sans-serif; color: #fff; }}
 .clip {{ position: absolute; inset: 0; }}
 {CSS}
+{papermap.CSS if any(d.get("look") == "paper" for d in cards) else ""}
 </style></head>
 <body>
 <div id="root" data-composition-id="geomap" data-start="0" data-duration="{total:.4f}" data-width="{w}" data-height="{h}" data-fps="{motion.FPS}">
@@ -628,6 +661,7 @@ html, body {{ margin: 0; background: #07101d; }}
 window.__timelines = window.__timelines || {{}};
 const tl = gsap.timeline({{ paused: true }});
 const SHIP_SIZE = {SHIP_SIZE};
+{papermap.SCRIPT if any(d.get("look") == "paper" for d in cards) else ""}
 {SCRIPT}
 const CARDS = {data};
 CARDS.forEach((d, k) => card(k, d, k * {secs:.6f}, {secs:.6f}, {"true" if still else "false"}));
@@ -740,6 +774,8 @@ def card_data(spec: dict, w: int, h: int, log=print) -> dict | None:
                     and not any(near(p, s) or p["name"] == s["name"] for s in stops + past):
                 past.append(p)
         more["past"] = past[-8:]
+    if spec.get("look") == "paper":
+        more.update(look="paper", fig=str(spec.get("fig") or "")[:12])
     return {"push": 1.1 if hot else 1.07, "lean": lean, **more, "traffic": spec["traffic"] if spec.get("traffic") in TRAFFIC else "ships",
             "title": str(spec.get("title") or ""), "subtitle": str(spec.get("subtitle") or ""), "source": str(spec.get("source") or ""),
             "stops": stops, "legs": legs, "leg_stops": pairs, "lane_at": lane_at, "box": box, "hot_countries": country_names(spec.get("hot_countries") or []),
@@ -804,7 +840,13 @@ def _render(specs: list[dict], work: Path, w: int, h: int, lang: str, still: boo
     proj = _project(work, lang)
     from PIL import Image
 
+    if any(d.get("look") == "paper" for d in cards):
+        papermap.dress(proj, w, h, lang)
     for k, d in enumerate(cards):
+        if d.get("look") == "paper":   # (printed lines only: no relief is cut for it)
+            for name in ("relief", "last", "wide"):
+                Image.new("RGB", (8, 8), (233, 229, 218)).save(proj / "assets" / f"{name}_{k}.jpg")
+            continue
         im = relief(d["box"], w, h, log)
         (im if im is not None else Image.new("RGB", (w, h), (12, 22, 38))).save(proj / "assets" / f"relief_{k}.jpg", quality=92)
         for name, key in (("last", "view"), ("wide", "wide")) if d.get("from") else ():

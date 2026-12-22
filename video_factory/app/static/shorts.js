@@ -24,8 +24,8 @@ function renderShorts(el, ch) {
         <button type="button" class="btn primary fit" id="sm-find">Tìm ý tưởng hot</button>
         <button type="button" class="btn fit" id="sm-own">Viết luôn theo ý tôi gõ</button></div>
       <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:12px">
-        <label>Số đoạn <select id="sm-count">${[3, 4, 5, 6, 7, 8, 9].map((n) => `<option ${n === 6 ? "selected" : ""}>${n}</option>`).join("")}</select></label>
-        <label>Mỗi đoạn <select id="sm-sec">${[8, 10, 15].map((n) => `<option value="${n}" ${n === 10 ? "selected" : ""}>${n} giây</option>`).join("")}</select></label>
+        <label>Số đoạn <select id="sm-count">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<option ${n === 6 ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+        <label>Mỗi đoạn <select id="sm-sec">${[6, 8, 10, 15].map((n) => `<option value="${n}" ${n === 10 ? "selected" : ""}>${n} giây</option>`).join("")}</select></label>
         <label>Tiếng <select id="sm-voice"><option value="narrator">Giọng kể của kênh</option><option value="talk">Nhân vật tự nói</option><option value="none">Chỉ tiếng động</option></select></label></div>
       <div id="sm-ideas" style="margin-top:12px"></div></div>
     <div id="sm-list">${loading("Đang tải Short…")}</div>`;
@@ -44,7 +44,7 @@ function smKind(voice) {   // the kind chosen: what it is, the product's fields,
   const k = smKinds.find((x) => x.key === $("#sm-kind").value) || smKinds[0]; if (!k) return;
   $("#sm-kind-note").textContent = k.note;
   $("#sm-goods").hidden = !k.product;
-  if (voice) $("#sm-voice").value = k.voice;
+  if (voice) { $("#sm-voice").value = k.voice; $("#sm-count").value = k.count; }
 }
 
 async function smNew(ch, idea) {

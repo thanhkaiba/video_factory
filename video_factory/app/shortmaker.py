@@ -24,6 +24,7 @@ from pathlib import Path
 from . import cast, config, db, hashtags, languages, seo, shortkinds
 
 W, H, FPS = 1080, 1920, 30
+SHOTS = 8            # the most quick scenes in one clip of a kind that is told in them (shortkinds: shots)
 CHAIN = 3            # clips in a row that may grow from each other's last frame: a face drifts a little at every join
 REEL_MAX = 90.0      # seconds: Facebook's limit for a Reel
 AVOID = "subtitles, on-screen text, letters, logos, extra people, extra fingers, cuts to another shot"
@@ -261,7 +262,7 @@ SCRIPT = _obj(title=_S, hook=_S, description=_S, tags=_list(_S), style=_S, produ
               places=_list(_obj(name=_S, look=_S)), clips=_list(CLIP))
 
 
-def tidy(got: dict, clips: int, seconds: int, known: dict[str, str], voice: str, goods: bool = False) -> dict:
+def tidy(got: dict, clips: int, seconds: int, known: dict[str, str], voice: str, goods: bool = False, shots: bool = False, cast_max: int = 2) -> dict:
     """The AI's script made sure of: names that exist, at most two people in a clip (Flow holds two), the beats inside the
     clip, and no more than CHAIN clips growing from each other's last frame."""
     people = [{"name": n, "look": known.get(n) or p["look"].strip()} for p in got["people"] if (n := p["name"].strip())][:4]
@@ -274,21 +275,21 @@ def tidy(got: dict, clips: int, seconds: int, known: dict[str, str], voice: str,
     for c in got["clips"][:clips]:
         c = dict(c)
         c["place"] = c["place"] if c["place"] in spots else (out[-1]["place"] if out else places[0]["name"])
-        c["people"] = [n for n in dict.fromkeys(c["people"]) if n in names][:2]
+        c["people"] = [n for n in dict.fromkeys(c["people"]) if n in names][:cast_max]
         c["product"] = bool(goods and c.get("product"))
         c["speaker"] = c["speaker"] if voice == "talk" and c["speaker"] in c["people"] else ""
         c["line"] = c["line"].strip() if c["speaker"] else ""
         c["narration"] = c["narration"].strip() if voice == "narrator" else ""
         c["line_at"] = min(max(0.0, float(c["line_at"] or 0)), seconds - 2.0)
         beats, last = [], 0.0
-        for b in c["beats"][:4]:
+        for b in c["beats"][:SHOTS if shots else 4]:
             if b["what"].strip() and last < seconds:
                 last = min(float(seconds), max(last + 1, float(b["until"] or 0)))
                 beats.append({"until": round(last, 1), "what": b["what"].strip()})
         if beats:
             beats[-1]["until"] = float(seconds)
         c["beats"] = beats
-        run = run + 1 if out and c["continues"] and c["place"] == out[-1]["place"] and run < CHAIN else 1
+        run = run + 1 if out and not shots and c["continues"] and c["place"] == out[-1]["place"] and run < CHAIN else 1
         c["continues"] = run > 1
         out.append(c)
     if goods and not any(c["product"] for c in out):
@@ -315,6 +316,7 @@ def write(cid: int, sid: str) -> dict:
     words = max(6, int((sec - 1.5) * script.units_per_sec({**cfg, "language": lang})))   # as fast as this channel's voice reads
     voice = ((f"The people speak themselves: in a clip with speech, `speaker` is one name of that clip and `line` what they say in {name}, "
               f"at most {int(words * .6)} {unit}; `line_at` is the second it starts. narration is empty.") if who == "talk" else
+             "The clip's own sound carries it: write what is heard in sound and in the beats; narration, speaker and line are empty." if how["sings"] else
              "Nobody speaks and nothing is read: narration, speaker and line are empty; the pictures and their noises tell it." if who == "none" else
              (f"A narrator tells it: `narration` is what is read over each clip in {name}, {int(words * .8)} to {words} {unit}; it adds what the picture "
               "cannot show and never describes it. Nobody in the picture speaks: speaker and line are empty."))
@@ -326,9 +328,10 @@ def write(cid: int, sid: str) -> dict:
         f"THE KIND: {how['label']}. {how['write']}\n"
         + ("product_look: the product in the attached photos, in English: what it is, shape, size, materials, colours, what its label looks like. "
            "Describe only what is seen.\n" if photos else "product_look is empty and `product` is false in every clip.\n") +
-        f"clips: exactly {n}. In each: ONE place (a name from places), at most 2 people (names from people), one clear small action told in "
-        f"beats (`until` = the second a beat ends, the last one {sec}), one camera (still, or one slow move), sound = the noises of the "
-        "place. No cut inside a clip. first_frame: who is where in the very first picture, left and right.\n"
+        f"clips: exactly {n}. In each: ONE place (a name from places), at most {how['cast']} people (names from people), " + (f"told in quick scenes: beats (`until` = "
+        f"the second a scene ends, the last one {sec}), camera = how it travels over the paper" if how["shots"] else f"one clear small action told in "
+        f"beats (`until` = the second a beat ends, the last one {sec}), one camera (still, or one slow move)") + ", sound = the noises of the "
+        "place. " + ("" if how["shots"] else "No cut inside a clip. ") + "first_frame: who is where in the very first picture, left and right.\n"
         "continues: true only when the clip carries straight on from the last picture of the clip before: same place, same people, no time "
         "passed; its first picture will BE that last picture. A new place, time or angle is false.\n"
         "people: at most 3, only those seen. look: age, face, hair, build, every garment with its colour - complete, for it is all the "
@@ -341,7 +344,7 @@ def write(cid: int, sid: str) -> dict:
         + _about_goods(s.get("product") or {}) + "\n\nTHE IDEA\n" + "\n".join(f"{k}: {s['idea'][k]}" for k in ("title", "hook", "story", "twist") if s["idea"].get(k)),
         SCRIPT, max_tokens=12000, images=photos)
     known = {c["name"]: c["look"] for c in own}
-    t = tidy(got, n, sec, known, who, bool(photos))
+    t = tidy(got, n, sec, known, who, bool(photos), how["shots"], how["cast"])
     d = folder(cid, sid)
     for f in d.glob("[ps][0-9].png"):   # (pictures of the script before this one)
         _keep_old(f)
@@ -367,7 +370,7 @@ def create(cid: int, idea: dict, count: int = 6, seconds: int = 10, voice: str =
     while folder(cid, sid).exists():
         k += 1
         sid = f"{base}-{k}"
-    save(cid, {"id": sid, "at": time.time(), "idea": idea, "count": max(2, min(9, int(count))), "seconds": max(4, min(15, int(seconds))),
+    save(cid, {"id": sid, "at": time.time(), "idea": idea, "count": max(1, min(9, int(count))), "seconds": max(4, min(15, int(seconds))),
                "voice": voice if voice in ("narrator", "talk", "none") else how["voice"], "kind": kind, "product": goods, "state": "writing", "title": idea["title"], "hook": "", "description": "",
                "tags": [], "style": "", "people": [], "places": [], "clips": [], "error": ""})
     return view(cid, sid) if how["product"] else rewrite(cid, sid)   # (a product's photos come first, then rewrite)
@@ -410,13 +413,16 @@ def _prompt(s: dict, k: int) -> dict:
     for b in c["beats"]:
         beats[f"{t:g}-{b['until']:g}s"] = b["what"]
         t = b["until"]
-    d = {"format": f"vertical 9:16, {s['seconds']} seconds, one continuous shot", "style": s["style"],
+    kind = shortkinds.of(s.get("kind", ""))[1]
+    shots = kind["shots"]
+    how = f"{len(c['beats'])} quick scenes one after another, exactly as timed in action" if shots else "one continuous shot"
+    d = {"format": f"vertical 9:16, {s['seconds']} seconds, {how}", "style": s["style"],
          "reference_images": {f"image {i}": a["en"] for i, a in enumerate(_attach(s, k), 1)},
          "characters": [{"name": p["name"], "look": p["look"]} for p in s["people"] if p["name"] in c["people"]],
          "product": f"{s.get('product_look', '')}. Exactly as in its attached picture, never redesigned" if c.get("product") else "",
          "place": next((p["look"] for p in s["places"] if p["name"] == c["place"]), ""),
          "first_frame": ("exactly the attached last frame of the clip before; carry the movement on. " if c["continues"] else "") + c["first_frame"],
-         "action": beats, "camera": c["camera"], "sound": c["sound"].rstrip(". ") + "; no music" + ("" if c["line"] else ", nobody speaks")}
+         "action": beats, "camera": c["camera"], "sound": c["sound"].rstrip(". ") + ("" if kind["sings"] else "; no music" + ("" if c["line"] else ", nobody speaks"))}
     if c["line"]:
         said = c["line"]
         if lang == "vi":   # a video model reads digits wrongly
@@ -424,7 +430,9 @@ def _prompt(s: dict, k: int) -> dict:
 
             said = spoken_vi(said)
         d["dialogue"] = {"speaker": c["speaker"], "language": languages.get(lang)["name"], "starts_at": f"{c['line_at']:g}s", "words": said}
-    d["avoid"] = AVOID_PRODUCT if c.get("product") else AVOID
+    d["avoid"] = AVOID_PRODUCT if c.get("product") else AVOID.replace(", cuts to another shot", "") if shots else AVOID
+    if kind["sings"]:
+        d["avoid"] = "any words but the ones named in action, wrong spelling, logos, extra characters, camera movement"
     return {a: b for a, b in d.items() if b not in ("", [], {})}
 
 
@@ -707,7 +715,7 @@ def publish(cid: int, sid: str, where: list[str]) -> dict:
     if "youtube" in where and not s.get("yt"):
         try:
             y = youtube.upload(cid, f, f"{s['title'][:91]} #shorts", hashtags.with_tags(_words(s, lang), tags, "shorts"), s.get("tags") or [],
-                               {**cfg, "language": lang, "privacy": "public"}, None, None, None, lambda m: None)
+                               {**cfg, "language": lang, "privacy": "public", "made_for_kids": bool(cfg.get("made_for_kids") or shortkinds.of(s.get("kind", ""))[1]["kids"])}, None, None, None, lambda m: None)
             _change(cid, sid, yt={"id": y, "url": f"https://youtube.com/shorts/{y}", "at": time.time()}, state="posted")
         except Exception as e:  # noqa: BLE001 - the other place is still tried; both are told
             faults.append(f"YouTube: {str(e)[:200]}")

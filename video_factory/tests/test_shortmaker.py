@@ -259,3 +259,32 @@ def test_a_product_keeps_its_photo_its_facts_and_its_link(ch, tmp_path, monkeypa
         M.write(ch, sid)
     with pytest.raises(M.ShortError):
         M.add_picture(ch, _made(ch, [_clip()]), "g1", b.getvalue())
+
+
+def test_words_for_children_are_said_and_spelled_in_the_clip_and_posted_as_made_for_kids(ch, monkeypatch):
+    from app.pipeline import youtube
+
+    sid = _made(ch, [_clip(people=[], narration="", beats=[{"until": 3, "what": "a cow walks in, COW pops up"}, {"until": 10, "what": "a PIG"}], sound="a voice says cow")])
+    M._change(ch, sid, kind="words", voice="none", state="ready", hot_tags=[])
+    d = json.loads(M.view(ch, sid)["clips"][0]["json"])
+    assert "nobody speaks" not in d["sound"] and "spelling" in d["avoid"] and "on-screen text" not in d["avoid"] and "characters" not in d
+    (M.folder(ch, sid) / "short.mp4").write_bytes(b"x")
+    seen = []
+    monkeypatch.setattr(youtube, "upload", lambda cid, f, title, desc, tags, cfg, *a, **k: seen.append(cfg["made_for_kids"]) or "abc")
+    M.publish(ch, sid, ["youtube"])
+    M._change(ch, sid, kind="story", yt=None)
+    M.publish(ch, sid, ["youtube"])
+    assert seen == [True, False]
+    t = M.tidy(_script([_clip(people=["Tí", "Bà", "Ba"])], people=[{"name": n, "look": n} for n in ("Tí", "Bà", "Ba")]), 1, 10, {}, "none", shots=True, cast_max=3)
+    assert len(t["clips"][0]["people"]) == 3
+
+
+def test_a_legend_is_told_in_quick_scenes_inside_one_clip(ch):
+    five = [{"until": 2 * k, "what": f"scene {k}"} for k in range(1, 6)]
+    t = M.tidy(_script([_clip(beats=five), _clip(beats=five, continues=True)]), 2, 10, {}, "narrator", shots=True)
+    assert [len(c["beats"]) for c in t["clips"]] == [5, 5] and not any(c["continues"] for c in t["clips"])
+    sid = _made(ch, [_clip()])
+    M._change(ch, sid, kind="legend", **t)
+    d = json.loads(M.view(ch, sid)["clips"][0]["json"])
+    assert "5 quick scenes" in d["format"] and "cuts to another shot" not in d["avoid"] and list(d["action"])[-1] == "8-10s"
+    assert "one continuous shot" in json.loads(M.clip_json({**M.load(ch, sid), "kind": "story"}, 1))["format"]

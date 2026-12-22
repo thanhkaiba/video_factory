@@ -158,3 +158,16 @@ def test_a_long_map_scene_is_drawn_to_its_end(tmp_path, monkeypatch):
     asked.clear()
     geomap.clip({}, tmp_path, 1920, 1080, 30, 90 * 30, "ja", tmp_path / "m.mp4")
     assert asked["f"] == geomap.MAX_FRAMES
+
+
+def test_the_paper_look_dresses_only_the_maps_that_ask_for_it():
+    from app.pipeline import geomap, papermap
+
+    spec = {"title": "題", "subtitle": "副", "stops": [{"name": "A", "lat": 35, "lon": 139, "hot": True}, {"name": "B", "lat": 1, "lon": 103}], "note": "9,000 km"}
+    plain = geomap.card_data(spec, 1280, 720)
+    paper = geomap.card_data({**spec, "look": "paper", "fig": "図 01"}, 1280, 720)
+    assert "look" not in plain and paper["look"] == "paper"
+    a, b = geomap.page([plain], 1280, 720, True), geomap.page([paper, paper], 1280, 720, True)
+    assert "stage paper" not in a and papermap.CSS not in a and 'class="globe"' in a
+    assert "stage paper" in b and "図 01" in b and '<svg class="globe">' not in b
+    assert 'id="seap0"' in b and "url(#seap1)" in b   # (each map its own patterns: those of a hidden card draw nothing)

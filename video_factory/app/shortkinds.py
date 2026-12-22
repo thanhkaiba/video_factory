@@ -15,7 +15,14 @@ own_style     the channel's drawing style and people belong to this kind; `style
 search        what this kind is called when looking for Shorts of it
 idea, write   what makes this kind work, for whoever finds the idea and whoever writes it
 sheet, place  the words around a character's and a place's picture prompt
-product       the owner gives photos of a product that must stay itself"""
+product       the owner gives photos of a product that must stay itself
+shots         one clip holds several quick scenes (its beats), not one shot
+cast          the most people in one clip (2: what Flow's Characters hold; its ingredients take a third picture)
+sings         the video model itself makes the voice heard, and the words seen, that the beats ask for
+kids          made for children: YouTube has to be told when it is posted
+count         how many clips it is made of unless the owner chooses
+
+family, legend and words follow three Reels the owner sent on 2026-12-22 (their pace and build, not their people or pictures)."""
 from __future__ import annotations
 
 SHEET = ("Character sheet of one person: {look}. Full body from head to shoes, standing straight, facing the camera, calm face, arms relaxed, "
@@ -53,13 +60,16 @@ KINDS: dict[str, dict] = {
                  "background, even light. One figurine only, no text, no logo.",
         "place": "{look}. Vertical 9:16 macro picture from very near, shallow depth of field, the object fills the frame. No people, no text, no logo."},
     "family": {
-        "group": "Kể chuyện", "label": "Gia đình", "note": "Tình huống trong nhà ai cũng từng gặp: vợ chồng, bố mẹ con cái, ông bà. Nhân vật tự nói.", "voice": "talk", "own_style": False,
-        "search": "funny or touching everyday family situations, husband and wife, parents and children",
-        "style": "warm 3D animated family film look, soft rounded shapes, big expressive eyes, cosy home light",
-        "idea": "A moment every family knows, seen from a funny or touching side: a misunderstanding, a small lie found out, a kindness done in secret. "
-                "Nobody is humiliated or hit; children are never frightened or in danger.",
-        "write": "A little scene played by the family: short everyday lines, a look or a silence before the turn, the laugh or the lump in the throat in the "
-                 "last clip. At most one or two short lines a clip, said by one person."},
+        "group": "Kể chuyện", "label": "Gia đình 3D", "note": "Bố mẹ và em bé 3D trong tình huống nhà nào cũng gặp. Cắt nhanh 2 giây một cảnh, diễn bằng nét mặt.",
+        "voice": "none", "own_style": False, "shots": True, "cast": 3, "count": 2,
+        "search": "funny 3d animated family, parents and baby at night, husband and wife",
+        "style": "3D animated family film look, soft rounded faces, very big expressive eyes, real cloth and hair, warm bedside light",
+        "idea": "One tiny trouble every parent or couple knows (three in one bed, the last piece of cake, who gets up at night), told by faces alone so that anybody in "
+                "any country laughs. Nobody is humiliated or hit; a child is never frightened or in danger.",
+        "write": "Quick cuts of about 2 seconds: a very near face, then the one small thing that causes it (a baby's foot in mum's cheek), then the other's face, then everybody "
+                 "from straight above; each goes one step further. No waiting shots. The last cut is the calm face that caused it all, close to the very first picture, so the "
+                 "video runs round. The family wears the same home clothes throughout; say in each beat who is seen and what the face does.",
+        },
     "faces": {
         "group": "Vui, dễ thương", "label": "Đồ vật có mặt", "note": "Trái cây, đồ dùng, con vật có mắt miệng tự nói chuyện: than thở, cãi nhau, mách mẹo.", "voice": "talk", "own_style": False,
         "search": "talking fruits, talking food and objects with faces",
@@ -86,6 +96,21 @@ KINDS: dict[str, dict] = {
                 "opens a bigger question.",
         "write": "Start in the middle of the quarrel or the discovery. Short sharp lines, faces near. Something is settled in this episode; the last clip opens the "
                  "next question on a face or a thing in a hand. No beating, no blood, nobody is humiliated for fun."},
+    "legend": {
+        "group": "Kể chuyện", "label": "Truyền thuyết giấy cắt", "note": "Truyện cổ, tích xưa bằng giấy cắt nhiều lớp trên nền bản đồ cổ. Mỗi đoạn gói 4-5 cảnh nhanh.",
+        "voice": "narrator", "own_style": False, "shots": True, "count": 3,
+        "search": "folk tale and legend animations, history in paper cut style",
+        "style": "layered paper-cut collage, hand-cut edges with soft drop shadows between the layers, on an aged parchment map with faint grid lines, a compass rose and "
+                 "small sailing ships; muted ochre, teal, brick red and cream",
+        "idea": "A legend, a folk tale or a scene of old history whose turns can be seen as pictures: a banishment, a voyage, a gift, a return. Tell it as it is "
+                "handed down; say it is a legend. Where versions differ, take the best known.",
+        "write": "The whole legend from the wrong done to the reward, each clip one part of it. In every clip the beats are 4 or 5 quick scenes of about 2 to 2.5 seconds, each a "
+                 "NEW picture of the story with one big thing that moves (a boat slides over paper waves, a seed drops and a vine unfolds, a sail rises), and says how it turns into "
+                 "the next: a layer slides away, a page folds, the camera flies along the map. People are big paper puppets jointed at the arms, their feelings plain in face and hand. "
+                 "places: the map with the lands of the tale as paper islands and palaces. Clothes, houses and boats of that country and time. continues is false.",
+        "sheet": "Paper-cut puppet of one person: {look}. Whole figure from head to feet, standing, facing the camera, layered coloured paper with cut edges and small shadows, plain "
+                 "cream background. One figure only, no text, no logo.",
+        "place": "{look}. Vertical 9:16 layered paper-cut picture on an aged parchment map, seen from a little above, open room in the middle. Nobody in the picture, no text, no logo."},
     "horror": {
         "group": "Kể chuyện", "label": "Truyện ma", "note": "Chuyện rợn người kiểu dân gian hoặc đời thường, sợ vì không khí chứ không máu me.", "voice": "narrator",
         "own_style": True, "search": "ghost stories, animated horror stories",
@@ -110,6 +135,19 @@ KINDS: dict[str, dict] = {
         "idea": "A cartoon baby or toddler takes a grown-up thing very seriously: runs a shop, scolds dad, gives a report. The joke is in the logic. Always safe, fully dressed, "
                 "a grown-up near; never water, heights, fire, choking food, crying in fear.",
         "write": "One situation, the baby sure of being right, the grown-up losing the argument. Short lines with a child's logic; the last line tops it."},
+    "words": {
+        "group": "Vui, dễ thương", "label": "Học từ cho bé", "note": "Trái cây, con vật, màu sắc lần lượt đi ra, chữ 3D bật lên, đọc tên. Đăng YouTube ở chế độ dành cho trẻ em.",
+        "voice": "none", "own_style": False, "shots": True, "sings": True, "kids": True, "count": 6,
+        "search": "learn english words for kids, fruits and animals names for toddlers",
+        "style": "3D animated video for toddlers, glossy soft shapes, huge sparkling eyes, small smile, tiny arms and shoes, one plain pastel background without a horizon, soft "
+                 "studio light",
+        "idea": "One small set of English words a toddler knows by sight (farm animals, fruits, colours, shapes, things that go), 3 words a clip. The set is right and "
+                "complete enough to be useful; no brand, no known cartoon character.",
+        "write": "Every clip: the camera never moves; 3 characters come one after another. Each walks in from one side, stops in the middle facing us, its English name pops up "
+                 "above its head in big puffy 3D capital letters of its own colour while a bright friendly voice says the word once, it does one happy hop, walks out on the "
+                 "other side as the next comes in. In every beat write the word exactly as it is spelled, in capitals. Describe each character fully in its beat (people is empty). "
+                 "The same background colour in all clips. sound: the voice saying the words, soft steps, a small chime.",
+        },
     "mindset": {
         "group": "Tò mò, suy ngẫm", "label": "Người que ý nghĩa", "note": "Người que kể một bài học bằng hình ảnh ẩn dụ, ví dụ kỷ luật đấu với hứng thú.", "voice": "narrator",
         "own_style": False, "search": "stickman motivation, life lessons animation",
@@ -155,9 +193,9 @@ KINDS: dict[str, dict] = {
 def of(kind: str) -> tuple[str, dict]:
     """The kind asked for, or the story."""
     k = kind if kind in KINDS else "story"
-    return k, {"style": "", "sheet": SHEET, "place": PLACE, "product": False, **KINDS[k]}
+    return k, {"style": "", "sheet": SHEET, "place": PLACE, "product": False, "shots": False, "cast": 2, "sings": False, "kids": False, "count": 6, **KINDS[k]}
 
 
 def listing() -> list[dict]:
     """For the page's menu."""
-    return [{"key": k, "group": x["group"], "label": x["label"], "note": x["note"], "voice": x["voice"], "product": bool(x.get("product"))} for k, x in KINDS.items()]
+    return [{"key": k, "group": x["group"], "label": x["label"], "note": x["note"], "voice": x["voice"], "product": bool(x.get("product")), "count": x.get("count", 6)} for k, x in KINDS.items()]
