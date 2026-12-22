@@ -6267,6 +6267,20 @@ def _cut_short_safe(vid: int) -> None:
         db.log(vid, f"Chưa cắt được Shorts để xem trước: {e}")
 
 
+def fit_title(title: str, most: int = 80) -> str:
+    """A film's title short enough for its Short, never cut in the middle: a part between dashes goes first, the one that
+    says which episode stays (#145, 2026-12-22, went out as "... - Phim Trung Quốc Vietsub - Tập")."""
+    from . import seo
+
+    t = " ".join(str(title or "").split())
+    parts = re.split(r"\s+[-|–]\s+", t)
+    while len(t) > most and len(parts) > 1:
+        spare = [k for k in range(1, len(parts)) if not seo.MARK.search(parts[k])] or [len(parts) - 1]
+        parts.pop(max(spare, key=lambda k: len(parts[k])))
+        t = " - ".join(parts)
+    return t if len(t) <= most else t[:most].rsplit(" ", 1)[0].rstrip(" -|–:,")
+
+
 def cut_teaser(vid: int) -> dict:
     """Cut the Short (teaser.mp4) from the long video: the stretch the AI finds strongest (or its opening), vertical
     1080 x 1920, the picture in the middle over a blurred copy of itself, the title above, the lines below in large
@@ -6282,7 +6296,7 @@ def cut_teaser(vid: int) -> dict:
     clean = proj / "teaser_src.mp4"   # the long video without its words (an audio story): the Short writes its own
     src = clean if clean.exists() else proj / "final.mp4"
     secs = max(20, min(59, int(cfg.get("shorts_seconds") or 50)))
-    title = (v["title"] or "")[:80]
+    title = fit_title(v["title"] or "")
     cta = languages.text(cfg.get("language") or "vi", "teaser_cta")
     whole = _whole_short(proj, cfg)
     if whole:   # the video is a Short already: the whole of it (the owner for Trà Sen 2026-12-14: "làm short full video")
@@ -6398,7 +6412,7 @@ def more_shorts(vid: int, full_id: str, publish_at: str | None = None) -> int:
     used += [(x["t0"], x["t0"] + x["length"]) for x in have]
     clean = proj / "teaser_src.mp4"
     src = clean if clean.exists() else proj / "final.mp4"
-    title = (v["title"] or "")[:80]
+    title = fit_title(v["title"] or "")
     lang = cfg.get("language") or "vi"
     cta = languages.text(lang, "teaser_cta")
     made = 0
@@ -6460,7 +6474,7 @@ def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
         cfg = _publish_cfg(ch["config"], v)
         proj = project_dir(vid)
         out = proj / "teaser.mp4"
-        title = (v["title"] or "")[:80]
+        title = fit_title(v["title"] or "")
         cta = languages.text(cfg.get("language") or "vi", "teaser_cta")
         info = _teaser_ready(vid) or cut_teaser(vid)
         headline = info["headline"]

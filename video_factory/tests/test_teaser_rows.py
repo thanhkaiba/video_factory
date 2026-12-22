@@ -27,3 +27,13 @@ def test_long_japanese_lines_take_two_rows(tmp_path):
 def test_a_spaced_language_wraps_by_itself(tmp_path):
     title, caps = _write(tmp_path, [(0, 4, "Sư phụ, hổ yêu này chưa từng hại ai cả mà thầy vẫn giết nó sao")], {"lines": ["Giết sư phụ hay tha cho ông ấy đây hả con"], "size": 74}, lang="vi")
     assert "\\N" not in caps[0] and "\\N" not in title[0]
+
+
+def test_a_long_title_loses_a_whole_part_and_keeps_its_episode():
+    from app import jobs
+
+    long = "[Vietsub] Nghịch Mệnh Tượng Sư: Rắn Chết Trên Xà - Phim Trung Quốc Vietsub - Tập 1-18"
+    assert jobs.fit_title(long) == "[Vietsub] Nghịch Mệnh Tượng Sư: Rắn Chết Trên Xà - Tập 1-18"
+    assert jobs.fit_title("Ngắn - Tập 2") == "Ngắn - Tập 2"
+    cut = jobs.fit_title("một hai ba bốn năm sáu bảy tám chín mười " * 4)
+    assert len(cut) <= 80 and not cut.endswith(" ") and cut.split()[-1] in "một hai ba bốn năm sáu bảy tám chín mười".split()
