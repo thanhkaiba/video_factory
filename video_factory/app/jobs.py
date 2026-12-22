@@ -7630,6 +7630,12 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
     except Exception as e:
         from . import rent
 
+        if vid in _cancel:   # stopped by the owner, and the step it was in ended with a fault of its own (its program was
+            # ended): #145, 2026-12-22, went down as an error and the self-repair started the stopped video again
+            db.update_video(vid, status="cancelled", error="")
+            db.log(vid, f"Đã huỷ. (Bước đang làm dừng giữa chừng: {str(e)[:120]})")
+            _held.update(vid=vid, until=time.time() + HOLD_TURN_S)
+            return
         cause = e
         while cause is not None and not isinstance(cause, rent.RentError):
             cause = cause.__cause__ or cause.__context__

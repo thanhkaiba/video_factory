@@ -202,6 +202,10 @@ def _retry(inc: dict, vid: int | None, why: str) -> bool:
     return True
 
 
+def _retries(iid: int, vid: int | None) -> int:
+    return sum(a.get("what") == "retry" and a.get("video") == vid for a in (_get(iid) or {}).get("actions") or [])
+
+
 def _quiet_log(m: str, replace: bool = False) -> None:
     pass
 
@@ -705,6 +709,9 @@ def handle(inc: dict, vid: int | None) -> None:
         changed = any(a.get("what") == "setting_changed" and not a.get("reverted") for a in inc["actions"])
         if failed and (changed or TRANSIENT.search(text)):
             _retry(inc, vid, "đã có cách khắc phục cho lỗi này")
+        elif failed and _retries(inc["id"], vid):   # run again once already, and the same fault: now it is told
+            _update(inc["id"], status="open")
+            db.notify(vid, "error", f"Tự sửa lỗi chưa xử lý được: {text[:120]}. Xem trang Tự sửa lỗi.")
         return
     account = bool(ACCOUNT.search(text))
     if failed and not account and TRANSIENT.search(text):
@@ -731,15 +738,17 @@ def handle(inc: dict, vid: int | None) -> None:
         if g:
             ans = {"action": "change_setting", "option_id": g["id"], "reason": "chọn theo loại lỗi (không có AI để chẩn đoán)", "code_bug": False}
             _act(inc, "rule_decision", target=g["id"])
+    tried = _retries(inc["id"], vid)
     done = bool(ans) and _apply(inc, vid, ans, opts)
+    again = _retries(inc["id"], vid) > tried   # put back in the queue just now: not a failure to tell the owner of (yet)
     code_bug = bool(ans.get("code_bug")) if ans else not account
     if account and not done:
         _update(inc["id"], status="account")
         _act(inc, "account", why="tài khoản/khoá API cần nạp tiền hoặc kiểm tra, và không có nhà cung cấp nào khác để chuyển sang")
         return
     if not code_bug:
-        _update(inc["id"], status="worked_around" if done else "open")
-        if not done:
+        _update(inc["id"], status="worked_around" if done or again else "open")
+        if not done and not again:   # (it fails the same way again: no second retry, and then it is told)
             db.notify(vid, "error", f"Tự sửa lỗi chưa xử lý được: {text[:120]}. Xem trang Tự sửa lỗi.")
         return
     # A bug in the code: any setting change above is only a stopgap until the code is fixed.
