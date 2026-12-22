@@ -297,7 +297,8 @@ def test_a_downloaded_picture_has_the_name_the_prompt_calls_it_by(ch):
     assert [M.asset_name(s, f) for f in ("p1", "p2", "s1", "c1_last", "c2")] == ["ti", "ba", "yard", "doan1_cuoi", "doan2"]
     v = M.view(ch, sid)
     refs = [json.loads(c["json"])["reference_images"] for c in v["clips"]]
-    assert list(refs[0]) == ["image 1 (ti)", "image 2 (ba)", "image 3 (yard)"] and list(refs[1])[0] == "image 1 (doan1_cuoi)"
+    assert list(refs[0]) == ["image 1 (start frame)"] and list(refs[1]) == ["image 1 (doan1_cuoi)"]
+    assert all(f"Attached image {i} ({n})" in v["clips"][0]["opening"] for i, n in enumerate(("ti", "ba", "yard"), 1)) and not v["clips"][1]["opening"]
     twins = {**s, "people": [{"name": "Bà", "look": "a"}, {"name": "Bà", "look": "b"}]}
     assert len({M.asset_name(twins, f) for f in ("p1", "p2")}) == 2
 
@@ -359,3 +360,13 @@ def test_the_flow_button_opens_the_owners_project(ch):
     with pytest.raises(M.ShortError):
         M.set_flow_link(ch, "https://example.com/project/1")
     assert M.set_flow_link(ch, "") == M.FLOW
+
+
+def test_a_clip_starts_from_a_picture_with_everyone_in_it(ch):
+    """From loose pictures Flow made up the opening: one woman in bed, the other popping out at 4 s (the owner, 2026-12-22)."""
+    sid = _made(ch, [_clip(people=["Tí", "Bà"], first_frame="Tí lies left, Bà lies right"), _clip(people=[], first_frame="an empty yard")])
+    s, (a, b) = M.load(ch, sid), M.view(ch, sid)["clips"]
+    assert "Exactly 2 people in the picture: Tí and Bà" in a["opening"] and "Tí lies left, Bà lies right" in a["opening"]
+    assert "Nobody in the picture" in b["opening"] and "start exactly from this picture" in a["json"]
+    shots = next(k for k in M.shortkinds.KINDS if M.shortkinds.of(k)[1]["shots"])
+    assert not M.opens({**s, "kind": shots}, 1) and "start frame" not in M.clip_json({**s, "kind": shots}, 1)

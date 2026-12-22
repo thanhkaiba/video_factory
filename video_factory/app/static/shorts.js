@@ -207,28 +207,33 @@ function smPictures(ch, s, left) {
 
 function smClips(ch, s) {
   const n = Math.min(Math.max(1, SM.clip), s.clips.length), c = s.clips[n - 1], left = s.clips.filter((x) => !x.have).length;
-  const need = c.attach.filter((a) => !a.ready && !a.onflow);
+  const need = c.attach.filter((a) => !a.ready && !a.onflow), ready = c.attach.filter((a) => a.ready).length, frames = !!(c.opening || c.continues);
+  const refs = `<div class="sm-refs">${c.attach.map((a, i) => (a.ready ? `<a href="${smFile(ch, s, a.file + ".png", s.at || 0, 1)}" title="Tải ảnh này"><img src="${smFile(ch, s, a.file + ".png", c.have + i + (s.clips[n - 2]?.have || 0))}" alt="">${i + 1}. ${esc(a.say)}${a.name ? `<br><small>${esc(a.name)}.png</small>` : ""}</a>` : `<span class="muted"><i class="sm-empty">${a.onflow || /_last$/.test(a.file) ? "Trong Flow" : ""}</i>${i + 1}. ${esc(a.say)}${a.onflow || /_last$/.test(a.file) ? "" : "<br>(chưa có)"}</span>`)).join("") || '<span class="muted">Đoạn này không cần ảnh.</span>'}</div>
+    ${ready > 1 ? `<button type="button" class="btn small fit" data-sm="pics">Tải cả ${ready} ảnh</button>` : ""}
+    ${need.length ? `<p class="muted">${need.some((a) => /_last$/.test(a.file)) ? `Khung hình cuối đoạn ${n - 1}: thả video đoạn ${n - 1} vào app để app cắt cho, rồi bấm hình ở đây để tải về.` : "Quay lại bước Ảnh để thêm ảnh còn thiếu."}</p>` : ""}`;
   return `<p class="sm-do"><b>Việc của bạn:</b> ${left ? `tạo ${left} đoạn còn thiếu trên Flow, làm lần lượt từ đoạn 1. Có thể để tới khi xong hết rồi thả cả ${left} video vào một lần.` : "đã đủ video, sang bước ghép."}</p>
     <div class="sm-tabs" role="tablist" aria-label="Các đoạn">${s.clips.map((x, k) => `<button type="button" role="tab" aria-selected="${k + 1 === n}" class="${x.have ? "done" : ""}" data-clip-tab="${k + 1}">${x.have ? "✓ " : ""}Đoạn ${k + 1}</button>`).join("")}</div>
     <article class="sm-box sm-clip"><div class="sm-zone sm-screen" data-zone="c${n}">${c.have ? `<video src="${smFile(ch, s, `c${n}.mp4`, c.have)}" controls preload="metadata" playsinline aria-label="Đoạn ${n}"></video>` : `<div class="sm-empty">Kéo thả<br>video đoạn ${n}<br>vào đây</div>`}</div>
       <div><h4>Đoạn ${n}${c.continues ? ` <span class="badge">nối tiếp đoạn ${n - 1}</span>` : ""}</h4><p>${esc(c.about)}</p>
         ${c.stale ? `<p class="sm-err" role="alert">Đoạn ${n - 1} đã được thay sau khi làm đoạn này: xem lại chỗ nối.</p>` : ""}
         <ol class="sm-how">
-          <li><b>Mở Flow và đặt đúng chế độ.</b> <div class="sm-line">${smFlow()}</div>
-            <p>Tắt công tắc ngôi sao (Agent). Bấm nút ngay cạnh nó, chọn <b>Video → ${c.continues ? "Frames" : "Ingredients"} → 9:16 → 720p → ${s.seconds} giây → x1</b>, đúng như hình:</p>
-            <img class="sm-guide" src="/static/art/flow/${c.continues ? "frames" : "ingredients"}.png" alt="Bảng chọn của Flow: Video, ${c.continues ? "Frames" : "Ingredients"}, 9:16, 720p, x1">
+          ${c.opening ? `<li><b>Làm ảnh mở đầu trước, không tốn credit.</b> Ảnh này có sẵn đủ người đúng chỗ, video chỉ việc cho ảnh chuyển động nên không tự lòi thêm người.
+            <div class="sm-line">${smFlow()}<span class="muted">Tắt công tắc ngôi sao, nút cạnh nó để <b>Image</b>, khung <b>9:16</b>.</span></div>
+            <p>Gắn các ảnh dưới đây đúng thứ tự (nút + hoặc gõ @), rồi dán prompt ảnh và gửi:</p>${refs}
+            <div class="sm-line"><button type="button" class="btn primary fit" data-copy="o${n}">Copy prompt ảnh mở đầu</button></div>
+            <p>Chọn ảnh ${c.people.length ? `có đủ <b>${c.people.map(esc).join(", ")}</b>, không thừa ai, mặt và quần áo đúng` : "đúng cảnh"}. Chưa đúng thì tạo lại ảnh, đừng làm video vội.</p></li>` : ""}
+          <li><b>${c.opening ? "Chuyển sang phần Video." : "Mở Flow và đặt đúng chế độ."}</b> ${c.opening ? "" : `<div class="sm-line">${smFlow()}</div>`}
+            <p>Tắt công tắc ngôi sao (Agent). Bấm nút ngay cạnh nó, chọn <b>Video → ${frames ? "Frames" : "Ingredients"} → 9:16 → 720p → ${s.seconds} giây → x1</b>, đúng như hình:</p>
+            <img class="sm-guide" src="/static/art/flow/${frames ? "frames" : "ingredients"}.png" alt="Bảng chọn của Flow: Video, ${frames ? "Frames" : "Ingredients"}, 9:16, 720p, x1">
             <p class="muted">Nút phải hiện chữ <b>Video</b>. Nếu hiện Nano Banana là đang ở phần làm ảnh. Xem số credit ở cuối bảng trước khi gửi: 10 giây 720p là 30 credit, 360p để làm nháp là 10 credit (giá ngày 22/12/2026).</p></li>
-          <li>${c.continues ? `<b>Đặt khung hình cuối đoạn ${n - 1} vào ô Start.</b> Ô End để trống. Không cần gắn thêm ảnh nào, người và bối cảnh đã có trong khung hình đó.` : "<b>Gắn ảnh vào ô nhập, đúng thứ tự này.</b> Bấm nút + ở góc trái ô (hoặc gõ @) rồi chọn ảnh. Ảnh nào chưa có trong Flow thì bấm vào hình dưới đây để tải về rồi kéo thả lên, chỉ cần làm một lần."}
-            <div class="sm-refs">${c.attach.map((a, i) => (a.ready ? `<a href="${smFile(ch, s, a.file + ".png", s.at || 0, 1)}" title="Tải ảnh này"><img src="${smFile(ch, s, a.file + ".png", c.have + i + (s.clips[n - 2]?.have || 0))}" alt="">${i + 1}. ${esc(a.say)}${a.name ? `<br><small>${esc(a.name)}.png</small>` : ""}</a>` : `<span class="muted"><i class="sm-empty">${a.onflow || /_last$/.test(a.file) ? "Trong Flow" : ""}</i>${i + 1}. ${esc(a.say)}${a.onflow || /_last$/.test(a.file) ? "" : "<br>(chưa có)"}</span>`)).join("") || '<span class="muted">Đoạn này không cần ảnh.</span>'}</div>
-            ${c.attach.filter((a) => a.ready).length > 1 ? `<button type="button" class="btn small fit" data-sm="pics">Tải cả ${c.attach.filter((a) => a.ready).length} ảnh</button>` : ""}
-            ${need.length ? `<p class="muted">${need.some((a) => /_last$/.test(a.file)) ? `Khung hình cuối đoạn ${n - 1}: lấy ngay trong Flow từ video đoạn ${n - 1}, hoặc thả video đó vào app để app cắt cho.` : "Quay lại bước Ảnh để thêm ảnh còn thiếu."}</p>` : ""}</li>
-          <li><b>Copy prompt, dán vào cùng ô đó, rồi gửi.</b>
+          <li>${c.opening ? "<b>Đặt ảnh mở đầu vừa chọn vào ô Start.</b> Ô End để trống. Không gắn thêm ảnh nào khác." : c.continues ? `<b>Đặt khung hình cuối đoạn ${n - 1} vào ô Start.</b> Ô End để trống. Không cần gắn thêm ảnh nào, người và bối cảnh đã có trong khung hình đó.${refs}` : `<b>Gắn ảnh vào ô nhập, đúng thứ tự này.</b> Bấm nút + ở góc trái ô (hoặc gõ @) rồi chọn ảnh. Ảnh nào chưa có trong Flow thì bấm vào hình dưới đây để tải về rồi kéo thả lên, chỉ cần làm một lần.${refs}`}</li>
+          <li><b>Copy prompt video, dán vào cùng ô đó, rồi gửi.</b>
             <div class="sm-line"><button type="button" class="btn primary fit" data-copy="j${n}">Copy prompt (JSON)</button><button type="button" class="btn fit" data-copy="w${n}">Copy dạng câu</button></div></li>
           <li><b>Đưa video đã tạo vào đây:</b><div class="sm-line">${smDrop(`c${n}`, c.have ? "Thay video" : "Chọn video", "video/*", c.have ? "" : "primary")}${left > 1 ? `<label class="btn fit">Thả nhiều video một lần<input type="file" accept="video/*" multiple class="sr-only" data-many></label>` : ""}</div>
             ${left > 1 ? '<p class="muted">Nhiều video thì app xếp theo thứ tự bạn tải về, vào các đoạn còn trống. Xem lại từng đoạn cho đúng.</p>' : ""}</li></ol>
         ${s.voice === "none" ? '<p class="muted">Đoạn này không có lời đọc, chỉ tiếng động.</p>' : s.voice === "talk" ? (c.speaker ? `<label>${esc(c.speaker)} nói <textarea rows="2" data-clip="${n}" data-f="line">${esc(c.line)}</textarea></label><label>Phụ đề hiện từ giây <input type="number" min="0" max="${s.seconds}" step="0.1" value="${c.line_at}" data-clip="${n}" data-f="line_at" class="sm-num"></label>` : '<p class="muted">Đoạn này không có lời.</p>')
           : `<label>Lời kể app sẽ đọc (sửa được) <textarea rows="2" data-clip="${n}" data-f="narration">${esc(c.narration)}</textarea></label>`}
-        <details><summary>Xem prompt</summary><pre>${esc(c.json)}</pre></details></div></article>
+        <details><summary>Xem prompt</summary>${c.opening ? `<p class="muted">Ảnh mở đầu</p><pre>${esc(c.opening)}</pre><p class="muted">Video</p>` : ""}<pre>${esc(c.json)}</pre></details></div></article>
     ${smFlowLink()}
     <div class="sm-foot">${n > 1 ? `<button type="button" class="btn fit" data-clip-tab="${n - 1}">← Đoạn ${n - 1}</button>` : ""}
       ${n < s.clips.length ? `<button type="button" class="btn ${c.have ? "primary" : ""} fit" data-clip-tab="${n + 1}">Đoạn ${n + 1} →</button>` : `<button type="button" class="btn ${left ? "" : "primary"} fit" data-go="5">Tiếp: ghép và đăng →</button>`}</div>`;
@@ -293,7 +298,7 @@ function smBind(el, ch, s) {
   el.querySelectorAll("[data-clip-tab]").forEach((b) => { b.onclick = () => act(async () => { await keep(); SM.clip = +b.dataset.clipTab; smDraw(ch); }); });
   el.querySelectorAll("[data-copy]").forEach((b) => { b.onclick = () => act(async () => {
     const id = b.dataset.copy, k = +id.slice(1) - 1, now = await keep();   // a look or line just changed is in the prompt that is copied
-    await smCopy({ p: () => now.people[k].prompt, s: () => now.places[k].prompt, j: () => now.clips[k].json, w: () => now.clips[k].words }[id[0]]());
+    await smCopy({ p: () => now.people[k].prompt, s: () => now.places[k].prompt, j: () => now.clips[k].json, w: () => now.clips[k].words, o: () => now.clips[k].opening }[id[0]]());
     toast("Đã copy, dán vào Flow.");
   }); });
   el.querySelectorAll("[data-use]").forEach((b) => { b.onclick = () => act(async () => { await keep(); show(await api(smUrl(ch, s, `/picture/${b.dataset.use}`), "POST")); toast("Đã đổi ảnh."); }); });

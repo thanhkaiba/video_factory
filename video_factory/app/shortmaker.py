@@ -349,7 +349,8 @@ def write(cid: int, sid: str) -> dict:
         f"clips: exactly {n}. In each: ONE place (a name from places), at most {how['cast']} people (names from people), " + (f"told in quick scenes: beats (`until` = "
         f"the second a scene ends, the last one {sec}), camera = how it travels over the paper" if how["shots"] else f"one clear small action told in "
         f"beats (`until` = the second a beat ends, the last one {sec}), one camera (still, or one slow move)") + ", sound = the noises of the "
-        "place. " + ("" if how["shots"] else "No cut inside a clip. ") + "first_frame: who is where in the very first picture, left and right.\n"
+        "place. " + ("" if how["shots"] else "No cut inside a clip. ") + "first_frame: who is where in the very first picture, left and right" + ("" if how["shots"] else
+        "; it is drawn as a picture first, so everyone in the clip's people is already in it, each by name, with posture and what the hands hold") + ".\n"
         "continues: true only when the clip carries straight on from the last picture of the clip before: same place, same people, no time "
         "passed; its first picture will BE that last picture. A new place, time or angle is false.\n"
         "people: at most 3, only those seen. look: age, face, hair, build, every garment with its colour - complete, for it is all the "
@@ -438,6 +439,27 @@ def _attach(s: dict, k: int) -> list[dict]:
     return [{**a, "name": asset_name(s, a["file"])} for a in out]
 
 
+def opens(s: dict, k: int) -> bool:
+    """Whether clip k needs an opening picture of its own. Given only loose pictures of people and a place, Flow makes up the opening:
+    Bà Mận sat in bed alone and Hạnh popped out beside her at 4 s, though first_frame said both lay there (2026-12-22, 30 credits).
+    A picture costs nothing and is looked at first. Quick scenes that cut from one to the next have no one opening picture."""
+    c = s["clips"][k - 1]
+    return not c["continues"] and not shortkinds.of(s.get("kind", ""))[1]["shots"]
+
+
+def opening_prompt(s: dict, k: int) -> str:
+    """The prompt of clip k's opening picture: the place and the people from their pictures, everyone already where they start."""
+    c = s["clips"][k - 1]
+    end = lambda x: str(x).strip().rstrip(".") + "."   # noqa: E731
+    here = [n for n in c["people"] if n in c["first_frame"]] or c["people"]
+    refs = [f"Attached image {i} ({a['name']}) is {a['en']}" + (": the same room or ground, the same things in it, the same light; the view may move closer to fit the people" if a["file"][0] == "s" else "")
+            for i, a in enumerate(_attach(s, k), 1)]
+    count = (f"Exactly {len(here)} {'person' if len(here) == 1 else 'people'} in the picture: {' and '.join(here)}, each seen once, "
+             "every face clear and large enough to read, nobody else") if here else "Nobody in the picture"
+    return " ".join([end(s["style"]), "One single film still, vertical 9:16.", *map(end, refs), end(f"The picture: {c['first_frame']}"), end(count),
+                     end(f"Seen from: {c['camera']}"), "No text, no logo, no panels, no border."])
+
+
 def _prompt(s: dict, k: int) -> dict:
     """Clip k's prompt. Every clip says style, people and place in the same words: the video model remembers nothing."""
     c, lang = s["clips"][k - 1], s.get("lang") or "vi"
@@ -449,7 +471,8 @@ def _prompt(s: dict, k: int) -> dict:
     shots = kind["shots"]
     how = f"{len(c['beats'])} quick scenes one after another, exactly as timed in action" if shots else "one continuous shot"
     d = {"format": f"vertical 9:16, {s['seconds']} seconds, {how}", "style": s["style"],
-         "reference_images": {f"image {i} ({a['name']})": a["en"] for i, a in enumerate(_attach(s, k), 1)},
+         "reference_images": {"image 1 (start frame)": "the first frame: start exactly from this picture; everyone is already in it "
+                              "and nobody else appears"} if opens(s, k) else {f"image {i} ({a['name']})": a["en"] for i, a in enumerate(_attach(s, k), 1)},
          "characters": [{"name": p["name"], "look": p["look"]} for p in s["people"] if p["name"] in c["people"]],
          "product": f"{s.get('product_look', '')}. Exactly as in its attached picture, never redesigned" if c.get("product") else "",
          "place": next((p["look"] for p in s["places"] if p["name"] == c["place"]), ""),
@@ -504,7 +527,7 @@ def view(cid: int, sid: str) -> dict:
                      alts=[{"n": n, "have": m} for n in range(1, TRIES) if (m := mark(d / f"{kind}{k}_alt{n}.png"))])
     for k, c in enumerate(s["clips"], 1):
         have = mark(d / f"c{k}.mp4")
-        c.update(json=clip_json(s, k), words=clip_words(s, k), have=have, last=mark(d / f"c{k}_last.png"),
+        c.update(opening=opening_prompt(s, k) if opens(s, k) else "", json=clip_json(s, k), words=clip_words(s, k), have=have, last=mark(d / f"c{k}_last.png"),
                  stale=bool(have and c["continues"] and c.get("grew_from") != s["clips"][k - 2].get("at")),   # the clip before was replaced since
                  attach=[{**a, "ready": (d / f"{a['file']}.png").exists(), "onflow": a["file"] in (s.get("onflow") or [])} for a in _attach(s, k)])
     s["photos"] = [{"slot": f"g{k}", "have": m} for k in (1, 2, 3) if (m := mark(d / f"g{k}.png"))]
