@@ -632,7 +632,14 @@ def _health(base: str, token: str, timeout: float = 15) -> dict:
     return http.get_json(base.rstrip("/") + "/health", headers={"Authorization": f"Bearer {token}"}, timeout=timeout)
 
 
+# only the app rents (app.main sets it at start). 2026-12-22: a script of mine that only had a voice transcribed found
+# "GPU thuê" on in the settings and rented a 4090; a trial, a check or a test never spends the owner's money by itself
+THE_APP = False
+
+
 def _rent(name: str, feats: set[str], log) -> None:
+    if not THE_APP and os.environ.get("VF_MAY_RENT") != "1":
+        raise RentError("Chỉ chương trình VideoFactory mới được thuê GPU; script chạy riêng thì không.")
     prov = provider(name)
     r2 = {"R2_ENDPOINT": _secret("gpu_r2_endpoint", "R2_ENDPOINT"), "R2_ACCESS_KEY_ID": _secret("gpu_r2_key_id", "R2_ACCESS_KEY_ID"),
           "R2_SECRET_ACCESS_KEY": _secret("gpu_r2_secret", "R2_SECRET_ACCESS_KEY")}

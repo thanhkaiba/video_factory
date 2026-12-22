@@ -274,6 +274,7 @@ def _rent_start() -> None:
 
     from . import rent
 
+    rent.THE_APP = True
     atexit.register(rent.stop_all)
     if config.rented() and (rent._read_state() or config.get("gpu_runpod_key") or config.get("gpu_vast_key")):
         def go():

@@ -1080,6 +1080,23 @@ def plan_shots(ch: dict, sb: dict, timeline: list[dict], log=print) -> int:
                 break
             b = heads.pop(c)[0]
         heads[a] = (b, show)
+    # a video carried by its graphics has a few pictures, put there on purpose (its people, its places): one read long
+    # enough by itself is not kept under the chart beside it, when that chart has its time without it (JP #144,
+    # 2026-12-22: five of its twelve pictures, two of the engineer who comes back, were never on screen)
+    if sum(_visual(sc) == "photo" for sc in scenes) <= min(16, n // 2):
+        for a in sorted(heads):
+            b, show = heads[a]
+            need = SHOT_HOLD[_visual(scenes[show])][0]
+            if _visual(scenes[show]) == "photo":
+                continue
+            while a < show and _visual(scenes[a]) == "photo" and durs[a] >= SHOT_HOLD["photo"][0] and sum(durs[a + 1:b + 1]) >= need:
+                heads[a] = (a, a)
+                a += 1
+                heads[a] = (b, show)
+            while b > show and _visual(scenes[b]) == "photo" and durs[b] >= SHOT_HOLD["photo"][0] and sum(durs[a:b]) >= need:
+                heads[b] = (b, b)
+                b -= 1
+                heads[a] = (b, show)
     joined = 0
     for a, (b, show) in heads.items():
         if b > a or show != a:

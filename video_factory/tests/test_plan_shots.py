@@ -67,3 +67,28 @@ def test_too_long_shot_split(monkeypatch):
 def test_render_shots_of_stops_at_stale_plan():
     scenes = [{"span": {"to": 3, "show": 1}}, {"in_span": 0}, {}, {"in_span": 0}]
     assert render.shots_of(scenes) == {0: (1, 1)}
+
+
+def test_the_few_pictures_of_a_chart_video_stay_on_screen(monkeypatch):
+    """JP #144 (2026-12-22): the engineer's scenes were kept under the chart beside them and never seen."""
+    kinds = ["photo", "cross_section", "stat_big", "photo", "map_route_full", "chart_bar", "map_route_full", "photo", "stat_big", "photo"]
+    sb = _sb(kinds)
+    monkeypatch.setattr(script, "_ask", lambda *a, **k: {"shots": [{"first": 0, "last": 1, "show": 1}, {"first": 2, "last": 3, "show": 2},
+                                                                   {"first": 4, "last": 4, "show": 4}, {"first": 5, "last": 5, "show": 5},
+                                                                   {"first": 6, "last": 7, "show": 6}, {"first": 8, "last": 9, "show": 8}]})
+    script.plan_shots({"config": {}}, sb, _tl([7, 12, 15, 9, 14, 12, 9, 7, 10, 4]))
+    s = sb["scenes"]
+    assert all("in_span" not in s[k] and "span" not in s[k] for k in (0, 1, 2, 3))
+    assert s[7]["in_span"] == 6                     # the map needs its line's time as well
+    assert s[9]["in_span"] == 8                     # a picture of 4 s is still held under the number
+
+
+def test_a_script_never_rents(monkeypatch):
+    import pytest
+
+    from app import rent
+    monkeypatch.setattr(rent, "THE_APP", False)
+    monkeypatch.delenv("VF_MAY_RENT", raising=False)
+    monkeypatch.setattr(rent, "provider", lambda name=None: (_ for _ in ()).throw(AssertionError("asked for a machine")))
+    with pytest.raises(rent.RentError):
+        rent._rent("vast", {"align"}, lambda m: None)
