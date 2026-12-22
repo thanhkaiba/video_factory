@@ -93,4 +93,4 @@ def file(cid: int, sid: str, name: str, download: int = 0):
     f = _do(M.folder, cid, sid) / name
     if not f.exists():
         raise HTTPException(404, "Không có file này.")
-    return FileResponse(f, headers={"Cache-Control": "no-store"}, **({"filename": f"{sid}_{name}"} if download else {}))
+    return FileResponse(f, headers={"Cache-Control": "no-store"}, **({"filename": M.asset_name(M.load(cid, sid), Path(name).stem) + Path(name).suffix} if download else {}))

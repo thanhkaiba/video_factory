@@ -288,3 +288,15 @@ def test_a_legend_is_told_in_quick_scenes_inside_one_clip(ch):
     d = json.loads(M.view(ch, sid)["clips"][0]["json"])
     assert "5 quick scenes" in d["format"] and "cuts to another shot" not in d["avoid"] and list(d["action"])[-1] == "8-10s"
     assert "one continuous shot" in json.loads(M.clip_json({**M.load(ch, sid), "kind": "story"}, 1))["format"]
+
+
+def test_a_downloaded_picture_has_the_name_the_prompt_calls_it_by(ch):
+    """Flow finds an upload by its file's name; "image 1" alone, pasted, attaches nothing (the owner, 2026-12-22)."""
+    sid = _made(ch, [_clip(people=["Tí", "Bà"]), _clip(continues=True)])
+    s = M.load(ch, sid)
+    assert [M.asset_name(s, f) for f in ("p1", "p2", "s1", "c1_last", "c2")] == ["ti", "ba", "yard", "doan1_cuoi", "doan2"]
+    v = M.view(ch, sid)
+    refs = [json.loads(c["json"])["reference_images"] for c in v["clips"]]
+    assert list(refs[0]) == ["image 1 (ti)", "image 2 (ba)", "image 3 (yard)"] and list(refs[1])[0] == "image 1 (doan1_cuoi)"
+    twins = {**s, "people": [{"name": "Bà", "look": "a"}, {"name": "Bà", "look": "b"}]}
+    assert len({M.asset_name(twins, f) for f in ("p1", "p2")}) == 2

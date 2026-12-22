@@ -203,10 +203,11 @@ function smClips(ch, s) {
       <div><h4>Đoạn ${n}${c.continues ? ` <span class="badge">nối tiếp đoạn ${n - 1}</span>` : ""}</h4><p>${esc(c.about)}</p>
         ${c.stale ? `<p class="sm-err" role="alert">Đoạn ${n - 1} đã được thay sau khi làm đoạn này: xem lại chỗ nối.</p>` : ""}
         <ol class="sm-how">
-          <li><b>Đưa ảnh vào Flow theo thứ tự này</b> (bấm ảnh để tải về):
-            <div class="sm-refs">${c.attach.map((a, i) => (a.ready ? `<a href="${smFile(ch, s, a.file + ".png", s.at || 0, 1)}" title="Tải ảnh này"><img src="${smFile(ch, s, a.file + ".png", c.have + i + (s.clips[n - 2]?.have || 0))}" alt="">${i + 1}. ${esc(a.say)}</a>` : `<span class="muted"><i class="sm-empty"></i>${i + 1}. ${esc(a.say)}<br>(chưa có)</span>`)).join("") || '<span class="muted">Đoạn này không cần ảnh.</span>'}</div>
+          <li><b>Đưa ảnh vào Flow, đúng thứ tự này.</b> Tải về rồi kéo thả vào ô nhập của Flow (hoặc bấm nút + ở góc trái ô). Chỉ dán chữ thì Flow không có ảnh nào.
+            <div class="sm-refs">${c.attach.map((a, i) => (a.ready ? `<a href="${smFile(ch, s, a.file + ".png", s.at || 0, 1)}" title="Tải ảnh này"><img src="${smFile(ch, s, a.file + ".png", c.have + i + (s.clips[n - 2]?.have || 0))}" alt="">${i + 1}. ${esc(a.say)}${a.name ? `<br><small>${esc(a.name)}.png</small>` : ""}</a>` : `<span class="muted"><i class="sm-empty"></i>${i + 1}. ${esc(a.say)}<br>(chưa có)</span>`)).join("") || '<span class="muted">Đoạn này không cần ảnh.</span>'}</div>
+            ${c.attach.filter((a) => a.ready).length > 1 ? `<button type="button" class="btn small fit" data-sm="pics">Tải cả ${c.attach.filter((a) => a.ready).length} ảnh</button>` : ""}
             ${need.length ? `<p class="muted">${need.some((a) => /_last$/.test(a.file)) ? `Làm xong đoạn ${n - 1} trước, app tự cắt khung hình cuối cho bạn.` : "Quay lại bước Ảnh để thêm ảnh còn thiếu."}</p>` : ""}</li>
-          <li><b>Copy prompt, dán vào Flow</b>, khung dọc 9:16, ${s.seconds} giây:
+          <li><b>Copy prompt, dán vào cùng ô đó.</b> Trong Flow chọn Video, khung dọc 9:16, ${s.seconds} giây, và tắt chế độ Agent (công tắc ngôi sao cạnh nút gửi) để Flow làm đúng prompt:
             <div class="sm-line"><button type="button" class="btn primary fit" data-copy="j${n}">Copy prompt (JSON)</button><button type="button" class="btn fit" data-copy="w${n}">Copy dạng câu</button></div></li>
           <li><b>Đưa video đã tạo vào đây:</b><div class="sm-line">${smDrop(`c${n}`, c.have ? "Thay video" : "Chọn video", "video/*", c.have ? "" : "primary")}</div></li></ol>
         ${s.voice === "none" ? '<p class="muted">Đoạn này không có lời đọc, chỉ tiếng động.</p>' : s.voice === "talk" ? (c.speaker ? `<label>${esc(c.speaker)} nói <textarea rows="2" data-clip="${n}" data-f="line">${esc(c.line)}</textarea></label><label>Phụ đề hiện từ giây <input type="number" min="0" max="${s.seconds}" step="0.1" value="${c.line_at}" data-clip="${n}" data-f="line_at" class="sm-num"></label>` : '<p class="muted">Đoạn này không có lời.</p>')
@@ -256,6 +257,13 @@ function smBind(el, ch, s) {
   const step = async (path, body) => { await keep(); show(await api(smUrl(ch, s, path), "POST", body)); };
   on("save", async () => { await keep(); show(s); toast("Đã lưu."); });
   on("rewrite", async () => { if (s.clips.length && !(await vfDialog("Viết lại kịch bản và mọi prompt của Short này?", "Viết lại"))) return; SM.step = 3; show(await api(smUrl(ch, s, "/rewrite"), "POST")); });
+  on("pics", async () => {   // one after another, in their order (a browser drops downloads started together)
+    for (const a of s.clips[Math.max(1, Math.min(SM.clip, s.clips.length)) - 1].attach.filter((x) => x.ready)) {
+      const l = document.createElement("a"); l.href = smFile(ch, s, a.file + ".png", Date.now(), 1); l.download = ""; document.body.append(l); l.click(); l.remove();
+      await new Promise((r) => setTimeout(r, 700));
+    }
+    toast("Đã tải ảnh về máy, kéo thả vào Flow theo thứ tự.");
+  });
   on("make", () => step("/make"));
   for (const [k, where] of [["youtube", "YouTube Shorts"], ["facebook", "Facebook Reels của Page"]]) on(k, async () => {
     if (await vfDialog(`Đăng công khai Short này lên ${where}?`, "Đăng")) await step("/publish", { where: [k] });

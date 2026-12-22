@@ -392,8 +392,23 @@ def place_prompt(s: dict, p: dict) -> str:
     return f"{s['style']}. " + shortkinds.of(s.get("kind", ""))[1]["place"].replace("{look}", p["look"].rstrip("."))
 
 
+def asset_name(s: dict, file: str) -> str:
+    """What a picture is called once it is downloaded, and so in Flow, where "@" finds an upload by its file's name: plain
+    letters, one name for one picture (ba_man, buong_nha_ba_man, doan2_cuoi). Its number alone told the owner nothing."""
+    if file == "short":
+        return cast.slug(s.get("title") or "short")[:60]
+    if m := re.fullmatch(r"c(\d)(_last)?", file):
+        return f"doan{m[1]}" + ("_cuoi" if m[2] else "")
+    if file[0] == "g":
+        return cast.slug((s.get("product") or {}).get("name") or "san_pham")[:40] + ("" if file == "g1" else f"_{file[1:]}")
+    rows = [("p", s["people"]), ("s", s["places"])]
+    names = [(f"{t}{i}", cast.slug(x["name"])[:40] or f"{t}{i}") for t, xs in rows for i, x in enumerate(xs, 1)]
+    mine = dict(names).get(file, file)
+    return mine if [n for _, n in names].count(mine) == 1 else f"{mine}_{file}"
+
+
 def _attach(s: dict, k: int) -> list[dict]:
-    """The pictures the owner puts into Flow with clip k (1-based), in order: [{file, say (Vietnamese), en}]."""
+    """The pictures the owner puts into Flow with clip k (1-based), in order: [{file, name, say (Vietnamese), en}]."""
     c, out = s["clips"][k - 1], []
     if c["continues"]:
         out.append({"file": f"c{k - 1}_last", "say": f"Khung hình cuối đoạn {k - 1} (đặt làm ảnh đầu)", "en": "the first frame: start exactly from this picture"})
@@ -403,7 +418,7 @@ def _attach(s: dict, k: int) -> list[dict]:
         out.append({"file": "g1", "say": f"Sản phẩm: {(s.get('product') or {}).get('name', '')}", "en": "the product: keep its exact shape, colours, size and label"})
     if not c["continues"]:
         out += [{"file": f"s{i}", "say": f"Bối cảnh: {p['name']}", "en": "the place"} for i, p in enumerate(s["places"], 1) if p["name"] == c["place"]]
-    return out
+    return [{**a, "name": asset_name(s, a["file"])} for a in out]
 
 
 def _prompt(s: dict, k: int) -> dict:
@@ -417,7 +432,7 @@ def _prompt(s: dict, k: int) -> dict:
     shots = kind["shots"]
     how = f"{len(c['beats'])} quick scenes one after another, exactly as timed in action" if shots else "one continuous shot"
     d = {"format": f"vertical 9:16, {s['seconds']} seconds, {how}", "style": s["style"],
-         "reference_images": {f"image {i}": a["en"] for i, a in enumerate(_attach(s, k), 1)},
+         "reference_images": {f"image {i} ({a['name']})": a["en"] for i, a in enumerate(_attach(s, k), 1)},
          "characters": [{"name": p["name"], "look": p["look"]} for p in s["people"] if p["name"] in c["people"]],
          "product": f"{s.get('product_look', '')}. Exactly as in its attached picture, never redesigned" if c.get("product") else "",
          "place": next((p["look"] for p in s["places"] if p["name"] == c["place"]), ""),
