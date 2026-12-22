@@ -355,6 +355,9 @@ def _fallback_keys(scenes: list[dict], idx: list[int], keys: int) -> list[tuple[
     return [(i, 3) for i in sorted(out)]
 
 
+FEW_PICTURES = 16   # so few pictures are each drawn as they were written
+
+
 def plan_chapters(ch: dict, sb: dict, drawn: set[int] | None = None, log=print, ask=None, keys: int | None = None,
                   hook: int | None = None) -> int:
     """Hold each passage on one picture with a few key moments (see above). Scenes already drawn keep their picture
@@ -368,6 +371,11 @@ def plan_chapters(ch: dict, sb: dict, drawn: set[int] | None = None, log=print, 
     for i, sc in enumerate(scenes):
         if i not in drawn:
             sc.pop("reuse", None)
+    if 2 * len(gfx) >= len(scenes) and len(scenes) - len(gfx) <= FEW_PICTURES:
+        # maps and charts carry the video: its handful of pictures are the scenes the writer placed on purpose (JP #144,
+        # 2026-12-22: 12 pictures, five briefs rewritten and three scenes held, the engineer who comes back lost)
+        sb["reuse_planned"] = True
+        return 0
     drawn |= gfx
     parts = passages(scenes)
     asked: list[dict] | None = None
