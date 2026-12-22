@@ -607,6 +607,93 @@ OCR_EVERY = 0.25  # seconds between frames read on the second pass
 _INK = re.compile(r"[぀-ヿ㐀-鿿가-힯A-Za-zЀ-ӿ]")
 
 
+def standing_marks(frames: list[dict]) -> list[dict]:
+    """The words that stand at one spot all through the video - the maker's name, a "made with ..." line, a show's
+    title: [{t, x0, x1, y0, y1}]. #143 (2026-12-22): "@昔年·AIGC CREATION" stood right under the subtitles, read a little
+    differently from frame to frame; it was taken for the subtitle line, every real line was read glued to it, and two
+    lines that differ less than the mark is long counted as one: 219 of 306 lines never reached the translation."""
+    from collections import defaultdict
+
+    n = len(frames)
+    if n < 12:
+        return []
+    t0, t1 = min(f["time"] for f in frames), max(f["time"] for f in frames)
+    at: dict = defaultdict(list)
+    for f in frames:
+        for it in f.get("items") or []:
+            if _INK.search(it["t"]):
+                at[it["t"]].append((f["time"], it))
+    mid = lambda v: sorted(v)[len(v) // 2]  # noqa: E731
+    marks: list[dict] = []
+    for text, hits in sorted(at.items(), key=lambda kv: -len(kv[1])):
+        if len(hits) < max(3, 0.04 * n) or len(marks) >= 8:
+            break
+        box = {"t": text, **{k: mid([it[k] for _, it in hits]) for k in ("x0", "x1", "y0", "y1")}}
+        if any(_of_mark(box, m) for m in marks):
+            continue
+        times = [t for other, hh in at.items() for t, it in hh if _of_mark(it, box)]
+        if len(set(times)) >= max(6, 0.25 * n) and max(times) - min(times) >= 0.6 * (t1 - t0):
+            marks.append(box)
+    return marks
+
+
+def _of_mark(it: dict, mark: dict) -> bool:
+    """This text is the standing mark, or a piece or a misreading of it: at its spot, with its letters."""
+    from difflib import SequenceMatcher
+
+    h = max(8, mark["y1"] - mark["y0"])
+    if abs((it["y0"] + it["y1"]) / 2 - (mark["y0"] + mark["y1"]) / 2) > 0.45 * h or it["x0"] < mark["x0"] - 1.2 * h or it["x1"] > mark["x1"] + 1.2 * h:
+        return False
+    a, b = it["t"], mark["t"]
+    if a == b or a in b:
+        return True
+    m = SequenceMatcher(None, a, b, autojunk=False)
+    return m.ratio() >= 0.6 or m.find_longest_match(0, len(a), 0, len(b)).size >= max(3, 0.6 * len(a))
+
+
+def without_marks(frames: list[dict], marks: list[dict]) -> list[dict]:
+    if not marks:
+        return frames
+    return [{**f, "items": [it for it in f.get("items") or [] if not any(_of_mark(it, m) for m in marks)],
+             "other": [b for b in f.get("other") or [] if not any(_same_spot(b, m) for m in marks)]} for f in frames]
+
+
+def _same_spot(b: dict, m: dict) -> bool:
+    h = max(8, m["y1"] - m["y0"])
+    return abs(b["y0"] - m["y0"]) <= 0.4 * h and abs(b["y1"] - m["y1"]) <= 0.4 * h and b["x0"] >= m["x0"] - h and b["x1"] <= m["x1"] + h
+
+
+def unread_lines(frames: list[dict], segments: list[dict], W: int, every: float = OCR_EVERY) -> list[tuple[float, str]]:
+    """The check on the reading itself: lines that stood in the picture like the subtitles do (centred, their size, near
+    their height, half a second or more) at a time no line that was kept says them: [(time, text)]."""
+    from difflib import SequenceMatcher
+
+    if not segments:
+        return []
+    mid = lambda v: sorted(v)[len(v) // 2]  # noqa: E731
+    h, yc = mid([s["y1"] - s["y0"] for s in segments]), mid([(s["y0"] + s["y1"]) / 2 for s in segments])
+    runs: list[list] = []
+    for f in sorted(frames, key=lambda f: f["time"]):
+        for it in f.get("items") or []:
+            t = it["t"].strip()
+            if len(_INK.findall(t)) < 3 or it["s"] < 0.9 or abs((it["x0"] + it["x1"]) / 2 - W / 2) > 0.06 * W \
+                    or not 0.4 * h <= it["y1"] - it["y0"] <= 1.4 * h or abs((it["y0"] + it["y1"]) / 2 - yc) > 1.5 * h:
+                continue
+            r = next((r for r in runs[-4:] if f["time"] - r[1] <= 2.5 * every and SequenceMatcher(None, r[2], t).ratio() >= 0.7), None)
+            if r:
+                r[1], r[3] = f["time"], r[3] + 1
+            else:
+                runs.append([f["time"], f["time"], t, 1])
+    def said(a: float, b: float, t: str) -> bool:
+        for s in segments:
+            if s["start"] - 1 <= b and a <= s["end"] + 1:
+                m = SequenceMatcher(None, t, s["text"], autojunk=False)
+                if t in s["text"] or m.find_longest_match(0, len(t), 0, len(s["text"])).size >= max(2, 0.5 * len(t)) or m.ratio() >= 0.6:
+                    return True
+        return False
+    return [(round(a, 1), t) for a, b, t, k in runs if k >= 2 and b - a >= 0.4 and not said(a, b, t)]
+
+
 def find_band(frames: list[dict], W: int, H: int) -> tuple[int, int] | None:
     """(y0, y1) of the strip where the burned-in subtitles sit: text lines at one height whose WORDS keep changing
     (a channel name or watermark shows the same words in every frame, a subtitle line does not), centred across the
@@ -753,7 +840,7 @@ def widen(segments: list[dict], frames: list[dict], share: float = 0.4) -> list[
     return segments
 
 
-def second_lines(video: Path, segs: list[dict], band: tuple[int, int], W: int, H: int, work: Path) -> list[dict]:
+def second_lines(video: Path, segs: list[dict], band: tuple[int, int], W: int, H: int, work: Path, marks: list[dict] | None = None) -> list[dict]:
     """A second subtitle line in another script (Korean under the Chinese, #71) is found only on a close-up of the
     strip: on the whole frame the text finder misses it. One frame per line, read on the strip, grows the boxes."""
     line = max(8, band[1] - band[0])
@@ -763,7 +850,7 @@ def second_lines(video: Path, segs: list[dict], band: tuple[int, int], W: int, H
         res = _worker({"mode": "ocr", "video": str(video), "times": times, "crop": crop, "close": True}, work / "strip")
     except VietsubError:
         return segs
-    return widen(segs, res["frames"], share=0.3)   # seen in 1 of its 3 frames: the finder misses it every other time
+    return widen(segs, without_marks(res["frames"], marks or []), share=0.3)   # seen in 1 of its 3 frames: the finder misses it every other time
 
 
 def cover_box(segments: list[dict], band: tuple[int, int], W: int, H: int) -> list[int]:
@@ -806,17 +893,23 @@ def read_hardsub(video: Path, work: Path, tick=lambda n: None) -> dict | None:
         if "rapidocr" in str(e).lower() or "cv2" in str(e).lower():
             raise VietsubError("Chưa cài bộ đọc chữ trên hình (RapidOCR). Vào trang Hệ thống, mục Kênh sub video, bấm Cài lại.") from e
         raise
-    band = find_band(first["frames"], W, H)
+    band = find_band(without_marks(first["frames"], standing_marks(first["frames"])), W, H)
     if not band:
         return None
     # the whole frame, not just the strip: on a cut-out strip the text finder misses short lines ("嘘", "T^T"),
     # and it is hardly faster (measured on a 960x720 Douyin video, 2026-12-14); the strip is picked out afterwards
     full = _worker({"mode": "ocr", "video": str(video), "every": OCR_EVERY}, work, lambda n: tick(15 + n * 0.85))
-    segs = hardsub_segments(full["frames"], band, cx=W / 2)
+    marks = standing_marks(full["frames"])
+    frames = without_marks(full["frames"], marks)
+    if any(min(m["y1"], band[1]) - max(m["y0"], band[0]) > 0.5 * (m["y1"] - m["y0"]) for m in marks):
+        band = find_band(frames, W, H) or band   # (the few frames of the first pass had taken a mark for the subtitles)
+    segs = hardsub_segments(frames, band, cx=W / 2)
     if len(segs) < 2:
         return None
-    second_lines(video, segs, band, W, H, work)
-    return {"segments": segs, "box": cover_box(segs, band, W, H), "size": [W, H], "band": list(band)}
+    left = unread_lines(frames, segs, W)
+    second_lines(video, segs, band, W, H, work, marks)
+    return {"segments": segs, "box": cover_box(segs, band, W, H), "size": [W, H], "band": list(band),
+            **({"marks": marks} if marks else {}), **({"unread": left} if len(left) > max(8, 0.08 * len(segs)) else {})}
 
 
 def cover_times(segments: list[dict], evs: list[tuple[float, float, str]], gap: float = 1.0) -> list[tuple[float, float]]:

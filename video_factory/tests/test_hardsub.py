@@ -231,3 +231,45 @@ def test_a_vertical_video_keeps_the_line_out_of_the_shorts_buttons():
     assert got["subtitle_anchor"] == "bottom" and got["subtitle_pos"][1] < 1000
     high = {"size": [720, 1280], "box": [60, 700, 660, 760], "segments": [{"start": 0, "end": 2, "x0": 220, "x1": 500, "y0": 700, "y1": 750}]}
     assert vietsub.under_spot(high, 720, 1280, 720, 1280, 41)["subtitle_anchor"] == "top"   # room below, inside the safe part
+
+
+def _marked(lines, mark="@昔年·AIGC CREATION", end=120.0):
+    """Lines at y 460-500 with a maker's mark right under them in every frame, misread now and then (#143)."""
+    out, t, k = [], 0.0, 0
+    while t < end:
+        read = {5: mark[:-3], 11: mark[3:], 17: "CREATION"}.get(k % 20, mark)
+        items = [_item(read, 290 if read != "CREATION" else 390, 478, 502, 540)]
+        for a, b, text in lines:
+            if a <= t < b:
+                items.append(_item(text, 384 - 12 * len(text), 384 + 12 * len(text), 460, 500))
+        out.append({"time": round(t, 2), "items": items})
+        t, k = t + 0.25, k + 1
+    return out
+
+
+SAID = [(4, 5.5, "師父我還是不明白"), (5.5, 7, "師父你還是不明白"), (20, 21.5, "你懂個卵"), (40, 42, "哪那麼多妖啊"), (60, 62, "把鏡子拿來"), (90, 92, "小狐狸")]
+
+
+def test_a_mark_under_the_lines_is_not_the_subtitle():
+    fr = _marked(SAID)
+    marks = vietsub.standing_marks(fr)
+    assert [m["t"] for m in marks] == ["@昔年·AIGC CREATION"]
+    clean = vietsub.without_marks(fr, marks)
+    assert vietsub.find_band(clean, W, H) == (460, 500)
+    segs = vietsub.hardsub_segments(clean, (460, 500), cx=W / 2)
+    assert "".join(s["text"] for s in segs).count("師父") >= 1 and [s["text"] for s in segs][-4:] == [x[2] for x in SAID][-4:]
+    assert all("CREATION" not in s["text"] and s["y1"] <= 500 for s in segs)
+    assert vietsub.unread_lines(clean, segs, W) == []
+
+
+def test_lines_that_never_reached_the_subtitles_are_told():
+    clean = vietsub.without_marks(_marked(SAID), vietsub.standing_marks(_marked(SAID)))
+    segs = vietsub.hardsub_segments(clean, (460, 500), cx=W / 2)
+    left = vietsub.unread_lines(clean, [s for s in segs if s["text"] != "把鏡子拿來"], W)
+    assert [t for _, t in left] == ["把鏡子拿來"]
+
+
+def test_ordinary_lines_are_no_mark():
+    lines = [(k * 3.0, k * 3.0 + 2, f"{'甲乙丙丁戊己庚辛壬癸'[k % 10] * 3}{'子丑寅卯辰巳午未申酉戌亥'[k % 12] * 2}") for k in range(40)]
+    assert [m["t"] for m in vietsub.standing_marks(_frames(lines))] == ["爆爆和笨笨"]
+    assert vietsub.standing_marks(_frames(lines, watermark=False)) == []

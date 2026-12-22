@@ -1227,7 +1227,8 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
         if found:
             cover_file.write_text(json.dumps(found, ensure_ascii=False), encoding="utf-8")
             seg_file.write_text(json.dumps({"language": cfg.get("source_lang") or "", "segments": found["segments"], "from": "ocr"}, ensure_ascii=False), encoding="utf-8")
-            log(f"Đọc được {len(found['segments'])} câu phụ đề trên hình; phụ đề dịch sẽ che đúng chỗ đó.")
+            log(f"Đọc được {len(found['segments'])} câu phụ đề trên hình; phụ đề dịch sẽ che đúng chỗ đó."
+                + (f" Bỏ qua chữ đứng yên: {', '.join(m['t'] for m in found['marks'])[:120]}." if found.get("marks") else ""))
         elif not seg_file.exists():
             log("Không thấy phụ đề trên hình, chuyển sang nghe lời nói.")
     if not seg_file.exists():
@@ -1324,6 +1325,11 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
         # a Bilibili source is named in the description only, never on the picture (the owner, 2026-12-14)
         vietsub.burn(proj, src, evs, {**cfg, "_watermark": mark}, "" if bili else credit_line, lambda f: (_check(vid), db.update_video(vid, progress=0.82 + 0.17 * f)), sound, cover)
         problems = _final_check(vid, proj / "final.mp4", dur, cfg, log)
+        if (cover or {}).get("unread"):   # lines seen in the picture that no subtitle says (#143, published with 2/3 of them missing)
+            left = cover["unread"]
+            says = f"{len(left)} câu có trên hình mà chưa có phụ đề dịch (câu đầu lúc {int(left[0][0] // 60)}:{int(left[0][0] % 60):02d}: {left[0][1][:30]})"
+            log(f"Kiểm tra phụ đề thấy vấn đề: {says}. Video chờ bạn xem, không tự đăng.")
+            problems = [*(problems or []), says]
     _check(vid)
     meta = dict(db.get_video(vid)["meta"])
     meta.update(duration=round(dur, 1), scenes=len(evs))
