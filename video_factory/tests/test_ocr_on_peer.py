@@ -43,6 +43,8 @@ def test_read_there_with_this_machines_reader(monkeypatch, tmp_path):
     f = tmp_path / "source.mp4"
     f.write_bytes(b"x")
     got = v._ocr({"mode": "ocr", "video": str(f), "every": 0.25}, tmp_path / "w", ticks.append, "4090", lambda m: None)
+    from app.pipeline import privacy
+    assert json.loads((tmp_path / "w" / "job_ocr.json").read_text(encoding="utf-8"))["every"] == 0.25 and "every" in __import__("inspect").getsource(privacy)
     kind, spec = box.sent[0]
     assert got["frames"] and kind == "cmd" and "vietsub_worker.py" in [x["name"] for x in spec["files"]] and "%" not in spec["script"].replace("%VIDEO%", "%")
     assert spec["fetch"][0] in spec["script"] and box.dropped == ["j1"]

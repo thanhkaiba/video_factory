@@ -940,6 +940,8 @@ def _ocr(job: dict, work: Path, tick=lambda n: None, peer: str = "", log=print) 
         finally:
             box.drop(jid)
         if got.get("frames"):
+            # what this reading was of, as a reading done here leaves it: privacy.py takes it instead of reading again
+            (work / "job_ocr.json").write_text(json.dumps({**job, "result": str(work / "result_ocr.json")}, ensure_ascii=False), encoding="utf-8")
             return got
         log(f"Máy {peer} không đọc được khung hình nào: đọc trên máy này.")
     except (peerjob.PeerError, gpu_remote.GpuError, OSError, ValueError) as e:
