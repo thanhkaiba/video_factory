@@ -47,6 +47,10 @@
 .sm-pic > img, .sm-pic > .sm-empty { flex: none; width: 110px; height: 150px; object-fit: contain; border-radius: var(--r-sm); }
 .sm-pic > div:last-child { flex: 1; min-width: 0; }
 .sm-empty { display: grid; place-items: center; text-align: center; font-size: 13px; color: var(--text-2); border: 1px dashed var(--text-2); border-radius: var(--r-sm); }
+.sm-alts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+.sm-alts button { padding: 0; border: 2px solid var(--border); border-radius: var(--r-sm); background: none; cursor: pointer; }
+.sm-alts button:hover { border-color: var(--primary); }
+.sm-alts img { display: block; width: 48px; height: 66px; object-fit: cover; border-radius: 4px; }
 .sm-zone.over { outline: 2px solid var(--primary); }
 .sm-photo { width: 80px; height: 80px; object-fit: contain; border-radius: var(--r-sm); background: #fff; }
 

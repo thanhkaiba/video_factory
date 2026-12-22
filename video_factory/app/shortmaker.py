@@ -346,7 +346,7 @@ def write(cid: int, sid: str) -> dict:
     known = {c["name"]: c["look"] for c in own}
     t = tidy(got, n, sec, known, who, bool(photos), how["shots"], how["cast"])
     d = folder(cid, sid)
-    for f in d.glob("[ps][0-9].png"):   # (pictures of the script before this one)
+    for f in [*d.glob("[ps][0-9].png"), *d.glob("[ps][0-9]_alt[0-9].png")]:   # (pictures of the script before this one)
         _keep_old(f)
     for k, p in enumerate(t["people"], 1):   # someone of the channel already has a picture: nothing for the owner to make
         src = cast.body(cid, p["name"])
@@ -483,7 +483,8 @@ def view(cid: int, sid: str) -> dict:
 
     for kind, build, rows in (("p", person_prompt, s["people"]), ("s", place_prompt, s["places"])):
         for k, x in enumerate(rows, 1):
-            x.update(prompt=build(s, x), have=mark(d / f"{kind}{k}.png"))
+            x.update(prompt=build(s, x), have=mark(d / f"{kind}{k}.png"), why=(s.get("picks") or {}).get(f"{kind}{k}", ""),
+                     alts=[{"n": n, "have": m} for n in range(1, TRIES) if (m := mark(d / f"{kind}{k}_alt{n}.png"))])
     for k, c in enumerate(s["clips"], 1):
         have = mark(d / f"c{k}.mp4")
         c.update(json=clip_json(s, k), words=clip_words(s, k), have=have, last=mark(d / f"c{k}_last.png"),
@@ -553,14 +554,92 @@ def _picture(data: bytes, dst: Path) -> None:
     im.save(dst)
 
 
+PICK = _obj(best=_N, why=_S)
+TRIES = 4   # pictures of one place or person looked at together
+
+
+def _wants(s: dict, slot: str) -> str:
+    """What the picture in this place has to show, for whoever chooses it: its words, and what the clips do with it."""
+    x = s["people" if slot[0] == "p" else "places"][int(slot[1:]) - 1]
+    uses = [f"- clip {k}: {c['first_frame']} Then: " + " ".join(b["what"] for b in c["beats"]) for k, c in enumerate(s["clips"], 1)
+            if (x["name"] in c["people"] if slot[0] == "p" else c["place"] == x["name"])]
+    return f"{'PERSON' if slot[0] == 'p' else 'PLACE'}: {x['name']}\nDESCRIPTION: {x['look']}\nSTYLE: {s['style']}\nHOW THE CLIPS USE IT:\n" + "\n".join(uses)
+
+
+def pick(cid: int, sid: str, slot: str, files: list[Path]) -> dict:
+    """Of several pictures made with one prompt, the one the clips need: put in its place, the others kept beside it to
+    change to. (The owner, 2026-12-22: "mỗi prompt tạo 1-2 ảnh thì biết chọn ảnh nào".)"""
+    from . import llm
+
+    s, d, why, best = load(cid, sid), folder(cid, sid), "", 0
+    try:
+        got = llm.ask(
+            "Pictures made with one and the same prompt are attached, in order 1, 2, ... Choose the one to use as the reference picture of a video. What decides, in "
+            "this order: everything the clips touch, open, walk through or point at is really there, clearly seen and on the side they say; the description is kept "
+            "(for a person: face, hair, every garment, whole body, right hands; for a place: nobody in it, no letters); there is room where the people have to be; the style. "
+            "best: its number. why: one or two short plain sentences in Vietnamese for the owner, naming what it has that the other lacks; when they are equally good, say so.",
+            _wants(s, slot), PICK, images=files, max_tokens=1500)
+        best, why = max(1, min(len(files), int(got["best"]))) - 1, str(got["why"]).strip()
+    except Exception as e:  # noqa: BLE001 - the first is taken; the owner sees all of them and can change
+        why = f"App chưa so được ({str(e)[:100]}), tạm lấy ảnh đầu tiên."
+    with _lock:
+        for f in d.glob(f"{slot}_alt[0-9].png"):
+            _keep_old(f)
+        _picture(files[best].read_bytes(), d / f"{slot}.png")
+        for n, f in enumerate((f for k, f in enumerate(files) if k != best), 1):
+            _picture(f.read_bytes(), d / f"{slot}_alt{n}.png")
+        s = load(cid, sid)
+        s.setdefault("picks", {})[slot] = why
+        save(cid, s)
+    for f in files:
+        f.unlink(missing_ok=True)
+    return s
+
+
+def add_pictures(cid: int, sid: str, slot: str, many: list[bytes]) -> dict:
+    """One picture is simply taken; several are compared in the background."""
+    if len(many) < 2 or slot[:1] == "g":
+        return add_picture(cid, sid, slot, many[0] if many else b"")
+    _room(load(cid, sid), slot)
+    d, files = folder(cid, sid), []
+    for n, data in enumerate(many[:TRIES], 1):
+        files.append(d / f"try_{slot}_{n}.png")
+        _picture(data, files[-1])
+    _run(cid, sid, "App đang so các ảnh", lambda: pick(cid, sid, slot, files), lambda m: _change(cid, sid, error=m))
+    return view(cid, sid)
+
+
+def swap(cid: int, sid: str, slot: str, n: int) -> dict:
+    """The owner takes another of the pictures: it changes places with the chosen one."""
+    d = folder(cid, sid)
+    _room(load(cid, sid), slot)
+    a, b = d / f"{slot}.png", d / f"{slot}_alt{int(n)}.png"
+    if not (a.exists() and b.exists()):
+        raise ShortError("Không còn ảnh này.")
+    t = d / f"{slot}_swap.tmp"
+    with _lock:
+        a.replace(t), b.replace(a), t.replace(b)
+        os.utime(a), os.utime(b)
+        s = load(cid, sid)
+        s.setdefault("picks", {})[slot] = "Ảnh do bạn chọn."
+        save(cid, s)
+    return view(cid, sid)
+
+
 def add_picture(cid: int, sid: str, slot: str, data: bytes) -> dict:
     s = load(cid, sid)
+    _room(s, slot)
+    _picture(data, folder(cid, sid) / f"{slot}.png")
+    if s.get("picks", {}).pop(slot, None):   # (what was said of the one before)
+        save(cid, s)
+    return view(cid, sid)
+
+
+def _room(s: dict, slot: str) -> None:
     m = re.fullmatch(r"([psg])([1-9])", slot or "")
     room = {"p": len(s["people"]), "s": len(s["places"]), "g": 3 if shortkinds.of(s.get("kind", ""))[1]["product"] else 0}
     if not m or int(m[2]) > room[m[1]]:
         raise ShortError("Không có ô ảnh này.")
-    _picture(data, folder(cid, sid) / f"{slot}.png")
-    return view(cid, sid)
 
 
 def _probe(f: Path) -> tuple[float, bool]:

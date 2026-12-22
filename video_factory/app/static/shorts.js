@@ -159,7 +159,7 @@ async function smMake(ch, k, idea, goods) {
 
 // ---------------------------------------------------------------- 3-5. one Short
 function smDrop(slot, label, kind, cls = "") {   // a drop place that is also a file button (keyboard and touch)
-  return `<label class="btn fit ${cls}">${label}<input type="file" accept="${kind}" class="sr-only" data-up="${slot}"></label>`;
+  return `<label class="btn fit ${cls}">${label}<input type="file" accept="${kind}" ${/^[ps]/.test(slot) ? "multiple" : ""} class="sr-only" data-up="${slot}"></label>`;
 }
 
 function smOne(el, ch) {
@@ -167,7 +167,7 @@ function smOne(el, ch) {
   const written = s.clips.length > 0;
   const done = (n) => n < 3 || (n === 3 ? written && !noPic : n === 4 ? written && !noClip : s.state === "posted");
   const body = !written ? (s.busy ? loading("AI đang viết kịch bản và prompt, khoảng 1 phút…") : `<p>Chưa có kịch bản.</p><button type="button" class="btn primary fit" data-sm="rewrite">Viết lại</button>`)
-    : SM.step === 4 ? smClips(ch, s) : SM.step === 5 ? smFilm(ch, s, noClip, dis) : smPictures(ch, s, noPic);
+    : s.busy && SM.step === 3 ? loading(esc(s.busy) + "…") + smPictures(ch, s, noPic) : SM.step === 4 ? smClips(ch, s) : SM.step === 5 ? smFilm(ch, s, noClip, dis) : smPictures(ch, s, noPic);
   el.innerHTML = `<div class="card">${smBack}${smSteps(SM.step, done, (n) => written && n >= 3)}
     <div class="head"><h2>${esc(s.title || "Short mới")}</h2><span class="badge">${esc(s.kind_label)}</span></div>
     ${smErr(s.error)}
@@ -186,10 +186,12 @@ function smPictures(ch, s, left) {
       ${x.have ? `<img src="${smFile(ch, s, slot + ".png", x.have)}" alt="${esc(x.name)}">` : '<div class="sm-empty">Chưa có ảnh<br>Kéo thả vào đây</div>'}
       <div><h4>${x.have ? '<span class="badge ok">Xong</span> ' : ""}${kind === "p" ? "Nhân vật" : "Bối cảnh"}: ${esc(x.name)}</h4>${x.own ? '<p class="muted">Ảnh có sẵn của kênh, không cần làm gì.</p>' : ""}
         <div class="sm-line">${x.have ? "" : `<button type="button" class="btn primary fit" data-copy="${slot}">1. Copy prompt</button>`}${smDrop(slot, x.have ? "Thay ảnh" : "2. Chọn ảnh đã tạo", "image/*")}</div>
+        ${x.why ? `<p class="muted">${esc(x.why)}</p>` : ""}
+        ${x.alts?.length ? `<div class="sm-alts"><span class="muted">Ảnh khác, bấm để đổi:</span>${x.alts.map((a) => `<button type="button" data-use="${slot}/use/${a.n}" aria-label="Dùng ảnh khác số ${a.n}"><img src="${smFile(ch, s, `${slot}_alt${a.n}.png`, a.have)}" alt=""></button>`).join("")}</div>` : ""}
         <details><summary>Xem prompt, sửa mô tả</summary><textarea rows="4" data-look="${slot}" aria-label="Mô tả ${esc(x.name)}">${esc(x.look)}</textarea><pre>${esc(x.prompt)}</pre>
           ${x.have ? `<button type="button" class="btn small fit" data-copy="${slot}">Copy prompt</button>` : ""}</details></div></article>`;
   };
-  return `<p class="sm-do"><b>Việc của bạn:</b> ${left ? `tạo ${left} ảnh còn thiếu. Copy prompt, dán vào Flow, Gemini hoặc ChatGPT, rồi đưa ảnh ưng nhất vào đây.` : "đã đủ ảnh, sang bước tạo video."}</p>
+  return `<p class="sm-do"><b>Việc của bạn:</b> ${left ? `tạo ${left} ảnh còn thiếu. Copy prompt, dán vào Flow, Gemini hoặc ChatGPT, rồi đưa ảnh vào đây. Flow ra 2 ảnh thì thả cả 2, app tự chọn ảnh hợp kịch bản nhất.` : "đã đủ ảnh, sang bước tạo video."}</p>
     <div class="sm-pics">${s.people.map((x, k) => pic("p", x, k)).join("")}${s.places.map((x, k) => pic("s", x, k)).join("")}</div>
     <div class="sm-foot"><button type="button" class="btn ${left ? "" : "primary"} fit" data-go="4">${left ? "Để sau, sang bước video" : "Tiếp: tạo video"} →</button></div>`;
 }
@@ -278,21 +280,23 @@ function smBind(el, ch, s) {
     await smCopy({ p: () => now.people[k].prompt, s: () => now.places[k].prompt, j: () => now.clips[k].json, w: () => now.clips[k].words }[id[0]]());
     toast("Đã copy, dán vào Flow.");
   }); });
-  const send = (slot, file) => act(async () => {
+  el.querySelectorAll("[data-use]").forEach((b) => { b.onclick = () => act(async () => { await keep(); show(await api(smUrl(ch, s, `/picture/${b.dataset.use}`), "POST")); toast("Đã đổi ảnh."); }); });
+  const send = (slot, list) => act(async () => {
+    const files = [...list].slice(0, slot[0] === "c" || slot[0] === "g" ? 1 : 4), file = files[0];
     if (!file) return;
     const isClip = slot[0] === "c";
-    if (!file.type.startsWith(isClip ? "video/" : "image/")) throw new Error(isClip ? "Ô này cần file video." : "Ô này cần file ảnh.");
+    if (!files.every((f) => f.type.startsWith(isClip ? "video/" : "image/"))) throw new Error(isClip ? "Ô này cần file video." : "Ô này cần file ảnh.");
     await keep();
     toast("Đang nhận file…");
-    const form = new FormData(); form.append("file", file);
+    const form = new FormData(); files.forEach((f) => form.append("file", f));
     show(await api(smUrl(ch, s, isClip ? `/clip/${slot.slice(1)}` : `/picture/${slot}`), "POST", form));
-    toast(isClip ? "Đã nhận video, đã cắt khung hình cuối." : "Đã nhận ảnh.");
+    toast(isClip ? "Đã nhận video, đã cắt khung hình cuối." : files.length > 1 ? `Đã nhận ${files.length} ảnh, app đang so để chọn.` : "Đã nhận ảnh.");
   });
-  el.querySelectorAll("[data-up]").forEach((i) => { i.onchange = () => send(i.dataset.up, i.files[0]); });
+  el.querySelectorAll("[data-up]").forEach((i) => { i.onchange = () => send(i.dataset.up, i.files); });
   el.querySelectorAll(".sm-zone").forEach((z) => {
     z.ondragover = (e) => { e.preventDefault(); z.classList.add("over"); };
     z.ondragleave = () => z.classList.remove("over");
-    z.ondrop = (e) => { e.preventDefault(); z.classList.remove("over"); send(z.dataset.zone, e.dataTransfer.files[0]); };
+    z.ondrop = (e) => { e.preventDefault(); z.classList.remove("over"); send(z.dataset.zone, e.dataTransfer.files); };
   });
 }
 

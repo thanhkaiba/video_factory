@@ -300,3 +300,44 @@ def test_a_downloaded_picture_has_the_name_the_prompt_calls_it_by(ch):
     assert list(refs[0]) == ["image 1 (ti)", "image 2 (ba)", "image 3 (yard)"] and list(refs[1])[0] == "image 1 (doan1_cuoi)"
     twins = {**s, "people": [{"name": "Bà", "look": "a"}, {"name": "Bà", "look": "b"}]}
     assert len({M.asset_name(twins, f) for f in ("p1", "p2")}) == 2
+
+
+def test_of_two_pictures_the_one_the_clips_need_is_taken_and_can_be_changed(ch, monkeypatch):
+    import io
+    import time
+
+    from app import llm
+
+    def png(c):
+        b = io.BytesIO()
+        Image.new("RGB", (30, 40), c).save(b, "PNG")
+        return b.getvalue()
+
+    seen = {}
+    monkeypatch.setattr(llm, "ask", lambda system, prompt, schema, images=None, **k: seen.update(p=prompt, n=len(images)) or {"best": 2, "why": "Thấy rõ cánh cổng."})
+    monkeypatch.setattr(llm, "use_channel", lambda c: None)
+    sid = _made(ch, [_clip(beats=[{"until": 10, "what": "she pulls the gate shut"}])])
+    d = M.folder(ch, sid)
+    M.add_pictures(ch, sid, "s1", [png("red"), png("blue")])
+    for _ in range(100):
+        if not M._busy:
+            break
+        time.sleep(0.05)
+    x = M.view(ch, sid)["places"][0]
+    assert seen["n"] == 2 and "pulls the gate shut" in seen["p"] and x["why"] == "Thấy rõ cánh cổng." and [a["n"] for a in x["alts"]] == [1]
+    assert Image.open(d / "s1.png").getpixel((5, 5)) == (0, 0, 255) and not list(d.glob("try_*"))
+    M.swap(ch, sid, "s1", 1)
+    assert Image.open(d / "s1.png").getpixel((5, 5)) == (255, 0, 0) and Image.open(d / "s1_alt1.png").getpixel((5, 5)) == (0, 0, 255)
+    with pytest.raises(M.ShortError):
+        M.swap(ch, sid, "s1", 3)
+    M.add_pictures(ch, sid, "p1", [png("green")])
+    assert (d / "p1.png").exists() and not M._busy
+
+    def no(*a, **k):
+        raise RuntimeError("AI bận")
+
+    monkeypatch.setattr(llm, "ask", no)
+    files = [d / "try_s1_1.png", d / "try_s1_2.png"]
+    for f, c in zip(files, ("white", "black")):
+        f.write_bytes(png(c))
+    assert "chưa so được" in M.pick(ch, sid, "s1", files)["picks"]["s1"] and Image.open(d / "s1.png").getpixel((5, 5)) == (255, 255, 255)

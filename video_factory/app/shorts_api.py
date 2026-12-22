@@ -54,8 +54,13 @@ def rewrite(cid: int, sid: str):
 
 
 @router.post("/{sid}/picture/{slot}")
-def picture(cid: int, sid: str, slot: str, file: UploadFile = File(...)):
-    return _do(M.add_picture, cid, sid, slot, file.file.read(40 * 1024 * 1024))
+def picture(cid: int, sid: str, slot: str, file: list[UploadFile] = File(...)):
+    return _do(M.add_pictures, cid, sid, slot, [f.file.read(40 * 1024 * 1024) for f in file[:M.TRIES]])
+
+
+@router.post("/{sid}/picture/{slot}/use/{n}")
+def use(cid: int, sid: str, slot: str, n: int):
+    return _do(M.swap, cid, sid, slot, n)
 
 
 @router.post("/{sid}/clip/{k}")
@@ -88,9 +93,9 @@ def remove(cid: int, sid: str):
 
 @router.get("/{sid}/file/{name}")
 def file(cid: int, sid: str, name: str, download: int = 0):
-    if not re.fullmatch(r"(?:[psg][1-9]|c[1-9]_last)\.png|(?:c[1-9]|short)\.mp4", name):
+    if not re.fullmatch(r"(?:[psg][1-9](?:_alt[1-9])?|c[1-9]_last)\.png|(?:c[1-9]|short)\.mp4", name):
         raise HTTPException(404, "Không có file này.")
     f = _do(M.folder, cid, sid) / name
     if not f.exists():
         raise HTTPException(404, "Không có file này.")
-    return FileResponse(f, headers={"Cache-Control": "no-store"}, **({"filename": M.asset_name(M.load(cid, sid), Path(name).stem) + Path(name).suffix} if download else {}))
+    return FileResponse(f, headers={"Cache-Control": "no-store"}, **({"filename": M.asset_name(M.load(cid, sid), Path(name).stem.split("_alt")[0]) + Path(name).suffix} if download else {}))
