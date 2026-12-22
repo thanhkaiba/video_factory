@@ -1285,7 +1285,8 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
         # short, as the owner asked (2026-12-14): a warm line on top, the source's channel name under it - no link to
         # the source, no original title, no notes
         desc = "\n\n".join(p for p in (sb.get("summary", ""), credit_line) if p)
-        meta = {**db.get_video(vid)["meta"], "description": meta.get("description") or desc, "tags": meta.get("tags") or sb.get("tags", [])}
+        meta = {**db.get_video(vid)["meta"], "description": meta.get("description") or desc, "tags": meta.get("tags") or sb.get("tags", []),
+                **({"hot_tags": sb["hot_tags"]} if sb.get("hot_tags") else {})}
         db.update_video(vid, title=v["title"] or vietsub.tagged(cfg, sb["title"], vietsub.series_name(cfg, v["meta"].get("source") or source)), meta=meta)
 
     # 4. thumbnail from a frame of the video
@@ -5706,6 +5707,13 @@ def full_description(meta: dict) -> str:
     return "\n\n".join(p for p in (meta.get("description", "").strip(), chapters) if p)
 
 
+def post_words(vid: int, text: str, kind: str) -> str:
+    """The words of one post with the video's hashtags (app/hashtags.py). `kind`: youtube, shorts, facebook, reels."""
+    from . import hashtags
+
+    return hashtags.with_tags(text, hashtags.of(vid, lambda m: db.log(vid, m)), kind)
+
+
 def _music(vid: int, proj: Path, cfg: dict, sb: dict, seconds: float, log, timeline: list[dict] | None = None) -> Path | None:
     """Background track for this video: AI-generated, from the library, or none."""
     backend = cfg.get("music_provider") or config.get("music_backend")  # per-channel override, else global
@@ -5872,7 +5880,7 @@ def publish(vid: int) -> None:
             # Subtitles burned into the picture: a caption track too shows every line twice for viewers with CC on.
             srt = None if cfg.get("subtitle_enabled", True) else proj / "subs.srt"
             yid = youtube.upload(
-                ch["id"], _going_up(vid, proj / "final.mp4", 180 if _is_short_itself(proj / "final.mp4") else 0), v["title"], full_description(v["meta"]), v["meta"].get("tags", []), cfg, publish_at,
+                ch["id"], _going_up(vid, proj / "final.mp4", 180 if _is_short_itself(proj / "final.mp4") else 0), v["title"], post_words(vid, full_description(v["meta"]), "youtube"), v["meta"].get("tags", []), cfg, publish_at,
                 proj / "thumbnail.jpg", srt, lambda m: db.log(vid, m), lambda f: db.update_video(vid, progress=f, step=f"Tải lên YouTube: {round(100 * f)}%"),
                 on_warn=lambda m: db.notify(vid, "error", f"Ảnh bìa: {v['title']}"),
             )
@@ -6401,7 +6409,8 @@ def more_shorts(vid: int, full_id: str, publish_at: str | None = None) -> int:
         db.log(vid, f"Cắt Short thứ {k} ({length:.0f} giây từ phút {int(t0 // 60)}:{int(t0 % 60):02d}), hook: \"{hook}\"...")
         _cut_vertical(proj, cfg, src, t0, length, hook, cta, out)
         outro.append(v["channel_id"], proj / out, lambda m: db.log(vid, m))
-        desc = f"{cta.rstrip(' »')}: https://youtu.be/{full_id}\n{title}\n\n{_whole_sentences(v['meta'].get('description') or '', 600)}\n\n#shorts"
+        desc = f"{cta.rstrip(' »')}: https://youtu.be/{full_id}\n{title}\n\n{_whole_sentences(v['meta'].get('description') or '', 600)}"
+        desc = post_words(vid, desc, "shorts")
         sid = youtube.upload(ch["id"], proj / out, f"{hook} #shorts"[:100], desc, v["meta"].get("tags", [])[:10], cfg, publish_at, None, None,
                              lambda m, k=k: db.log(vid, f"Short {k}: {m}"), lambda f: None)
         entry = {"id": sid, "t0": round(t0, 2), "length": round(length, 2), "headline": hook}
@@ -6436,7 +6445,8 @@ def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
         info = _teaser_ready(vid) or cut_teaser(vid)
         headline = info["headline"]
         db.log(vid, "Shorts: đã cắt xong, đang tải lên YouTube...")
-        desc = f"{cta.rstrip(' »')}: https://youtu.be/{full_id}\n{title}\n\n{_whole_sentences(v['meta'].get('description') or '', 600)}\n\n#shorts"
+        desc = f"{cta.rstrip(' »')}: https://youtu.be/{full_id}\n{title}\n\n{_whole_sentences(v['meta'].get('description') or '', 600)}"
+        desc = post_words(vid, desc, "shorts")
         tid = youtube.upload(ch["id"], out, f"{headline} #shorts"[:100], desc, v["meta"].get("tags", [])[:10], cfg, publish_at, None, None,
                              lambda m: db.log(vid, f"Shorts: {m}"), lambda f: None)
         db.update_video(vid, meta={**db.get_video(vid)["meta"], "teaser_id": tid})
@@ -6706,9 +6716,9 @@ def publish_facebook(vid: int, publish_at: str | None = None) -> None:
             db.log(vid, f"Chưa làm được bản nhạc Facebook ({str(e)[:160]}): đăng với nhạc như YouTube.")
         w, h, dur = vietsub.probe(film)
         if h > w and dur <= 90 and not publish_at:   # a vertical clip (Douyin, Shorts): a Reel, where the Page's short videos are watched
-            got = facebook.upload_reel(ch["id"], _going_up(vid, film, 90), f"{v['title']}\n\n{full_description(v['meta'])}", lambda m: db.log(vid, m))
+            got = facebook.upload_reel(ch["id"], _going_up(vid, film, 90), post_words(vid, f"{v['title']}\n\n{full_description(v['meta'])}", "reels"), lambda m: db.log(vid, m))
         else:
-            got = facebook.upload(ch["id"], _going_up(vid, film), v["title"], full_description(v["meta"]), proj / "thumbnail.jpg", publish_at, lambda m: db.log(vid, m))
+            got = facebook.upload(ch["id"], _going_up(vid, film), v["title"], post_words(vid, full_description(v["meta"]), "facebook"), proj / "thumbnail.jpg", publish_at, lambda m: db.log(vid, m))
         if track:
             got = {**got, "music": track}
         meta = {k: val for k, val in db.get_video(vid)["meta"].items() if k not in ("fb_error", "fb_tries")}

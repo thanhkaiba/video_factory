@@ -16,7 +16,7 @@ from pathlib import Path
 
 from . import explgfx
 from .. import cast as castlib
-from .. import config, db, figure_style, languages, llm
+from .. import config, db, figure_style, languages, llm, seo
 
 STORY_KINDS = ("story", "book")  # channels that tell stories: invented ones, or a book adapted episode by episode
 MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down", "push_tl", "push_tr", "push_bl", "push_br", "drift_diag", "punch_in"]
@@ -3751,6 +3751,7 @@ def market(ch: dict, sb: dict, log=print) -> None:
         f"The writer's working title: {sb.get('title', '')}\nThe writer's thumbnail idea: {' / '.join(sb.get('thumbnail_lines') or [])}\n"
         + (f"Cast (fixed looks):\n" + "\n".join(f"- {c['name']}: {c['look']}" for c in sb.get("cast") or []) + "\n" if cast_names else "")
         + (performance_block(ch) + "\n" if performance_block(ch) else "")
+        + seo.note([*(sb.get("tags") or [])[:6]], cfg.get("language") or "en")
         + f"\nTHE VIDEO\n{story}"
     )
     out = _ask(system, prompt, MARKET_SCHEMA, max_tokens=8000)

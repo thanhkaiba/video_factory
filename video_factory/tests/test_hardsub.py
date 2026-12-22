@@ -296,5 +296,5 @@ def test_a_spreadsheet_is_still_not_the_subtitles():
 def test_a_season_is_not_packaged_as_an_episode(monkeypatch):
     seen = []
     monkeypatch.setattr(vietsub.llm, "ask", lambda system, *a, **k: seen.append(system) or {})
-    vietsub.write_meta(["a"], {"title": "山君·第一季"}, {"name": "x", "config": {"language": "vi", "sub_lang": "vi"}})
+    vietsub._write_meta(["a"], {"title": "山君·第一季"}, {"name": "x", "config": {"language": "vi", "sub_lang": "vi"}})
     assert "SEASON is not an episode" in seen[0] and "{name}" not in seen[0]

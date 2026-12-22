@@ -1157,6 +1157,14 @@ def groups(lines: list[str]) -> list[tuple[int, int]]:
 
 
 def write_meta(lines: list[str], source: dict, ch: dict) -> dict:
+    """The packaging of a translated video, with the words its viewers search by (app/seo.py)."""
+    from .. import seo
+
+    code = target(ch["config"])
+    return seo.polish(_write_meta(lines, source, ch), ch, " ".join(x for x in lines if x and x != CONT), "zh" if code.startswith("zh") else code)
+
+
+def _write_meta(lines: list[str], source: dict, ch: dict) -> dict:
     """Title, summary, tags and thumbnail text for the translated video, in the subtitle language."""
     name = TARGETS[target(ch["config"])][1]
     sample = " ".join(x for x in lines if x and x != CONT)[:6000]
