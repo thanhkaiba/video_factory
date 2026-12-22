@@ -320,6 +320,15 @@ def connect_token(cid: int, token: str, page_id: str = "") -> dict:
 CHUNK = 8 * 1024 * 1024
 
 
+def with_title(title: str, description: str) -> str:
+    """The post's words, the video's name on the first line: Facebook shows a Page's video as a Reel, which hides its
+    title and shows only the description (owner, 2026-12-22: "title của 143 trên fb k thấy")."""
+    title, description = " ".join(str(title or "").split()), str(description or "").strip()
+    if not title or " ".join(description.split())[: len(title)].lower() == title.lower():
+        return description
+    return f"{title}\n\n{description}".strip()
+
+
 def upload(cid: int, video: Path, title: str, description: str, thumbnail: Path | None = None, publish_at: str | None = None, log=print, tick=lambda f: None) -> dict:
     """Upload a finished video to the Page in pieces. Returns {"video_id", "post_id", "url"}."""
     p = _need(cid)
@@ -358,7 +367,7 @@ def upload(cid: int, video: Path, title: str, description: str, thumbnail: Path 
                     time.sleep(3 * (attempt + 1))
             a, b = int(got["start_offset"]), int(got["end_offset"])
             tick(min(0.97, a / max(1, size)))
-    fin = {"upload_phase": "finish", "upload_session_id": session, "title": title[:250], "description": description[:5000]}
+    fin = {"upload_phase": "finish", "upload_session_id": session, "title": title[:250], "description": with_title(title, description)[:5000]}
     if publish_at:  # ISO time in UTC: Facebook publishes it by itself (10 minutes to 6 months ahead)
         import datetime as dt
 
