@@ -143,7 +143,7 @@ def scene(sb: dict, i: int, cid: int | None = None, lessons: list[str] | None = 
         lo += math.log(TRAP) / 2
         checks.append({"ok": False, "what": "Có chữ/số trong hình: model vẽ chữ dễ thành vô nghĩa"})
     # what the model keeps adding in a scene like this, met by the words learned against it (learn.fixes)
-    rules = [r for r in sb.get("learned") or [] if r.get("instead") and learn._calls_for(r, w) and not learn.named(r, w)]
+    rules = [r for r in sb.get("learned") or [] if r.get("instead") and learn.applies(r, w)]
     if rules:
         checks.append({"ok": True, "what": "Đã chặn lỗi model hay mắc ở cảnh kiểu này: " + "; ".join(r["avoid"] for r in rules[:2])})
     # the place picture of the scene's own state (night, the pen pulled down) - once the places are drawn

@@ -8,6 +8,9 @@ behind several of them becomes a rule of the channel:
     {"avoid": "pendulum wall clock",                 named to the picture check and in the negative prompt
      "instead": "bare damp-stained lime-washed walls",   written into the prompt of a scene that shows such a place
      "where": ["wall", "house", "interior"],         the words of a scene's prompt that call for it ([] = every scene)
+     "about": [],                                    the thing the rule is about, when it says how ONE thing must look
+                                                     (["tanker", "ship"]): said only in a scene that has it, whatever
+                                                     `where` says; [] = the model's own habit, in any video
      "period": true,                                 wrong only because of the story's time (skipped in a present-day story)
      "hits": 57}
 
@@ -203,6 +206,8 @@ def clean(rules, never: list[str] | None = None) -> list[dict]:
             hits, videos = 0, 0
         out.append({"avoid": avoid, "instead": " ".join(str(r.get("instead") or "").split())[:140], "where": where,
                     "period": bool(r.get("period", True)), "hits": hits, "videos": videos})
+        if isinstance(r.get("about"), list):   # (missing: a rule from before 2026-12-22, sorted by scoped())
+            out[-1]["about"] = [w.strip().lower()[:30] for w in r["about"] if isinstance(w, str) and w.strip()][:8]
     out.sort(key=lambda r: (-settled(r), -r["hits"]))   # the established ones are never pushed out by one story's faults
     return out[:MAX_RULES]
 
@@ -277,8 +282,17 @@ def apply(sb: dict, rules: list[dict], mine: set | None = None) -> None:
 
 
 def _calls_for(rule: dict, prompt: str) -> bool:
+    """A scene that shows what the rule is about; for a rule about no one thing, a place where the fault appears. A
+    subject's rule stays with its subject (owner, 2026-12-22, JP #144: a video on gas taught how a flow controller
+    looks, and "panel" in a street scene of a video on cables was enough to paint one there)."""
     low = prompt.lower()
-    return any(re.search(r"\b" + re.escape(w), low) for w in rule.get("where") or [])
+    return any(re.search(r"\b" + re.escape(w), low) for w in rule.get("about") or rule.get("where") or [])
+
+
+def applies(rule: dict, prompt: str, also: str = "") -> bool:
+    """The rule's `instead` belongs in this scene. A rule on how a thing looks is for the scenes that name it; a rule
+    against a thing is not for a scene that asks for it."""
+    return _calls_for(rule, prompt) and (bool(rule.get("about")) or not named(rule, f"{prompt} {also}"))
 
 
 def _phrases(avoid: str) -> list[re.Pattern]:
@@ -331,6 +345,8 @@ def _for_scene(rule: dict, prompt: str) -> str:
     missing thing ("a berth without loading arms") names what should be there, and keeps it."""
     avoid = str(rule.get("avoid") or "")
     instead = str(rule.get("instead") or "")
+    if rule.get("about"):   # (the scene has the thing: applies)
+        return instead
     if re.search(r"\b(without|missing|lacking|no)\b", avoid, re.I):
         return instead
     bad, have = _words(avoid) - _ALWAYS, _words(prompt)
@@ -353,7 +369,7 @@ def fixes(sb: dict | None, prompt: str, also: str = "") -> str:
     """The positive words of the rules this scene's prompt calls for, for its prompt. Only a rule tied to places
     (`where`): words added to every picture would put baskets and walls into a close shot of a hand. Not a rule whose
     thing the scene itself names ('bare walls' would fight the wall clock it asks for)."""
-    out = [_for_scene(r, prompt) for r in (sb or {}).get("learned") or [] if r.get("instead") and _calls_for(r, prompt) and not named(r, f"{prompt} {also}")]
+    out = [_for_scene(r, prompt) for r in (sb or {}).get("learned") or [] if r.get("instead") and applies(r, prompt, also)]
     out = [o for o in out if o]
     out += [r["instead"] for r in BUILTIN if _calls_for(r, prompt)]
     return ", ".join(dict.fromkeys(out))
@@ -388,11 +404,35 @@ def director_note(rules: list[dict]) -> str:
     rules = [r for r in rules if settled(r)]
     if not rules:
         return ""
-    lines = "\n".join(f"- {r['avoid']} (rejected {r['hits']} times{', only in a story set in the past' if r.get('period') else ''})"
+    lines = "\n".join(f"- {r['avoid']} (rejected {r['hits']} times{', only in a story set in the past' if r.get('period') else ''}"
+                      + (f"; only for a scene with {' / '.join(r['about'][:3])}: do not bring one in" if r.get("about") else "") + ")"
                       + (f": where such a thing could be seen, describe {r['instead']}" if r.get("instead") else "") for r in rules)
     return ("FAULTS THE IMAGE MODEL KEEPS ADDING ON THIS CHANNEL (its pictures were rejected for them again and again). Write every "
             "prompt so it does not invite them: never name the unwanted thing (the model draws what is named, even after 'no'), "
             f"describe what is there instead:\n{lines}\n\n")
+
+
+def scoped(ch: dict, rules: list[dict], log=print) -> list[dict]:
+    """The channel's older rules told once what each is about (`about`), then kept so. Not told: used as before."""
+    if not any("about" not in r for r in rules):
+        return rules
+    from . import llm
+    from .pipeline import script
+
+    try:
+        with llm.channel(ch.get("config")):
+            got = script.image_rule_subjects([r["avoid"] + (f" -> {r['instead']}" if r.get("instead") else "") for r in rules])
+    except Exception as e:  # noqa: BLE001 - asked again at the next video
+        log(f"Chưa phân loại được quy tắc vẽ của kênh ({str(e)[:120]}).")
+        return rules
+    if len(got) != len(rules):
+        return rules
+    rules = clean([r if "about" in r else {**r, "about": a} for r, a in zip(rules, got)])
+    save(ch, rules)
+    tied = [r["avoid"] for r in rules if r.get("about")]
+    if tied:
+        log(f"Quy tắc vẽ của kênh: {len(tied)}/{len(rules)} quy tắc chỉ dùng khi cảnh có đúng vật đó ({', '.join(tied)[:160]}).")
+    return rules
 
 
 class Learner:
@@ -405,7 +445,7 @@ class Learner:
         self.problems: list[str] = []
         self.cases: list[tuple[int, str]] = []   # (scene, reason), for the lessons on writing a picture's words
         self.used = 0
-        self.rules = load(ch)
+        self.rules = scoped(ch, load(ch), log)
         self.mine: set[str] = set(sb.get("learned_mine") or [])   # the rules this video was rejected for (each counted once for it)
         # the keys a lesson writes exist from the start: the lesson thread then only replaces values, never adds a key
         # while the storyboard is being saved by the drawing thread (a dict growing mid-save fails the save)

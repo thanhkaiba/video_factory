@@ -4103,11 +4103,35 @@ LEARN_SCHEMA = {
     "type": "object",
     "properties": {"rules": {"type": "array", "items": {"type": "object", "properties": {
         "avoid": {"type": "string"}, "instead": {"type": "string"}, "where": {"type": "array", "items": {"type": "string"}},
-        "period": {"type": "boolean"}, "hits": {"type": "integer"}},
-        "required": ["avoid", "instead", "where", "period", "hits"], "additionalProperties": False}}},
+        "about": {"type": "array", "items": {"type": "string"}}, "period": {"type": "boolean"}, "hits": {"type": "integer"}},
+        "required": ["avoid", "instead", "where", "about", "period", "hits"], "additionalProperties": False}}},
     "required": ["rules"],
     "additionalProperties": False,
 }
+
+
+# what one rule may be said about (owner, 2026-12-22: "quy tắc thế này hỏng hết các video"): JP #144's street was given a
+# gas flow controller by a rule learned in a video on gas
+RULE_ABOUT = (
+    "the THING whose own look the rule corrects, as 1-6 lower-case English words a scene that has it would use (a "
+    "tanker drawn too high: ['tanker', 'crude carrier']; a flow controller drawn too big: ['flow controller', 'mass "
+    "flow']; a strait's coastline: ['hormuz']). Be exact: never a general word such as 'part', 'box', 'panel', 'map'. "
+    "[] when the rule is about something the model adds by itself, wherever it is (garbled letters, a stray object in "
+    "the foreground, an extra telephone, a wall clock, a blue sky, a floating hand).")
+
+
+def image_rule_subjects(rules: list[str]) -> list[list[str]]:
+    """For each standing rule ("fault -> what to paint"), the thing it is about ([]: none, a habit of the model)."""
+    out = _ask(
+        "Each line is a standing instruction for an image model: a fault, then what to paint. Say what each is about, so "
+        "that a rule learned in a video on one subject is not used in videos on others. `about`: " + RULE_ABOUT +
+        " Return one entry per line, in order.",
+        "\n".join(f"{i + 1}. {r}" for i, r in enumerate(rules)),
+        {"type": "object", "properties": {"rules": {"type": "array", "items": {"type": "object", "properties": {
+            "n": {"type": "integer"}, "about": {"type": "array", "items": {"type": "string"}}}, "required": ["n", "about"],
+            "additionalProperties": False}}}, "required": ["rules"], "additionalProperties": False}, max_tokens=2500, role="reviewer")
+    by = {int(x["n"]): [str(w) for w in x.get("about") or []] for x in out.get("rules") or [] if isinstance(x, dict) and "n" in x}
+    return [by[i + 1] for i in range(len(rules))] if all(i + 1 in by for i in range(len(rules))) else []
 
 
 def learn_image_faults(problems: list[str], known: list[dict], sb: dict) -> list[dict]:
@@ -4140,6 +4164,7 @@ def learn_image_faults(problems: list[str], known: list[dict], sb: dict) -> list
         "- `where`: 3-10 lower-case English words that, found in a scene's prompt, mean the scene shows a place or thing "
         "where the fault appears ('house', 'wall', 'interior', 'roof', 'village', 'kitchen'); `instead` is added only to "
         "those scenes. [] only for a fault that can appear in any picture (letters, a floating hand).\n"
+        + "- `about`: " + RULE_ABOUT + "\n"
         "- `period`: true when the thing is wrong only because of when and where the story is set; false when it is "
         "wrong in any story (garbled letters, a floating hand).\n"
         f"At most {12} rules, the most hits first.",
