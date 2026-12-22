@@ -298,3 +298,18 @@ def test_a_season_is_not_packaged_as_an_episode(monkeypatch):
     monkeypatch.setattr(vietsub.llm, "ask", lambda system, *a, **k: seen.append(system) or {})
     vietsub._write_meta(["a"], {"title": "山君·第一季"}, {"name": "x", "config": {"language": "vi", "sub_lang": "vi"}})
     assert "SEASON is not an episode" in seen[0] and "{name}" not in seen[0]
+
+
+def test_a_name_that_wanders_is_not_part_of_a_line():
+    """#145: the maker's name drifts over the picture and crosses the subtitles."""
+    import random
+
+    rnd, fr = random.Random(3), _frames([(k * 4.0, k * 4.0 + 3, f"{'甲乙丙丁戊己庚辛壬癸'[k % 10] * 3}{'子丑寅卯辰巳午未申酉戌亥'[k % 12] * 2}") for k in range(40)], watermark=False)
+    for k, f in enumerate(fr):
+        y = 531 if k % 9 == 0 else rnd.randrange(20, 500)
+        f["items"].append(_item("剧说AIGC" if k % 7 else "剧说AIGG", 340, 420, y - 12, y + 12))
+    m = vietsub.roaming_marks(fr, H)
+    assert [x["t"] for x in m] == ["剧说AIGC"]
+    segs = vietsub.hardsub_segments(vietsub.without_marks(fr, m), (513, 548), cx=W / 2)
+    assert len(segs) == 40 and not any("AIG" in s["text"] for s in segs)
+    assert vietsub.roaming_marks(_frames(LINES), H) == []

@@ -652,9 +652,43 @@ def _of_mark(it: dict, mark: dict) -> bool:
     return m.ratio() >= 0.6 or m.find_longest_match(0, len(a), 0, len(b)).size >= max(3, 0.6 * len(a))
 
 
+def roaming_marks(frames: list[dict], H: int) -> list[dict]:
+    """A maker's name that wanders over the picture (#145, 2026-12-22: "剧说AIGC" drifting through 66 minutes): the same
+    short words seen many times at every height. Read into a line whenever it crossed the subtitles: that line was told
+    twice, once with the name glued to it. [{t, "roams": True}]"""
+    at: dict = {}
+    for f in frames:
+        for it in f.get("items") or []:
+            t = "".join(_INK.findall(it["t"]))
+            if 2 <= len(t) <= 16:
+                at.setdefault(t, []).append(((it["y0"] + it["y1"]) / 2, f["time"]))
+    out: list[dict] = []
+    t0, t1 = min((f["time"] for f in frames), default=0), max((f["time"] for f in frames), default=0)
+    for t, ys in sorted(at.items(), key=lambda kv: -len(kv[1])):
+        if len(ys) < max(12, 0.004 * len(frames)):
+            break
+        tenths = {int(10 * y / max(1, H)) for y, _ in ys}
+        when = {int(9.99 * (x - t0) / max(1e-6, t1 - t0)) for _, x in ys}   # (all through the film: a shop's sign stays with its scenes)
+        # (it reads like a maker's name: a map's moving labels - Mumbai, Istanbul - can be a line of the film too)
+        if len(tenths) >= 6 and len(when) >= 8 and re.search(r"[A-Za-z]{3,}|原创|出品|制作|工作室|剧场|漫剧", t) and not any(_is_roaming({"t": t}, m) for m in out):
+            out.append({"t": t, "roams": True})
+    return out[:4]
+
+
+def _is_roaming(it: dict, mark: dict) -> bool:
+    from difflib import SequenceMatcher
+
+    t = "".join(_INK.findall(it["t"]))
+    return bool(t) and (t == mark["t"] or (len(t) >= 2 and t in mark["t"]) or SequenceMatcher(None, t, mark["t"], autojunk=False).ratio() >= 0.75)
+
+
 def without_marks(frames: list[dict], marks: list[dict]) -> list[dict]:
     if not marks:
         return frames
+    roam = [m for m in marks if m.get("roams")]
+    marks = [m for m in marks if not m.get("roams")]
+    if roam:
+        frames = [{**f, "items": [it for it in f.get("items") or [] if not any(_is_roaming(it, m) for m in roam)]} for f in frames]
     return [{**f, "items": [it for it in f.get("items") or [] if not any(_of_mark(it, m) for m in marks)],
              "other": [b for b in f.get("other") or [] if not any(_same_spot(b, m) for m in marks)]} for f in frames]
 
@@ -1005,9 +1039,9 @@ def read_hardsub(video: Path, work: Path, tick=lambda n: None, peer: str = "", l
     # the whole frame, not just the strip: on a cut-out strip the text finder misses short lines ("嘘", "T^T"),
     # and it is hardly faster (measured on a 960x720 Douyin video, 2026-12-14); the strip is picked out afterwards
     full = _ocr({"mode": "ocr", "video": str(video), "every": OCR_EVERY}, work, lambda n: tick(15 + n * 0.85), peer, log)
-    marks = standing_marks(full["frames"])
+    marks = [*standing_marks(full["frames"]), *roaming_marks(full["frames"], H)]
     frames = without_marks(full["frames"], marks)
-    if any(min(m["y1"], band[1]) - max(m["y0"], band[0]) > 0.5 * (m["y1"] - m["y0"]) for m in marks):
+    if any(not m.get("roams") and min(m["y1"], band[1]) - max(m["y0"], band[0]) > 0.5 * (m["y1"] - m["y0"]) for m in marks):
         band = find_band(frames, W, H) or band   # (the few frames of the first pass had taken a mark for the subtitles)
     segs = hardsub_segments(frames, band, cx=W / 2)
     if len(segs) < 2:
