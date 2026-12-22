@@ -14,6 +14,7 @@ import json
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -840,14 +841,86 @@ def widen(segments: list[dict], frames: list[dict], share: float = 0.4) -> list[
     return segments
 
 
-def second_lines(video: Path, segs: list[dict], band: tuple[int, int], W: int, H: int, work: Path, marks: list[dict] | None = None) -> list[dict]:
+_OCR_SCRIPT = """$ErrorActionPreference = 'Stop'
+$py = Join-Path $PWD '..\\..\\engines\\vietsub\\.venv\\Scripts\\python.exe'
+if (-not (Test-Path $py)) { Write-Output 'ERROR chua cai bo doc phu de'; exit 3 }
+& $py -c "import onnxruntime as o; raise SystemExit(0 if 'DmlExecutionProvider' in o.get_available_providers() else 1)"
+if ($LASTEXITCODE -ne 0) { & uv pip uninstall --python $py onnxruntime; & uv pip install --python $py onnxruntime-directml }
+Get-ChildItem -File | Where-Object { $_.Name -match '^[0-9a-f]{16}\\.' -and $_.Name -ne '%VIDEO%' -and $_.LastWriteTime -lt (Get-Date).AddDays(-1) } | Remove-Item -ErrorAction SilentlyContinue
+$job = Get-Content -Raw -Encoding UTF8 %JOB% | ConvertFrom-Json
+$job | Add-Member -Force parts ([Math]::Max(2, [Math]::Min(6, [int]([Environment]::ProcessorCount / 4))))
+$job | Add-Member -Force threads 3
+$job | Add-Member -Force gpu $true
+$job | Add-Member -Force video (Join-Path $PWD '%VIDEO%')
+$job | Add-Member -Force result (Join-Path $PWD '%RESULT%')
+[IO.File]::WriteAllText((Join-Path $PWD '%JOB%'), ($job | ConvertTo-Json -Depth 6 -Compress))
+& $py -u vietsub_worker.py '%JOB%'
+$code = $LASTEXITCODE
+Remove-Item -ErrorAction SilentlyContinue '%JOB%'
+exit $code
+"""
+
+
+def _ocr(job: dict, work: Path, tick=lambda n: None, peer: str = "", log=print) -> dict:
+    """The words in the picture read by this machine, or by another of the owner's (`peer`: the machine the channel's
+    voice step runs on - the owner, 2026-12-22: a film of an hour and more, all of it on the 4090). It is a command of
+    the lender's (app/peerjob.py "cmd") with this machine's own reader sent along: both read the same way, whatever
+    version the lender's app is. Not possible there: read here, said."""
+    if not peer:
+        return _worker(job, work, tick)
+    from .. import gpu_remote, peerjob
+
+    try:
+        box = peerjob.box(peerjob.find(peer)["name"], "cmd")
+        video = Path(job["video"])
+        ref = box.blob(video)
+        tag = ref["blob"][:16]
+        jf = work / "ocr_peer_job.json"
+        jf.parent.mkdir(parents=True, exist_ok=True)
+        jf.write_text(json.dumps({k: v for k, v in job.items() if k != "video"}), encoding="utf-8")
+        names = {"%JOB%": f"job_{tag}.json", "%VIDEO%": f"{tag}{video.suffix}", "%RESULT%": f"result_{tag}.json"}
+        script = _OCR_SCRIPT
+        for a, b in names.items():
+            script = script.replace(a, b)
+        jid = box.submit("cmd", {"script": script, "shell": "powershell", "folder": "vietsub_ocr", "timeout": 5 * 3600, "fetch": [names["%RESULT%"]],
+                                 "files": [{"name": names["%VIDEO%"], **ref}, {"name": names["%JOB%"], **box.blob(jf)},
+                                           {"name": "vietsub_worker.py", **box.blob(config.ENGINE_WORKERS / "vietsub_worker.py")}]})
+        seen = {"at": 0.0, "n": 0}
+
+        def on(j: dict) -> None:
+            tick(seen["n"])   # (raises when the video is cancelled)
+            if j.get("status") != "running" or time.time() - seen["at"] < 8:
+                return
+            seen["at"] = time.time()
+            try:
+                txt = box.fetch(jid, "log.txt", work / "ocr_peer_log.txt").read_text(encoding="utf-8", errors="replace")
+            except gpu_remote.GpuError:
+                return
+            done = re.findall(r"^DONE (\d+)", txt, re.M)
+            seen["n"] = int(done[-1]) if done else seen["n"]
+        try:
+            j = box.wait(jid, on_progress=on, timeout=5 * 3600)
+            if (j.get("result") or {}).get("code") != 0:
+                raise gpu_remote.GpuError(" | ".join((j.get("result") or {}).get("tail") or [])[-400:] or "không rõ")
+            got = json.loads(box.fetch(jid, names["%RESULT%"], work / "result_ocr.json").read_text(encoding="utf-8"))
+        finally:
+            box.drop(jid)
+        if got.get("frames"):
+            return got
+        log(f"Máy {peer} không đọc được khung hình nào: đọc trên máy này.")
+    except (peerjob.PeerError, gpu_remote.GpuError, OSError, ValueError) as e:
+        log(f"Đọc phụ đề trên máy {peer} không được ({str(e)[:240]}): đọc trên máy này.")
+    return _worker(job, work, tick)
+
+
+def second_lines(video: Path, segs: list[dict], band: tuple[int, int], W: int, H: int, work: Path, marks: list[dict] | None = None, peer: str = "", log=print) -> list[dict]:
     """A second subtitle line in another script (Korean under the Chinese, #71) is found only on a close-up of the
     strip: on the whole frame the text finder misses it. One frame per line, read on the strip, grows the boxes."""
     line = max(8, band[1] - band[0])
     crop = [0, max(0, int(band[0] - line)), W, min(H, int(band[1] + line))]
     times = sorted({round(s["start"] + (s["end"] - s["start"]) * q, 3) for s in segs for q in (0.25, 0.5, 0.75)})
     try:
-        res = _worker({"mode": "ocr", "video": str(video), "times": times, "crop": crop, "close": True}, work / "strip")
+        res = _ocr({"mode": "ocr", "video": str(video), "times": times, "crop": crop, "close": True}, work / "strip", peer=peer, log=log)
     except VietsubError:
         return segs
     return widen(segs, without_marks(res["frames"], marks or []), share=0.3)   # seen in 1 of its 3 frames: the finder misses it every other time
@@ -914,7 +987,7 @@ def with_heard(ocr: list[dict], speech: list[dict]) -> list[dict]:
     return sorted([*ocr, *more], key=lambda s: s["start"])
 
 
-def read_hardsub(video: Path, work: Path, tick=lambda n: None) -> dict | None:
+def read_hardsub(video: Path, work: Path, tick=lambda n: None, peer: str = "", log=print) -> dict | None:
     """Subtitles burned into the source picture -> {"segments", "box", "size"}; None when it has none."""
     W, H, dur = probe(video)
     if dur <= 0:
@@ -931,7 +1004,7 @@ def read_hardsub(video: Path, work: Path, tick=lambda n: None) -> dict | None:
         return None
     # the whole frame, not just the strip: on a cut-out strip the text finder misses short lines ("嘘", "T^T"),
     # and it is hardly faster (measured on a 960x720 Douyin video, 2026-12-14); the strip is picked out afterwards
-    full = _worker({"mode": "ocr", "video": str(video), "every": OCR_EVERY}, work, lambda n: tick(15 + n * 0.85))
+    full = _ocr({"mode": "ocr", "video": str(video), "every": OCR_EVERY}, work, lambda n: tick(15 + n * 0.85), peer, log)
     marks = standing_marks(full["frames"])
     frames = without_marks(full["frames"], marks)
     if any(min(m["y1"], band[1]) - max(m["y0"], band[0]) > 0.5 * (m["y1"] - m["y0"]) for m in marks):
@@ -940,7 +1013,7 @@ def read_hardsub(video: Path, work: Path, tick=lambda n: None) -> dict | None:
     if len(segs) < 2:
         return None
     left = unread_lines(frames, segs, W)
-    second_lines(video, segs, band, W, H, work, marks)
+    second_lines(video, segs, band, W, H, work, marks, peer, log)
     return {"segments": segs, "box": cover_box(segs, band, W, H), "size": [W, H], "band": list(band),
             **({"marks": marks} if marks else {}), **({"unread": left} if len(left) > max(8, 0.08 * len(segs)) else {})}
 

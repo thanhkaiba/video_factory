@@ -113,6 +113,11 @@ def gpu_done(vid: int) -> None:
 _stopping: dict[int, dict] = {}  # video id -> {"since", "wait"} while a cancel is taking effect
 
 
+def _voice_peer(cfg: dict) -> str:
+    """The other machine a channel's voice step runs on ("" = this one): a Vietsub film's words are read there too."""
+    return str((cfg.get("where_peer") or {}).get("voice") or "") if (cfg.get("where") or {}).get("voice") == "peer" else ""
+
+
 def _render_peer(machine: str, vmeta: dict, cfg: dict) -> str:
     """The machine that renders the video when it is another of the owner's: the render step's machine ("peer:<name>"),
     else the video's or the channel's render_peer (the owner, 2026-12-20: "đẩy sang 4090 dựng"); "" = this one."""
@@ -1196,7 +1201,7 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
         log(f"Tải video nguồn: {source['url']}")
         source = _fetch_source(vid, proj, source, progress(0.02, 0.25))
     _prefetch_sources(vid)
-    limit = float(cfg.get("crawl_max_minutes") or 0) * 60
+    limit = 0 if meta.get("any_length") else float(cfg.get("crawl_max_minutes") or 0) * 60   # (a long film the owner picked himself)
     w, h, dur = vietsub.probe(src)
     bili = bool(re.search(r"bilibili\.com|b23\.tv", str(source.get("url") or "")))
     if bili and not (proj / "logos.json").exists():
@@ -1216,7 +1221,7 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
     if not seg_file.exists() and cfg.get("hardsub_cover"):
         # subtitles already in the picture: read them (exact words and times), and cover them with the translation
         log("Tìm phụ đề có sẵn trên hình (đọc chữ OCR)...")
-        found, lines_ = vietsub.read_hardsub(src, proj, progress(0.25, 0.45)), None
+        found, lines_ = vietsub.read_hardsub(src, proj, progress(0.25, 0.45), _voice_peer(cfg), log), None
         if found and vietsub.doubt_hardsub(found["segments"], dur):
             log(f"Chữ trên hình chỉ hiện {vietsub._span(found['segments']):.0f}/{dur:.0f} giây; nghe thêm lời nói để so...")
             heard = vietsub.transcribe(src, cfg.get("source_lang") or "", proj, progress(0.45, 0.55))

@@ -205,16 +205,56 @@ def do_separate(job: dict) -> dict:
     return {"background": files[0]}
 
 
+def _reader(job: dict):
+    """RapidOCR, on the graphics card when this environment has DirectML ("gpu"), else on the CPU with `threads`."""
+    from rapidocr import RapidOCR
+
+    p = {}
+    if job.get("close"):
+        # a close-up of the subtitle strip, every box the finder sees kept (its own 0.5 score cut-off off) and
+        # the strip enlarged: a thin second line (Korean under Chinese) is found only so, and only about half the time
+        p.update({"Global.text_score": 0.0, "Det.limit_type": "min", "Det.limit_side_len": 1100})
+    if job.get("threads"):
+        p["EngineConfig.onnxruntime.intra_op_num_threads"] = int(job["threads"])
+    if job.get("gpu"):
+        import onnxruntime
+
+        if "DmlExecutionProvider" in onnxruntime.get_available_providers():
+            p["EngineConfig.onnxruntime.use_dml"] = True
+    return RapidOCR(params=p) if p else RapidOCR()
+
+
+def _ocr_part(args: tuple) -> dict:
+    job, k = args
+    return _ocr_run({**job, "part": k}, quiet=True)
+
+
 def do_ocr(job: dict) -> dict:
+    """_ocr_run, the film shared out between `parts` processes when asked (another machine reading it for this one)."""
+    parts = int(job.get("parts") or 1)
+    if parts <= 1:
+        return _ocr_run(job)
+    import multiprocessing as mp
+
+    got = []
+    with mp.get_context("spawn").Pool(min(parts, 8)) as pool:   # (many short pieces: the bar moves, and no process waits for the slowest)
+        pieces = parts * 6
+        for r in pool.imap_unordered(_ocr_part, [({**job, "of": pieces}, k) for k in range(pieces)]):
+            got.append(r)
+            print(f"DONE {int(100 * len(got) / pieces)}", flush=True)
+    frames = sorted((f for r in got for f in r["frames"]), key=lambda f: f["time"])
+    return {**got[0], "frames": frames}
+
+
+def _ocr_run(job: dict, quiet: bool = False) -> dict:
     """Text burned into the picture (RapidOCR, PP-OCR models on onnxruntime). Either at the given `times`, or every
     `every` seconds through the whole video; `crop` [x0, y0, x1, y1] limits the reading to that strip (much faster).
     Boxes come back in the coordinates of the whole frame."""
     import cv2
-    from rapidocr import RapidOCR
 
-    # "close": a close-up of the subtitle strip, every box the finder sees kept (its own 0.5 score cut-off off) and
-    # the strip enlarged: a thin second line (Korean under Chinese) is found only so, and only about half the time
-    eng = RapidOCR(params={"Global.text_score": 0.0, "Det.limit_type": "min", "Det.limit_side_len": 1100}) if job.get("close") else RapidOCR()
+    eng = _reader(job)
+    part, of = int(job.get("part") or 0), int(job.get("of") or 1)
+    say = (lambda n: None) if quiet else (lambda n: print(f"DONE {n}", flush=True))
     cap = cv2.VideoCapture(job["video"])
     fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
     n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
@@ -224,8 +264,7 @@ def do_ocr(job: dict) -> dict:
     min_score = float(job.get("min_score") or 0.5)
 
     def read(img, t: float) -> dict:
-        part = img[y0:y1, x0:x1]
-        r = eng(part)
+        r = eng(img[y0:y1, x0:x1])
         items, other = [], []
         if r.boxes is not None:
             for b, txt, s in zip(r.boxes, r.txts, r.scores):
@@ -242,27 +281,32 @@ def do_ocr(job: dict) -> dict:
     frames = []
     if job.get("times"):
         times = sorted(float(t) for t in job["times"])
+        times = times[len(times) * part // of:len(times) * (part + 1) // of]
         for k, t in enumerate(times):
             cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000)
             ok, img = cap.read()
             if ok:
                 frames.append(read(img, t))
-            print(f"DONE {int(100 * (k + 1) / len(times))}", flush=True)
+            say(int(100 * (k + 1) / len(times)))
     else:
         step = max(1, int(round(fps * float(job.get("every") or 0.25))))
-        i = 0
-        while True:
+        # a part starts and ends on a frame the whole reading would read: the parts together are the same frames
+        i = (n * part // of) // step * step if part else 0
+        end = (n * (part + 1) // of) // step * step if part + 1 < of else None
+        if i:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, i)
+        while end is None or i < end:
             if i % step == 0:
                 ok, img = cap.read()
                 if not ok:
                     break
                 frames.append(read(img, i / fps))
                 if n and len(frames) % 20 == 0:
-                    print(f"DONE {min(99, int(100 * i / n))}", flush=True)
+                    say(min(99, int(100 * i / n)))
             elif not cap.grab():
                 break
             i += 1
-        print("DONE 100", flush=True)
+        say(100)
     cap.release()
     return {"W": W, "H": H, "fps": fps, "frames": frames}
 
