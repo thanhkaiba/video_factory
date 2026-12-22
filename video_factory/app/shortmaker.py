@@ -353,7 +353,7 @@ def write(cid: int, sid: str) -> dict:
         if p["name"] in known and src.exists():
             _picture(src.read_bytes(), d / f"p{k}.png")
             p["own"] = True
-    return _change(cid, sid, **t, state="making", error="")
+    return _change(cid, sid, **t, state="making", error="", onflow=[], picks={})
 
 
 def create(cid: int, idea: dict, count: int = 6, seconds: int = 10, voice: str = "", kind: str = "", product: dict | None = None) -> dict:
@@ -483,13 +483,13 @@ def view(cid: int, sid: str) -> dict:
 
     for kind, build, rows in (("p", person_prompt, s["people"]), ("s", place_prompt, s["places"])):
         for k, x in enumerate(rows, 1):
-            x.update(prompt=build(s, x), have=mark(d / f"{kind}{k}.png"), why=(s.get("picks") or {}).get(f"{kind}{k}", ""),
+            x.update(prompt=build(s, x), have=mark(d / f"{kind}{k}.png"), why=(s.get("picks") or {}).get(f"{kind}{k}", ""), onflow=f"{kind}{k}" in (s.get("onflow") or []),
                      alts=[{"n": n, "have": m} for n in range(1, TRIES) if (m := mark(d / f"{kind}{k}_alt{n}.png"))])
     for k, c in enumerate(s["clips"], 1):
         have = mark(d / f"c{k}.mp4")
         c.update(json=clip_json(s, k), words=clip_words(s, k), have=have, last=mark(d / f"c{k}_last.png"),
                  stale=bool(have and c["continues"] and c.get("grew_from") != s["clips"][k - 2].get("at")),   # the clip before was replaced since
-                 attach=[{**a, "ready": (d / f"{a['file']}.png").exists()} for a in _attach(s, k)])
+                 attach=[{**a, "ready": (d / f"{a['file']}.png").exists(), "onflow": a["file"] in (s.get("onflow") or [])} for a in _attach(s, k)])
     s["photos"] = [{"slot": f"g{k}", "have": m} for k in (1, 2, 3) if (m := mark(d / f"g{k}.png"))]
     s["film"] = mark(d / "short.mp4")
     s["old_film"] = bool(s["film"] and s.get("made_of") != _made_of(s))
@@ -517,6 +517,12 @@ def edit(cid: int, sid: str, body: dict) -> dict:
                 s[k] = body[k].strip()
         if isinstance(body.get("tags"), list):
             s["tags"] = [str(t).strip() for t in body["tags"] if str(t).strip()][:12]
+        if isinstance(body.get("onflow"), dict):   # a picture that is in the owner's Flow project already: nothing to bring here
+            here = set(s.get("onflow") or [])
+            for slot, on in body["onflow"].items():
+                _room(s, slot)
+                (here.add if on else here.discard)(slot)
+            s["onflow"] = sorted(here)
         for rows in ("people", "places"):
             for k, look in (body.get(rows) or {}).items():
                 if str(k).isdigit() and 1 <= int(k) <= len(s[rows]) and str(look).strip():

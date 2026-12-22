@@ -341,3 +341,13 @@ def test_of_two_pictures_the_one_the_clips_need_is_taken_and_can_be_changed(ch, 
     for f, c in zip(files, ("white", "black")):
         f.write_bytes(png(c))
     assert "chưa so được" in M.pick(ch, sid, "s1", files)["picks"]["s1"] and Image.open(d / "s1.png").getpixel((5, 5)) == (255, 255, 255)
+
+
+def test_a_picture_left_in_flow_is_not_missing(ch):
+    """The owner, 2026-12-22: made on Flow, downloaded, and put on Flow again? It stays there."""
+    sid = _made(ch, [_clip()])
+    v = M.edit(ch, sid, {"onflow": {"s1": True}})
+    assert v["places"][0]["onflow"] and not v["people"][0]["onflow"] and [a["onflow"] for a in v["clips"][0]["attach"]] == [False, True]
+    assert not M.edit(ch, sid, {"onflow": {"s1": False}})["places"][0]["onflow"]
+    with pytest.raises(M.ShortError):
+        M.edit(ch, sid, {"onflow": {"s9": True}})
